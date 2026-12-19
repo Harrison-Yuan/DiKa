@@ -145,6 +145,9 @@ async function handleUpload(req, res) {
     receivedAt: new Date().toISOString(),
     appVersion: String(req.headers["x-app-version"] ?? "").slice(0, 64),
     deviceModel: String(req.headers["x-device-model"] ?? "").slice(0, 128),
+    // Six-letter per-install code (DiKa DeviceCode): lets a developer list one unit's uploads
+    // with GET /api/logs?device=CODE without any USB round-trip.
+    deviceCode: String(req.headers["x-device-code"] ?? "").slice(0, 16).toUpperCase(),
     contentType: String(req.headers["content-type"] ?? "text/plain").slice(0, 64),
   };
 
@@ -184,6 +187,40 @@ async function streamFile(req, res, filePath, headers) {
     return;
   }
   createReadStream(filePath).pipe(res);
+}
+
+/** GET /api/logs?device=CODE&limit=N — newest-first list of one unit's uploads (gap ⑧).
+ *  ?model=SUBSTR matches a device-model fragment instead (finds uploads stored before the
+ *  device-code header existed). A file named bootreport_<CODE>_* / wakereport_<CODE>_* also
+ *  matches its embedded code, rescuing uploads whose meta predates the deviceCode field. */
+async function handleList(req, res, url) {
+  const device = String(url.searchParams.get("device") ?? "").toUpperCase().slice(0, 16);
+  const model = String(url.searchParams.get("model") ?? "").toLowerCase().slice(0, 64);
+  const limit = Math.min(Number.parseInt(url.searchParams.get("limit") ?? "50", 10) || 50, 500);
+  if (!device && !model) {
+    sendJson(res, 400, { ok: false, error: "device_or_model_required" });
+    return;
+  }
+  const entries = await fs.readdir(DATA_DIR).catch(() => []);
+  const metas = [];
+  for (const name of entries) {
+    if (!name.endsWith(".json")) continue;
+    const raw = await fs.readFile(path.join(DATA_DIR, name), "utf8").catch(() => null);
+    if (!raw) continue;
+    const meta = JSON.parse(raw);
+    const embedded = String(meta.originalName ?? "").match(/^(?:boot|wake)report_([A-Z0-9]{6})_/)?.[1] ?? "";
+    const hit =
+      (device && (meta.deviceCode === device || embedded === device)) ||
+      (model && String(meta.deviceModel ?? "").toLowerCase().includes(model));
+    if (hit) {
+      metas.push({
+        id: meta.id, originalName: meta.originalName, receivedAt: meta.receivedAt,
+        size: meta.size, appVersion: meta.appVersion,
+      });
+    }
+  }
+  metas.sort((a, b) => String(b.receivedAt ?? "").localeCompare(String(a.receivedAt ?? "")));
+  sendJson(res, 200, { ok: true, deviceCode: device, total: metas.length, logs: metas.slice(0, limit) });
 }
 
 async function handleLogGet(req, res, id, wantsMeta) {
@@ -246,6 +283,10 @@ const server = createServer(async (req, res) => {
       }
       if (pathname === API_PREFIX && method === "POST") {
         await handleUpload(req, res);
+        return;
+      }
+      if (pathname === API_PREFIX && (method === "GET" || method === "HEAD")) {
+        await handleList(req, res, url);
         return;
       }
       if (method === "GET" || method === "HEAD") {
