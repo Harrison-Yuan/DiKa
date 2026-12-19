@@ -31,7 +31,7 @@ class AgentToolsStateExtrasTest {
     private val gate = mockk<VoiceGate>().also { every { it.snapshotAgeMs() } returns null }
     private val battery = mockk<BatteryStateRepository>()
     private val range = mockk<RangeCalculator>()
-    private val context = mockk<Context>(relaxed = true)
+    private val context = russianVoiceContext()
 
     private fun tools() = agentTools(
         gate = gate,

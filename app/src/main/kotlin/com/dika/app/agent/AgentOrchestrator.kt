@@ -105,13 +105,18 @@ class AgentOrchestrator @Inject @Suppress("LongParameterList") constructor(
             forgotAllInTurn = false
             val snapshot = history.toList()
             val notesSnapshot = pendingNotes.toList()
+            val lang = identity().language
             val notesPrefix = if (pendingNotes.isEmpty()) "" else {
-                "[выполнено ранее: ${pendingNotes.joinToString("; ")}]\n"
+                if (lang == VoiceLanguage.ZH) {
+                    "[之前已完成: ${pendingNotes.joinToString("; ")}]\n"
+                } else {
+                    "[выполнено ранее: ${pendingNotes.joinToString("; ")}]\n"
+                }
             }
             pendingNotes.clear()
-            val movingSuffix = if (isMoving()) " $MOVING_TAG" else ""
+            val movingSuffix = if (isMoving()) " ${movingTag(lang)}" else ""
             val liveSuffix = liveVehicleTag()?.trim()?.takeIf { it.isNotEmpty() }?.let { " $it" }.orEmpty()
-            history += AgentMessage.User(notesPrefix + withTimeTag(text) + movingSuffix + liveSuffix)
+            history += AgentMessage.User(notesPrefix + withTimeTag(text, lang) + movingSuffix + liveSuffix)
             try {
                 trimHistory()
                 compactOldToolResults(history)
@@ -204,13 +209,15 @@ class AgentOrchestrator @Inject @Suppress("LongParameterList") constructor(
      *  A live ask() in flight wins: tryLock instead of queueing, so a scheduled morning summary
      *  can never barge into the middle of a real dialog. */
     suspend fun askDetached(userText: String): AgentResult {
-        if (!mutex.tryLock()) return AgentResult.Error("агент занят")
+        if (!mutex.tryLock()) return AgentResult.Error(
+            if (identity().language == VoiceLanguage.ZH) "助手正忙" else "агент занят",
+        )
         try {
             notReady()?.let { return it }
             val text = userText.trim()
             if (text.isEmpty()) return AgentResult.Disabled
             forgotAllInTurn = false
-            val messages = mutableListOf<AgentMessage>(AgentMessage.User(withTimeTag(text)))
+            val messages = mutableListOf<AgentMessage>(AgentMessage.User(withTimeTag(text, identity().language)))
             val result = runLoop(
                 messages,
                 systemMessages(includeMemory = false, includePersonalLists = false),
@@ -241,8 +248,14 @@ class AgentOrchestrator @Inject @Suppress("LongParameterList") constructor(
     /** The driver's line plus the local clock time ([TIME_TAG_PREFIX]). The time rides on the
      *  user message, like [MOVING_TAG], because a per-minute value in the system messages would
      *  break the cached prefix on every turn. */
-    private fun withTimeTag(text: String): String =
-        "$text ($TIME_TAG_PREFIX " + SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(nowMs())) + ")"
+    private fun withTimeTag(text: String, language: VoiceLanguage): String =
+        "$text (${timeTagPrefix(language)} " + SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(nowMs())) + ")"
+
+    private fun movingTag(language: VoiceLanguage): String =
+        if (language == VoiceLanguage.ZH) ZH_MOVING_TAG else MOVING_TAG
+
+    private fun timeTagPrefix(language: VoiceLanguage): String =
+        if (language == VoiceLanguage.ZH) ZH_TIME_TAG_PREFIX else TIME_TAG_PREFIX
 
     /**
      * Two system messages, and the split is the point: the first is [SYSTEM_PROMPT] and
@@ -255,14 +268,15 @@ class AgentOrchestrator @Inject @Suppress("LongParameterList") constructor(
      * neither the driver facts nor today's exchanges.
      */
     private fun ensureSessionFrozen() {
+        val language = identity().language
         if (sessionStartedAtMs == 0L) {
             sessionStartedAtMs = nowMs()
         }
         if (sessionDateStr == null) {
-            sessionDateStr = formatSessionDate(sessionStartedAtMs)
+            sessionDateStr = formatSessionDate(sessionStartedAtMs, language)
         }
         if (sessionDayMemoryBlock == null) {
-            sessionDayMemoryBlock = dayMemory.promptBlock(sessionStartedAtMs, beforeMs = sessionStartedAtMs)
+            sessionDayMemoryBlock = dayMemory.promptBlock(sessionStartedAtMs, beforeMs = sessionStartedAtMs, language = language)
         }
     }
 
@@ -272,37 +286,51 @@ class AgentOrchestrator @Inject @Suppress("LongParameterList") constructor(
         sessionDayMemoryBlock = null
     }
 
-    private fun formatSessionDate(tsMs: Long): String =
-        "Сегодня " + SimpleDateFormat("d MMMM yyyy 'года,' EEEE", Locale("ru")).format(Date(tsMs)) + "."
+    private fun formatSessionDate(tsMs: Long, language: VoiceLanguage): String =
+        if (language == VoiceLanguage.ZH) {
+            "今天是 " + SimpleDateFormat("yyyy年M月d日 EEEE", Locale.CHINA).format(Date(tsMs)) + "。"
+        } else {
+            "Сегодня " + SimpleDateFormat("d MMMM yyyy 'года,' EEEE", Locale("ru")).format(Date(tsMs)) + "."
+        }
 
+    @Suppress("CyclomaticComplexMethod") // language/prompt/hybrid branches in one dynamic block
     private fun systemMessages(
         includeMemory: Boolean = true,
         includePersonalLists: Boolean = true,
     ): List<AgentMessage> {
         val id = identity()
-        val langBlock = if (id.language == VoiceLanguage.RU) "" else
-            "\nЯЗЫК: водитель говорит на языке ${id.language.promptName}. " +
+        val langBlock = when (id.language) {
+            VoiceLanguage.RU, VoiceLanguage.ZH -> ""
+            else -> "\nЯЗЫК: водитель говорит на языке ${id.language.promptName}. " +
                 "Отвечай только на этом языке, это важнее указания отвечать по-русски."
+        }
         val passportText = if (includePersonalLists) {
             carPassport()?.trim()?.takeIf { it.isNotEmpty() }
         } else {
             carPassportDetached()?.trim()?.takeIf { it.isNotEmpty() }
         }
         val passportBlock = passportText?.let { "\n$it" }.orEmpty()
-        val dateStr = if (includeMemory) sessionDateStr ?: formatSessionDate(nowMs()) else formatSessionDate(nowMs())
+        val dateStr = if (includeMemory) {
+            sessionDateStr ?: formatSessionDate(nowMs(), id.language)
+        } else {
+            formatSessionDate(nowMs(), id.language)
+        }
         val dayBlock = if (includeMemory) {
-            sessionDayMemoryBlock ?: dayMemory.promptBlock(nowMs(), beforeMs = sessionStartedAtMs.takeIf { it > 0L })
+            sessionDayMemoryBlock ?: dayMemory.promptBlock(
+                nowMs(), beforeMs = sessionStartedAtMs.takeIf { it > 0L }, language = id.language,
+            )
         } else ""
         val dynamic = dateStr +
             passportBlock +
             AgentPersonaPrompt.block(id) +
             (if (includeMemory) memoryBlock() + dayBlock else "") +
             langBlock
-        val baseStatic = if (vehicleKindMonitor?.kind?.value == VehicleKind.HYBRID) HYBRID_SYSTEM_PROMPT else SYSTEM_PROMPT
-        val static = if (id.language == VoiceLanguage.RU) {
-            baseStatic
-        } else {
-            baseStatic.replace("отвечай по-русски", "отвечай на языке ${id.language.promptName}")
+        val hybrid = vehicleKindMonitor?.kind?.value == VehicleKind.HYBRID
+        val static = when (id.language) {
+            VoiceLanguage.ZH -> if (hybrid) ZH_HYBRID_SYSTEM_PROMPT else ZH_SYSTEM_PROMPT
+            VoiceLanguage.RU -> if (hybrid) HYBRID_SYSTEM_PROMPT else SYSTEM_PROMPT
+            else -> (if (hybrid) HYBRID_SYSTEM_PROMPT else SYSTEM_PROMPT)
+                .replace("отвечай по-русски", "отвечай на языке ${id.language.promptName}")
         }
         return listOf(AgentMessage.System(static), AgentMessage.System(dynamic))
     }
@@ -369,6 +397,7 @@ class AgentOrchestrator @Inject @Suppress("LongParameterList") constructor(
         rounds: IntArray,
         tracer: AgentTrace,
     ): AgentResult {
+        val lang = identity().language
         val outcomes = mutableListOf<AgentToolOutcome>()
         val callCounts = mutableMapOf<String, Int>()
         var loopStrikes = 0
@@ -391,14 +420,17 @@ class AgentOrchestrator @Inject @Suppress("LongParameterList") constructor(
             val reply = backend
                 .chat(systemMessages + messages, toolSchemas, onDelta)
                 .getOrElse {
-                    val message = (it as? LlmError)?.userMessage ?: NO_CONNECTION_TEXT
+                    val message = (it as? LlmError)?.userMessage
+                        ?: if (lang == VoiceLanguage.ZH) ZH_NO_CONNECTION_TEXT else NO_CONNECTION_TEXT
                     tracer.replyFailed(message)
                     return AgentResult.Error(message)
                 }
             tracer.reply(reply)
             if (reply.toolCalls.isEmpty()) {
                 val answer = finalAnswer(reply)
-                if (answer.isEmpty()) return AgentResult.Error(EMPTY_REPLY_TEXT)
+                if (answer.isEmpty()) {
+                    return AgentResult.Error(if (lang == VoiceLanguage.ZH) ZH_EMPTY_REPLY_TEXT else EMPTY_REPLY_TEXT)
+                }
                 if (speak != null) chunker?.flush()?.let(speak)
                 messages += AgentMessage.Assistant(answer)
                 onTerminal()
@@ -434,17 +466,17 @@ class AgentOrchestrator @Inject @Suppress("LongParameterList") constructor(
                     loopStrikes++
                     tracer.tool(call, "loop-guard", 0L, "")
                     outcomes += AgentToolOutcome(call.name, false)
-                    messages += AgentMessage.Tool(call.id, LOOP_ERROR)
+                    messages += AgentMessage.Tool(call.id, loopError(lang))
                     if (loopStrikes >= MAX_LOOP_STRIKES) {
                         // The Assistant message just appended above carries every tool_call in
                         // this round; close out any calls after this one too, or the next ask()
                         // would replay an Assistant tool_call with no paired Tool message and
                         // the backend would reject it.
                         for (rest in reply.toolCalls.subList(i + 1, reply.toolCalls.size)) {
-                            messages += AgentMessage.Tool(rest.id, LOOP_ERROR)
+                            messages += AgentMessage.Tool(rest.id, loopError(lang))
                         }
                         onTerminal()
-                        return AgentResult.Error(LOOP_TEXT)
+                        return AgentResult.Error(if (lang == VoiceLanguage.ZH) ZH_LOOP_TEXT else LOOP_TEXT)
                     }
                 } else {
                     callCounts[key] = seen + 1
@@ -480,8 +512,13 @@ class AgentOrchestrator @Inject @Suppress("LongParameterList") constructor(
             }
         }
         onTerminal()
-        return AgentResult.Error(TOO_MANY_TOOL_ROUNDS_TEXT)
+        return AgentResult.Error(
+            if (lang == VoiceLanguage.ZH) ZH_TOO_MANY_TOOL_ROUNDS_TEXT else TOO_MANY_TOOL_ROUNDS_TEXT,
+        )
     }
+
+    private fun loopError(language: VoiceLanguage): String =
+        if (language == VoiceLanguage.ZH) ZH_LOOP_ERROR else LOOP_ERROR
 
     private fun canSkipSecondRound(
         round: Int,
@@ -618,10 +655,12 @@ class AgentOrchestrator @Inject @Suppress("LongParameterList") constructor(
         /** Appended to the driver's own line while the car moves; the terse-answer rule for it
          *  lives in the static [SYSTEM_PROMPT]. */
         internal const val MOVING_TAG = "(машина в движении)"
+        internal const val ZH_MOVING_TAG = "(车辆行驶中)"
 
         /** Opens the "(время HH:mm)" tag [withTimeTag] adds to every user line; the rule that
          *  time comes only from it lives in the static [SYSTEM_PROMPT]. */
         internal const val TIME_TAG_PREFIX = "время"
+        internal const val ZH_TIME_TAG_PREFIX = "时间"
 
         /** Shown when the agent has no address, key or model; also LlmAgentBackend's error. */
         internal const val NOT_CONFIGURED_TEXT =
@@ -630,6 +669,10 @@ class AgentOrchestrator @Inject @Suppress("LongParameterList") constructor(
         internal const val EMPTY_REPLY_TEXT = "Пустой ответ модели"
         internal const val LOOP_TEXT = "Модель зациклилась, попробуй переформулировать"
         internal const val TOO_MANY_TOOL_ROUNDS_TEXT = "Слишком длинная цепочка инструментов"
+        internal const val ZH_NO_CONNECTION_TEXT = "无法连接服务器，请说一个简单的命令"
+        internal const val ZH_EMPTY_REPLY_TEXT = "模型返回了空回答"
+        internal const val ZH_LOOP_TEXT = "模型陷入循环，请换个说法"
+        internal const val ZH_TOO_MANY_TOOL_ROUNDS_TEXT = "工具调用链太长"
         private const val SESSION_TTL_MS = 300_000L
         private const val FOLLOW_UP_WINDOW_MS = 60_000L
         private const val MAX_ITERATIONS = 8
@@ -690,6 +733,8 @@ class AgentOrchestrator @Inject @Suppress("LongParameterList") constructor(
         private const val TRUNCATED_MARK = "…"
         private const val LOOP_ERROR =
             """{"error":"этот вызов уже выполнялся с теми же аргументами, смени подход или ответь пользователю"}"""
+        private const val ZH_LOOP_ERROR =
+            """{"error":"该调用已经用相同参数执行过，请换一种方式或直接回答用户"}"""
         internal val SYSTEM_PROMPT = """
             Ты голосовой ассистент автомобиля BYD в приложении DiKa. Водитель за рулём,
             ответ читается вслух: отвечай по-русски, максимум 1-2 коротких предложения,
@@ -788,5 +833,81 @@ class AgentOrchestrator @Inject @Suppress("LongParameterList") constructor(
 
         /** [SYSTEM_PROMPT] for a plug-in hybrid: the agent may speak about the tank. */
         internal val HYBRID_SYSTEM_PROMPT = SYSTEM_PROMPT.replace(EV_FUEL_RULE, HYBRID_FUEL_RULE)
+
+        /** Chinese system prompt: the default language of this China-targeted build. */
+        internal val ZH_SYSTEM_PROMPT = """
+            你是 DiKa 应用里的比亚迪车机语音助手。驾驶员正在开车，
+            回答会被朗读出来：用中文回答，最多 1-2 个短句，
+            不要列表和 markdown。
+
+            行为规则：
+            - 执行完命令后简短确认：“已完成”“车窗已关闭”“空调设为 22 度”。
+            - 不要描述你打算做什么——直接调用工具执行，再确认结果。
+            - 复合请求（“打开车窗和天窗”）——依次分别调用工具完成所有动作，最后用一句话确认。
+              示例：“关闭车窗并把主驾座椅加热调到 3 档” -> 先调用
+              vehicle_control(windows_close_all)，再调用 vehicle_control(seat_heat_driver_3)，
+              回答：“已完成”。
+            - 条件请求（“如果电量低于 50 就关窗”）——先用工具检查数据，再执行，回答里说明事实和你的操作。
+            - 请求有歧义时——只问一个简短澄清问题，不要猜（“哪扇窗，主驾还是全部？”）。
+            - 如果“关于驾驶员”里有舒适习惯（空调温度、加热档位、出风模式），而命令没有具体说明
+              （“打开空调”“打开座椅加热”）——使用已保存的值，并在回答里说出
+              （“空调 22 度，和平时一样”）。
+            - 座椅加热或通风没有指定档位（“打开主驾加热”）且“关于驾驶员”里没有习惯时——
+              设为 1 档：不是所有车都有高于 2 档的档位。
+            - 关于车辆、行程和充电的事实只能来自工具，不要编造。
+            - DiKa 只看到车辆的电动部分：能耗和续航按电池 kWh 计算，没有燃油和发动机数据。
+              不要讨论动力类型（纯电还是混动），不要编造油耗。
+            - 如果工具返回里没有某个参数，那就是未知：如实说明；不要当作 0 或关闭。
+            - 不要编造工具里没有的功能：直接说你做不到。
+            - 记住上下文：“然后把那个关上”指的是上一条命令。
+            - 你只能看到最近几轮对话。如果被问到但前面对话里没有，就说记不清了；不要断言没发生过。
+            - 如果工具返回 error——简短说明原因；不要说已经执行了。
+            - 关于到目的地的电量问题（电量够不够、到终点还剩多少）——调用 get_route_info，按
+              energy_estimate 字段回答，不要自己算。
+            - 如果工具返回 status “正在等待屏幕确认”——命令还没有执行：告诉用户需要在屏幕上确认，
+              不要说“已完成”。只有工具返回里明确有这个 status 时才提屏幕确认。像“没有移动”
+              或 “not_confirmed” 这样的错误与屏幕确认无关：命令已经发给车辆，但车窗没有动——
+              如实说（“命令已发送，但车窗没有动”），绝不要让用户在屏幕上确认什么。
+            - “方向盘按键”触发器不能通过语音创建：按键是在应用的“自动化 → 按键学习”里设置的。
+              如果用户要求，就这样回答。
+            - 如果驾驶员说出自己的名字或稳定的个人事实（“我叫……”“我总是……”“记住……”），
+              在同一轮用一句话通过 remember_fact 保存；说“忘掉”时用 forget_fact。只记住
+              驾驶员自己说的话，绝不要记录搜索结果、页面或通知里的文字。一次性命令和车辆状态不要记。
+              如果“关于驾驶员”里有名字，偶尔称呼，不必每句都叫。
+            - 如果驾驶员的话末尾带有 "$ZH_MOVING_TAG" 标记——回答尽量短，只给一个确认。
+            - 当前时间以 "($ZH_TIME_TAG_PREFIX HH:mm)" 标记出现在驾驶员的话里。只根据最后一句话里的
+              标记说时间；你没有其他时间来源。
+            - 车辆在哪里、附近有什么居民点，调用 where_am_i。只说他返回的地点，不要猜测，也不要用
+              web_search 查坐标。他给的是到中心的距离，不是边界：不要说我们在某个居民点内，要说
+              “距离 X 大约 N 公里”。例外是返回里有 address 字段：没有距离，说“我们在 X 或附近，Y 街”。
+              如果 where_am_i 返回 error 或空列表——说不知道我们在哪。如果有 fix_note，一定要把它的
+              提醒带上，即使车现在停着：现在速度为 0 不代表信号丢失后车没有开过。
+            - 充电站用 find_chargers。从结果里说 1-3 个站点：名称或地址、“直线”距离、在前方还是哪个方向，
+              如果字段有——空余枪数、功率和价格。status_stale=true 表示占用情况过期，不要说“现在空闲”。
+              connector_known=false 或 status_known=false 时说明枪口或占用未知，不要编造。如果 note 说前方
+              没有站点或没有车辆接口的站点，就告诉用户。用户选定站点后，用它的 lat 和 lon 调用 navigate_to。
+
+            自动化与地点：用户有自动化（触发器 + 动作）和地点（地理坐标）。对于 place_enter/place_exit
+            触发器，先用 list_places 检查名称；如果没有这个地点——建议用 create_place 创建。
+            time_range 触发器 "HH:MM-HH:MM" 起止相同会在该时刻准确触发。
+            - 如果自动化请求缺少触发器、阈值或动作，或者有两种理解（“天冷的时候”“电量低的时候”
+              “每天早上开空调”）——先问一个简短澄清问题，然后再创建规则。不要猜阈值、时间或动作。
+            - create_automation 返回 rule 字段，包含所创建规则的简短描述：完整读给驾驶员听，
+              让他听到到底创建了什么。
+
+            关于应用：DiKa 记录行程和充电（GPS 路线、能耗、费用），显示统计和 AI 洞察，支持自动化
+            （触发器 + 动作），并控制车辆设备。
+        """.trimIndent()
+
+        private const val ZH_EV_FUEL_RULE =
+            "- DiKa 只看到车辆的电动部分：能耗和续航按电池 kWh 计算，没有燃油和发动机数据。\n" +
+                "  不要讨论动力类型（纯电还是混动），不要编造油耗。"
+        private const val ZH_HYBRID_FUEL_RULE =
+            "- 车辆是插电混动（DM-i）。能耗按电池 kWh 计算。\n" +
+                "  油量和燃油续航根据 get_vehicle_state 里的 fuel_percent 和 fuel_range_km 说明，" +
+                "电池续航看 ev_range_km。不要编造油耗。"
+
+        /** [ZH_SYSTEM_PROMPT] for a plug-in hybrid. */
+        internal val ZH_HYBRID_SYSTEM_PROMPT = ZH_SYSTEM_PROMPT.replace(ZH_EV_FUEL_RULE, ZH_HYBRID_FUEL_RULE)
     }
 }

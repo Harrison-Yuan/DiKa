@@ -1004,7 +1004,8 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
     /** Yandex Music's personal mix: the very action the agent's play_music dispatches with no
      *  query, and the same session close after the reply, or the orb would duck the music. */
     private suspend fun dispatchMusic(transcript: String, decodeMs: Long) {
-        val action = ActionDef(command = "", displayName = "Музыка", kind = "yandex_music",
+        val displayName = if (agentIdentity().language == VoiceLanguage.ZH) "音乐" else "Музыка"
+        val action = ActionDef(command = "", displayName = displayName, kind = "yandex_music",
             payload = JSONObject().put("mode", "mybeat").toString())
         if (dispatchMedia(action, "yandex_music=mybeat", transcript, decodeMs)) {
             scheduleSessionClose(REASON_PLAY_MUSIC, waitForSpeech = true)

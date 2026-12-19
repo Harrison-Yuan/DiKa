@@ -41,7 +41,7 @@ class AgentToolsNavigateRangeTest {
     private val openRouterClient = mockk<OpenRouterClient>(relaxed = true)
     private val settingsRepository = mockk<SettingsRepository>(relaxed = true)
 
-    private val context = mockk<Context>(relaxed = true)
+    private val context = russianVoiceContext()
 
     private val tools = agentTools(
         gate = gate,

@@ -48,7 +48,7 @@ class AgentToolsLaunchTest {
     private val weather = mockk<WeatherClient>()
     private val openRouterClient = mockk<OpenRouterClient>()
     private val settingsRepository = mockk<SettingsRepository>()
-    private val context = mockk<Context>(relaxed = true)
+    private val context = russianVoiceContext()
     private val clusterVoiceControl = mockk<ClusterVoiceControl>(relaxUnitFun = true)
     private val chargerSearchClient = mockk<ChargerSearchClient>(relaxed = true)
 

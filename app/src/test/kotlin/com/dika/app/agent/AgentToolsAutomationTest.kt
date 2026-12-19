@@ -43,7 +43,7 @@ class AgentToolsAutomationTest {
     private val openRouterClient = mockk<OpenRouterClient>()
     private val settingsRepository = mockk<SettingsRepository>()
 
-    private val context = mockk<Context>(relaxed = true)
+    private val context = russianVoiceContext()
 
     private fun tools() = agentTools(
         gate = gate,

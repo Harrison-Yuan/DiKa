@@ -7,6 +7,7 @@ import com.dika.app.data.remote.DiParsData
 import com.dika.app.data.repository.PlaceRepository
 import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.voice.VoiceGate
+import com.dika.app.voice.VoiceLanguage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -44,35 +45,54 @@ object CarPassportBuilder {
     private const val MAX_AUTOMATIONS = 6
     private const val MAX_MISSING_OPTIONS = 5
     private const val MIN_CLIP_TAIL = 8
-    private val PERSONAL_SEGMENT_PREFIXES = listOf("места:", "правила:")
-    private val VEHICLE_SEGMENT_PREFIXES = listOf("авто:", "нет:", "единицы:")
+    private val PERSONAL_SEGMENT_PREFIXES = listOf("места:", "правила:", "地点:", "规则:")
+    private val VEHICLE_SEGMENT_PREFIXES = listOf("авто:", "нет:", "единицы:", "车辆:", "无:", "单位:")
 
-    fun build(input: CarPassportInput): String {
+    @Suppress("CyclomaticComplexMethod") // each segment has a Russian and a Chinese form
+    fun build(input: CarPassportInput, language: VoiceLanguage = VoiceLanguage.RU): String {
+        val zh = language == VoiceLanguage.ZH
         val parts = mutableListOf<String>()
-        val powertrain = if (input.isHybrid) "гибрид" else "EV"
+        val powertrain = if (input.isHybrid) {
+            if (zh) "混动" else "гибрид"
+        } else {
+            "EV"
+        }
         val motorText = when (input.motorCount) {
-            1 -> "1 мотор"
-            2 -> "2 мотора"
+            1 -> if (zh) "1 个电机" else "1 мотор"
+            2 -> if (zh) "2 个电机" else "2 мотора"
             null -> null
-            else -> "${input.motorCount} мотора"
+            else -> if (zh) "${input.motorCount} 个电机" else "${input.motorCount} мотора"
         }
         val spec = listOfNotNull(powertrain, motorText).joinToString(", ")
         val model = input.modelName?.trim()?.takeIf { it.isNotEmpty() }
-        parts += if (model != null) "АВТО: $model ($spec)" else "АВТО: BYD ($spec)"
+        val autoLabel = if (zh) "车辆" else "АВТО"
+        parts += if (model != null) "$autoLabel: $model ($spec)" else "$autoLabel: BYD ($spec)"
 
         val missing = input.missingOptions.map(String::trim).filter(String::isNotEmpty)
             .distinct().take(MAX_MISSING_OPTIONS)
-        if (missing.isNotEmpty()) parts += "нет: ${missing.joinToString(", ")}"
+        if (missing.isNotEmpty()) {
+            parts += (if (zh) "无: " else "нет: ") + missing.joinToString(", ")
+        }
 
         val units = listOf(input.distanceUnit, input.pressureUnit, input.currency)
             .map(String::trim).filter(String::isNotEmpty)
-        if (units.isNotEmpty()) parts += "единицы: ${units.joinToString(", ")}"
+            .map { unit ->
+                if (!zh) unit else when (unit) {
+                    "км" -> "公里"
+                    "мили" -> "英里"
+                    "бар" -> "巴"
+                    else -> unit
+                }
+            }
+        if (units.isNotEmpty()) {
+            parts += (if (zh) "单位: " else "единицы: ") + units.joinToString(", ")
+        }
 
         val places = input.placeNames.map(String::trim).filter(String::isNotEmpty).distinct()
-        if (places.isNotEmpty()) parts += formatList("места", places, MAX_PLACES)
+        if (places.isNotEmpty()) parts += formatList(if (zh) "地点" else "места", places, MAX_PLACES)
 
         val rules = input.enabledAutomationNames.map(String::trim).filter(String::isNotEmpty).distinct()
-        if (rules.isNotEmpty()) parts += formatList("правила", rules, MAX_AUTOMATIONS)
+        if (rules.isNotEmpty()) parts += formatList(if (zh) "规则" else "правила", rules, MAX_AUTOMATIONS)
 
         val joined = parts.joinToString("; ") + "."
         return if (joined.length <= MAX_CHARS) joined else clipToBudget(parts)
@@ -142,8 +162,9 @@ object CarPassportBuilder {
      * `[P, 68%]`, `[D, 45 км/ч, 68%]`, `[P, 68%, зарядка]`. Null when [data] is unavailable
      * or carries no recognizable live fields.
      */
-    fun liveMicroTag(data: DiParsData?): String? {
+    fun liveMicroTag(data: DiParsData?, language: VoiceLanguage = VoiceLanguage.RU): String? {
         data ?: return null
+        val zh = language == VoiceLanguage.ZH
         val fields = mutableListOf<String>()
         when (data.gear) {
             1 -> fields += "P"
@@ -151,10 +172,10 @@ object CarPassportBuilder {
             3 -> fields += "N"
             4 -> fields += "D"
         }
-        data.speed?.takeIf { it > 0 }?.let { fields += "$it км/ч" }
+        data.speed?.takeIf { it > 0 }?.let { fields += "$it " + (if (zh) "km/h" else "км/ч") }
         data.soc?.let { fields += "$it%" }
         if ((data.chargeGunState ?: 0) >= 2) {
-            fields += "зарядка"
+            fields += if (zh) "充电中" else "зарядка"
         }
         if (fields.isEmpty()) return null
         return "[${fields.joinToString(", ")}]"
@@ -230,7 +251,7 @@ class CarPassportStore @Inject constructor(
     }
 
     @JvmOverloads
-    fun current(includePersonalLists: Boolean = true): String {
+    fun current(includePersonalLists: Boolean = true, language: VoiceLanguage = VoiceLanguage.RU): String {
         val snap = gate.vehicleSnapshot()
         if (stickyMotorCount == null && snap != null) {
             val count = listOfNotNull(snap.motorCurrentFront, snap.motorCurrentRear).size
@@ -247,6 +268,7 @@ class CarPassportStore @Inject constructor(
                 placeNames = if (includePersonalLists) placeNames else emptyList(),
                 enabledAutomationNames = if (includePersonalLists) enabledRuleNames else emptyList(),
             ),
+            language,
         )
     }
 }

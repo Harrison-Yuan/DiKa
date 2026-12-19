@@ -80,7 +80,7 @@ class Wave5BSchemaAndPassportTest {
     private val settingsRepository = mockk<SettingsRepository>(relaxed = true)
     private val clusterVoiceControl = mockk<ClusterVoiceControl>(relaxed = true)
     private val llmConnections = mockk<LlmConnectionResolver>(relaxed = true)
-    private val context = mockk<Context>(relaxed = true)
+    private val context = russianVoiceContext()
 
     private fun newTools() = agentTools(
         gate = gate,

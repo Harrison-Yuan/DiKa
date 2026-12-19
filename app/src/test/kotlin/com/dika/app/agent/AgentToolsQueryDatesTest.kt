@@ -40,7 +40,7 @@ class AgentToolsQueryDatesTest {
     private val openRouterClient = mockk<OpenRouterClient>(relaxed = true)
     private val settingsRepository = mockk<SettingsRepository>(relaxed = true)
 
-    private val context = mockk<Context>(relaxed = true)
+    private val context = russianVoiceContext()
 
     private fun tools() = agentTools(
         gate = gate,

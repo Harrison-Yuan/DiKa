@@ -137,6 +137,30 @@ class ActionDispatcherLaunchTest {
         assertEquals("query не задан", result.reason)
     }
 
+    @Test fun `yandex_music mybeat opens an installed Chinese music app when Yandex is absent`() {
+        val netease = mockk<Intent>(relaxed = true)
+        every { netease.addFlags(any()) } returns netease
+        every { packageManager.getLaunchIntentForPackage("ru.yandex.music") } returns null
+        every { packageManager.getLaunchIntentForPackage("com.netease.cloudmusic") } returns netease
+        val action = ActionDef(command = "", displayName = "music", kind = "yandex_music",
+            payload = """{"mode":"mybeat"}""")
+        val (result, intent) = dispatchAndCapture(action)
+        assertTrue(result.success)
+        assertEquals(netease, intent)
+    }
+
+    @Test fun `yandex_music search targets an installed Chinese music app when Yandex is absent`() {
+        every { packageManager.getLaunchIntentForPackage("ru.yandex.music") } returns null
+        every { packageManager.getLaunchIntentForPackage("com.netease.cloudmusic") } returns
+            mockk<Intent>(relaxed = true)
+        val action = ActionDef(command = "", displayName = "music", kind = "yandex_music",
+            payload = """{"mode":"search","query":"周杰伦"}""")
+        val (result, intent) = dispatchAndCapture(action)
+        assertTrue(result.success)
+        assertEquals(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH, intent.action)
+        assertEquals("com.netease.cloudmusic", intent.`package`)
+    }
+
     // --- go_home ---
 
     // Android 12 blocks a background activity start silently: a rule run while another app is in

@@ -50,7 +50,7 @@ class AgentToolsSplitScreenTest {
     private val weather = mockk<WeatherClient>()
     private val openRouterClient = mockk<OpenRouterClient>()
     private val settingsRepository = mockk<SettingsRepository>()
-    private val context = mockk<Context>(relaxed = true)
+    private val context = russianVoiceContext()
 
     // Mock SplitPreferences — isFeatureEnabled() returns true by default.
     private val splitPreferences = mockk<SplitPreferences>()

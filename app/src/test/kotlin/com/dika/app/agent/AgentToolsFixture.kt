@@ -33,6 +33,16 @@ fun russianVoiceContext(): Context {
     }
 }
 
+/** A context whose assistant speaks Chinese: the default language of this China-targeted build. */
+fun chineseVoiceContext(): Context {
+    val prefs = mockk<SharedPreferences>(relaxed = true) {
+        every { getString(VoiceLanguage.PREF_KEY, null) } returns VoiceLanguage.ZH.code
+    }
+    return mockk<Context>(relaxed = true) {
+        every { getSharedPreferences("voice", Context.MODE_PRIVATE) } returns prefs
+    }
+}
+
 /**
  * Builds [AgentTools] for tests: every dependency defaults to a relaxed mock,
  * a test passes by name only the mocks it configures (or wants strict).

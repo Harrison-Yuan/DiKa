@@ -102,7 +102,9 @@ class WeatherClient @Inject constructor(private val http: OkHttpClient) {
                 val body = resp.body?.string().takeUnless { it.isNullOrBlank() }
                     ?: throw IOException("empty body")
                 val results = JSONObject(body).optJSONArray("results")
-                if (results == null || results.length() == 0) throw UserError("город не найден")
+                if (results == null || results.length() == 0) {
+                    throw UserError(if (language == VoiceLanguage.ZH) "未找到城市" else "город не найден")
+                }
                 val r = results.getJSONObject(0)
                 // admin1 is intentionally dropped: the short name reads best over TTS.
                 GeoPoint(r.getDouble("latitude"), r.getDouble("longitude"), r.optString("name"))
@@ -186,9 +188,42 @@ class WeatherClient @Inject constructor(private val http: OkHttpClient) {
         /** [code] is the Open-Meteo WMO weather_code. Unknown codes fall back to a generic label. */
         fun wmoToRussian(code: Int): String = WMO_RU[code] ?: "неизвестная погода"
 
-        /** WMO weather_code label: Russian for RU, English otherwise so the LLM translates cleanly. */
-        fun wmoText(code: Int, language: VoiceLanguage): String =
-            if (language == VoiceLanguage.RU) wmoToRussian(code)
-            else WMO_EN[code] ?: "unknown weather"
+        private val WMO_ZH = mapOf(
+            0 to "晴",
+            1 to "少云",
+            2 to "多云",
+            3 to "阴",
+            45 to "雾",
+            48 to "雾凇",
+            51 to "小毛毛雨",
+            53 to "中毛毛雨",
+            55 to "大毛毛雨",
+            56 to "小冻毛毛雨",
+            57 to "大冻毛毛雨",
+            61 to "小雨",
+            63 to "中雨",
+            65 to "大雨",
+            66 to "小冻雨",
+            67 to "大冻雨",
+            71 to "小雪",
+            73 to "中雪",
+            75 to "大雪",
+            77 to "米雪",
+            80 to "小阵雨",
+            81 to "中阵雨",
+            82 to "强阵雨",
+            85 to "小阵雪",
+            86 to "大阵雪",
+            95 to "雷阵雨",
+            96 to "雷阵雨伴小冰雹",
+            99 to "雷阵雨伴大冰雹",
+        )
+
+        /** WMO weather_code label: Russian for RU, Chinese for ZH, English otherwise. */
+        fun wmoText(code: Int, language: VoiceLanguage): String = when (language) {
+            VoiceLanguage.RU -> wmoToRussian(code)
+            VoiceLanguage.ZH -> WMO_ZH[code] ?: "未知天气"
+            else -> WMO_EN[code] ?: "unknown weather"
+        }
     }
 }

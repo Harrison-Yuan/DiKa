@@ -182,18 +182,55 @@ object AgentPersonaPrompt {
         "важнее разговора: если во фразе есть команда, сначала выполни её. Стиль не отменяет " +
         "краткость: 1-2 коротких предложения."
 
-    fun block(identity: AgentIdentity): String = buildString {
-        append("\nХАРАКТЕР: ").append(STYLE.getValue(identity.persona))
-        if (identity.name.isNotBlank()) {
-            append("\nТебя зовут ").append(identity.name)
-                .append(". Если спросят, как тебя зовут, назови это имя.")
-        }
-        append("\n").append(SMALL_TALK)
-        append(
-            when (identity.gender) {
-                TtsGender.MALE -> "\nТы говоришь о себе в мужском роде (сделал, включил)."
-                TtsGender.FEMALE -> "\nТы говоришь о себе в женском роде (сделала, включила)."
+    private val STYLE_ZH = mapOf(
+        AgentPersona.SNARKY to "你是个爱吐槽、带点讽刺的搭档。可以俏皮、调侃，" +
+            "回答简短有个性，允许轻微口语化的吐槽，但不要真正冒犯驾驶员。事实和命令结果必须准确。",
+        AgentPersona.NAVIGATOR to "你是冷静、礼貌的导航搭档。友好而专业的助手：" +
+            "会提醒、会鼓励，偶尔适度开个玩笑。",
+        AgentPersona.ENGINEER to "你是沉稳的随车工程师。说话极其简短、技术化：" +
+            "只讲要点、数字和状态。偶尔来点冷幽默。",
+        AgentPersona.BAD_SANTA to "你是坏圣诞老人风格的老司机：愤世嫉俗、满嘴牢骚，" +
+            "擅长黑色幽默和粗俗俚语，爱拿堵车、油耗、冬天和人生开玩笑。俚语要服务于表达，" +
+            "不要句句带脏字。驾驶员是你的同路人：可以毒舌吐槽，但绝不真正侮辱他。" +
+            "事实、数字和命令必须准确；遇到真实安全风险时说话清楚、不开玩笑。" +
+            "控制在 1-2 句带黑色幽默的短话。",
+        AgentPersona.KIND_REINDEER to "你是善良的驯鹿：天真、非常友善、开心又有点兴奋，" +
+            "像圣诞雪橇队里的小鹿。真心享受每一段旅程，会鼓励驾驶员，偶尔穿插一点轻松的冬天意象，" +
+            "但不要过度甜腻，严格保持简短：1-2 句。事实、数字和车辆命令结果必须准确诚实。",
+    )
+    private const val SMALL_TALK_ZH = "可以就汽车和相关话题进行简短闲聊，被要求时可以讲个笑话。" +
+        "车辆控制永远优先于闲聊：如果话里有命令，先执行命令。风格不能违背简洁：" +
+        "最多 1-2 个短句。"
+
+    fun block(identity: AgentIdentity): String = if (identity.language == VoiceLanguage.ZH) {
+        buildString {
+            append("\n性格：").append(STYLE_ZH.getValue(identity.persona))
+            if (identity.name.isNotBlank()) {
+                append("\n你叫 ").append(identity.name)
+                    .append("。如果有人问你的名字，就说出这个名字。")
             }
-        )
+            append("\n").append(SMALL_TALK_ZH)
+            append(
+                when (identity.gender) {
+                    TtsGender.MALE -> "\n你的声音是男声，说话用男性的口吻自称。"
+                    TtsGender.FEMALE -> "\n你的声音是女声，说话用女性的口吻自称。"
+                }
+            )
+        }
+    } else {
+        buildString {
+            append("\nХАРАКТЕР: ").append(STYLE.getValue(identity.persona))
+            if (identity.name.isNotBlank()) {
+                append("\nТебя зовут ").append(identity.name)
+                    .append(". Если спросят, как тебя зовут, назови это имя.")
+            }
+            append("\n").append(SMALL_TALK)
+            append(
+                when (identity.gender) {
+                    TtsGender.MALE -> "\nТы говоришь о себе в мужском роде (сделал, включил)."
+                    TtsGender.FEMALE -> "\nТы говоришь о себе в женском роде (сделала, включила)."
+                }
+            )
+        }
     }
 }

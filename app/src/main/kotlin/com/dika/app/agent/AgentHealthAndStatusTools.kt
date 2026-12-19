@@ -33,6 +33,7 @@ import com.dika.app.service.BootReceiver
 import com.dika.app.service.TrackingService
 import com.dika.app.ui.tech.TyrePressureUnit
 import com.dika.app.ui.widget.WidgetPreferences
+import com.dika.app.voice.VoiceLanguage
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
@@ -64,6 +65,7 @@ internal data class CarHealthContext(
     val frontMotorPresent: Boolean = true,
     val rearMotorPresent: Boolean = true,
     val nowMs: Long,
+    val language: VoiceLanguage = VoiceLanguage.RU,
 )
 
 internal data class TripQueryContext(
@@ -72,6 +74,7 @@ internal data class TripQueryContext(
     val settingsRepository: SettingsRepository,
     val sessionStartedAt: Long?,
     val nowMs: Long,
+    val language: VoiceLanguage = VoiceLanguage.RU,
 )
 
 internal data class AppStatusContext(
@@ -122,7 +125,12 @@ internal suspend fun appendVehicleStateV5Extras(
 internal suspend fun buildCarHealthJson(args: JSONObject, ctx: CarHealthContext): String {
     val section = args.optString("section").trim().lowercase(Locale.ROOT).ifEmpty { "all" }
     if (section !in CAR_HEALTH_SECTIONS) {
-        return JSONObject().put("error", "неизвестный раздел диагностики: $section").toString()
+        val message = if (ctx.language == VoiceLanguage.ZH) {
+            "未知诊断分区：$section"
+        } else {
+            "неизвестный раздел диагностики: $section"
+        }
+        return JSONObject().put("error", message).toString()
     }
     val wanted = if (section == "all") CAR_HEALTH_SECTIONS else setOf(section)
     val out = JSONObject()
@@ -264,7 +272,11 @@ internal suspend fun buildRecentTripsJson(args: JSONObject, tripDao: TripDao): S
 }
 
 internal suspend fun buildTripCountersJson(ctx: TripQueryContext): String {
-    val resets = ctx.tripCounterResets ?: return """{"error":"счётчики поездок недоступны"}"""
+    val resets = ctx.tripCounterResets ?: return if (ctx.language == VoiceLanguage.ZH) {
+        """{"error":"行程计数器不可用"}"""
+    } else {
+        """{"error":"счётчики поездок недоступны"}"""
+    }
     if (resets.state(1).value == null || resets.state(2).value == null) {
         runCatching { resets.load() }.rethrowCancellation()
     }
@@ -394,8 +406,12 @@ internal suspend fun buildHelpSearchJson(
     voiceLangCode: String,
 ): String {
     val query = args.optString("query").trim()
-    if (query.isEmpty()) return """{"error":"не указан поисковый запрос"}"""
-    val docs = inAppDocs ?: return """{"error":"справка недоступна"}"""
+    val zh = voiceLangCode == VoiceLanguage.ZH.code
+    if (query.isEmpty()) {
+        return if (zh) """{"error":"未指定搜索关键词"}""" else """{"error":"не указан поисковый запрос"}"""
+    }
+    val docs = inAppDocs
+        ?: return if (zh) """{"error":"帮助文档不可用"}""" else """{"error":"справка недоступна"}"""
     val docLang = DocLanguage.forAppLanguage(voiceLangCode)
     val hits = runCatching { docs.searchHelp(query, docLang, limit = MAX_HELP_HITS) }
         .rethrowCancellation().getOrDefault(emptyList())
@@ -434,7 +450,7 @@ internal suspend fun buildAppChangelogJson(
 ): String {
     val unavailable = {
         JSONObject()
-            .put("error", "список изменений недоступен")
+            .put("error", if (voiceLangCode == VoiceLanguage.ZH.code) "更新日志不可用" else "список изменений недоступен")
             .put("current_version", currentAppVersion)
             .toString()
     }
