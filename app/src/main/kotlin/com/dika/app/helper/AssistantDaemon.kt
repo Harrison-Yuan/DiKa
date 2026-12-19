@@ -25,6 +25,36 @@ internal fun isPackagePresent(pkg: String): Boolean =
     shExec("pm path \"\$1\"", pkg).stdout.startsWith("package:")
 
 /**
+ * Shell-uid stand-in for the package's uid: `pm list packages -U` answers `package:<name> uid:<n>`.
+ * Null when the package or the parse is missing. A [Process.SYSTEM_UID] package (android.uid.system)
+ * shares the system's process group: force-stopping one on such a unit takes the requesting app down
+ * with it — Song Pro DM-i, car log 2026-12-19: `Force stopping com.byd.autovoice appid=1000` from
+ * this daemon, and DiKa's own process died exactly 2 s after each one, with no Java exception and no
+ * tombstone line captured. `pm disable-user` (the hidden verb) never triggered it and stays allowed.
+ */
+internal fun packageUid(pkg: String): Int? =
+    shExec("pm list packages -U \"\$1\"", pkg).stdout.lineSequence()
+        .firstOrNull { it.startsWith("package:$pkg ") }
+        ?.substringAfter("uid:", "")?.toIntOrNull()
+
+/** True when [pkg] runs under the shared system uid (1000) and must never be force-stopped. */
+internal fun isSystemSharedUid(pkg: String): Boolean =
+    packageUid(pkg) == android.os.Process.SYSTEM_UID
+
+/**
+ * Whether a hide (`pm disable-user`) may run for a package with this uid profile.
+ * False for a system-uid assistant: Song Pro DM-i, uploads of code 2YNVNG — the car's system
+ * re-ENABLES com.byd.autovoice on its own (dump: ENABLED while the stored choice was disable),
+ * and every re-apply of disable-user against the RUNNING package — its implicit stop hitting the
+ * same uid-1000 protection as an explicit force-stop — killed DiKa ~3 s later (daemon log
+ * TX_SET_APP_HIDDEN 02:11:29.304, `Process com.dika.app has died` 02:11:32.018). Hot-disabling
+ * such an assistant is off-limits; the restore direction (pm enable) is never dangerous and stays
+ * allowed, so a car left disabled by an earlier build is still brought back.
+ */
+internal fun hotDisableAllowed(hidden: Boolean, systemUid: Boolean): Boolean =
+    !hidden || !systemUid
+
+/**
  * Kills the running stock-assistant processes. `pm disable-user` (TX_SET_APP_HIDDEN) decides what
  * happens on the NEXT start, but the wake engine process that is already up keeps holding the
  * microphone and the steering-wheel route until it dies — killing it is the difference between a
@@ -45,13 +75,20 @@ internal fun killAssistantFamily(
     userId: Int = 0,
     stop: (pkg: String, userId: Int) -> Unit = ::forceStopPackage,
     installed: (String) -> Boolean = { true },
+    systemUid: (String) -> Boolean = { false },
 ): Boolean {
-    val launcherOk = stopQuietly(stop, NativeAssistant.AUTOVOICE, userId)
+    // A system-uid assistant is off-limits: force-stopping it killed DiKa on the Song Pro DM-i
+    // (see [isSystemSharedUid]). The disable-user from TX_SET_APP_HIDDEN already holds it down
+    // from its next start; skipping only this kill is the difference between a hot takeover that
+    // works and a hot takeover that works once and takes the car's UI — and our process — with it.
+    val launcherOk = systemUid(NativeAssistant.AUTOVOICE) || stopQuietly(stop, NativeAssistant.AUTOVOICE, userId)
     val enginePresent = installed(NativeAssistant.AUTOVOICE_ENGINE)
-    val engineOk = !enginePresent || stopQuietly(stop, NativeAssistant.AUTOVOICE_ENGINE, userId)
-    stopQuietly(stop, NativeAssistant.AUTOVOICE_TTS, userId)
-    stopQuietly(stop, NativeAssistant.VRASSISTANT, userId)
-    android.util.Log.i(TAG, "assistant kill: launcher=$launcherOk engine=$engineOk present=$enginePresent")
+    val engineOk = !enginePresent || systemUid(NativeAssistant.AUTOVOICE_ENGINE) ||
+        stopQuietly(stop, NativeAssistant.AUTOVOICE_ENGINE, userId)
+    if (!systemUid(NativeAssistant.AUTOVOICE_TTS)) stopQuietly(stop, NativeAssistant.AUTOVOICE_TTS, userId)
+    if (!systemUid(NativeAssistant.VRASSISTANT)) stopQuietly(stop, NativeAssistant.VRASSISTANT, userId)
+    android.util.Log.i(TAG, "assistant kill: launcher=$launcherOk engine=$engineOk " +
+        "present=$enginePresent system_uid=${systemUid(NativeAssistant.AUTOVOICE)}")
     return launcherOk && engineOk
 }
 

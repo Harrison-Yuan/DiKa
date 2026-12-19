@@ -75,6 +75,9 @@ sessions=1 nlu_ok=0 automation_ok=0 agent=1 refused=0
   answer: Окна закрыты
 --- vehicle data sources ---
 energydata dir: exists=false isDir=false
+--- location ---
+permission_fine: false gps_enabled: true
+last_fix: none
 --- audio ---
 music_stream: vol=0/15 active=false
 byd_btts_stream17: present vol=0/0

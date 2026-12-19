@@ -643,6 +643,23 @@ interface HelperClient {
     suspend fun dumpFids(): DumpFidsResult
 
     /**
+     * Method-level window channel (549, TX_WINDOW_METHOD_PROBE): the daemon's survey of the
+     * firmware's BYDAutoBodyworkDevice — "class=… write=true read=true all=false", or null when
+     * the daemon is absent, too old, the class is missing or declares no window method.
+     */
+    suspend fun windowMethodProbe(): String?
+
+    /**
+     * setBodyWindowCtrlState([area], [state]) over TX_WINDOW_METHOD_CALL. Returns the raw method
+     * return code, or null on any transport/daemon/method failure (an old daemon answers false →
+     * null, so callers keep the fid path without special-casing versions).
+     */
+    suspend fun windowMethodWrite(area: Int, state: Int): Int?
+
+    /** getWindowState([area]) over TX_WINDOW_METHOD_CALL; null like [windowMethodWrite]. */
+    suspend fun windowMethodRead(area: Int): Int?
+
+    /**
      * Returns the windowing state of the top root task on the primary display via the daemon's
      * TX_GET_TOP_TASK handler (Q3 / F-3). Used by SplitSessionManager to detect when a foreign
      * fullscreen app has covered the active split session.
@@ -1268,6 +1285,32 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
         return DumpFidsResult.Success(assembler.toByteArray().toString(Charsets.UTF_8))
     }
 
+    override suspend fun windowMethodProbe(): String? =
+        transactParsed(HelperBinderProtocol.TX_WINDOW_METHOD_PROBE, { }, timeoutMs = WINDOW_METHOD_TIMEOUT_MS) { reply ->
+            if (reply.dataAvail() < 4) return@transactParsed null
+            if (reply.readInt() != 0) return@transactParsed null
+            reply.readString()?.takeIf { it.isNotBlank() }
+        }
+
+    override suspend fun windowMethodWrite(area: Int, state: Int): Int? =
+        windowMethodCall(HelperBinderProtocol.WINDOW_METHOD_WRITE, area, state)
+
+    override suspend fun windowMethodRead(area: Int): Int? =
+        windowMethodCall(HelperBinderProtocol.WINDOW_METHOD_READ, area, 0)
+
+    /** status 0 = the daemon ran the method; the raw return code travels in `value`. Any other
+     *  answer (absent class/method, threw, no reply, old daemon) is null — the fid path stays. */
+    private suspend fun windowMethodCall(op: Int, area: Int, state: Int): Int? =
+        transactParsed(HelperBinderProtocol.TX_WINDOW_METHOD_CALL, {
+            it.writeInt(op); it.writeInt(area); it.writeInt(state)
+        }, timeoutMs = WINDOW_METHOD_TIMEOUT_MS) { reply ->
+            if (reply.dataAvail() < 8) return@transactParsed null
+            val status = reply.readInt()
+            val value = reply.readInt()
+            if (status != 0) return@transactParsed null
+            value
+        }
+
     override suspend fun getTopTask(): TopTaskInfo? =
         transactParsed(HelperBinderProtocol.TX_GET_TOP_TASK, { }) { reply ->
             if (reply.dataAvail() < 4) return@transactParsed null
@@ -1867,6 +1910,10 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
          *  the joined string. 4.5 s matches RAISE_TIMEOUT_MS (same cold-DiLink baseline); no mutex
          *  is held during this call so the budget can be generous. Applied PER chunk transact. */
         private const val DUMP_FIDS_TIMEOUT_MS = 4_500L
+
+        /** TX_WINDOW_METHOD_*: the first call pays Class.forName + getInstance on the vendor
+         *  service; the window transacts themselves are quick binder round trips. */
+        private const val WINDOW_METHOD_TIMEOUT_MS = 3_000L
 
         /** TX_LIST_DISPLAYS budget: one `dumpsys display` under the daemon's own 4 s bound,
          *  plus marshalling. Runs inside a projection attempt, so it must not sit on the

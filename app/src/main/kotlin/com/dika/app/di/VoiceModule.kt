@@ -260,8 +260,11 @@ object VoiceModule {
 
     @Provides @Singleton
     fun provideVoiceGate(@ApplicationContext ctx: Context): VoiceGate = object : VoiceGate {
-        // Mirrors SettingsRepository: the assistant and its spoken reply are on until turned off.
+        // Mirrors SettingsRepository: the assistant and its spoken reply are on until turned off —
+        // except while BootScribe holds a crash-loop strike, which keeps every model-load path
+        // (warm-up, wake loop, PTT) out of a process that must survive long enough to be diagnosable.
         override fun isEnabled(): Boolean =
+            !com.dika.app.diagnostics.BootScribe.voiceSkipped(ctx) &&
             ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
                 .getBoolean(
                     SettingsRepository.KEY_VOICE_ENABLED, SettingsRepository.DEFAULT_VOICE_ENABLED)

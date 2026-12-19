@@ -63,6 +63,29 @@ class FidCatalogTest {
         assertEquals(1014, catalog.deviceOf("STATISTIC"))
     }
 
+    @Test fun `bodywork device constants ride the nested catalog`() {
+        val catalog = FidCatalog.parse(
+            "Bodywork.BODYWORK_WINDOW_LEFT_FRONT_PERCENT=1\n" +
+            "BYDAutoBodyworkDevice.BODYWORK_CMD_DOOR_LEFT_FRONT=4\n" +
+            "BYDAutoBodyworkDevice.BODYWORK_STATE_OPEN=1"
+        )
+        assertEquals(4, catalog.fidOf("BYDAutoBodyworkDevice.BODYWORK_CMD_DOOR_LEFT_FRONT"))
+        assertEquals(1, catalog.fidOf("BYDAutoBodyworkDevice.BODYWORK_STATE_OPEN"))
+        assertEquals(1, catalog.fidOf("Bodywork.BODYWORK_WINDOW_LEFT_FRONT_PERCENT"))
+    }
+
+    @Test fun `bodywork lines alone do not switch the flat fallback off`() {
+        // 549 added BYDAutoBodyworkDevice to the dump targets; on a flat-only firmware its lines
+        // must not be mistaken for the nested namespace, or the fid aliases would stop mapping.
+        val catalog = FidCatalog.parse(
+            flatOnly + "\nBYDAutoBodyworkDevice.BODYWORK_CMD_DOOR_RIGHT_FRONT=3",
+            listOf("Bodywork.BODYWORK_WINDOW_RIGHT_FRONT_PERCENT", "Statistic.STATISTIC_ELEC_PERCENTAGE"),
+        )
+        assertEquals(1033543720, catalog.fidOf("Statistic.STATISTIC_ELEC_PERCENTAGE"))
+        assertEquals(3, catalog.fidOf("BYDAutoBodyworkDevice.BODYWORK_CMD_DOOR_RIGHT_FRONT"))
+        assertEquals(true, catalog.flatLayout)
+    }
+
     @Test fun `one nested line switches the flat fallback off`() {
         val catalog = FidCatalog.parse(
             "BYDAutoFeatureIds.STATISTIC_ELEC_PERCENTAGE=1\nAc.AC_TEMP_MAIN=2",

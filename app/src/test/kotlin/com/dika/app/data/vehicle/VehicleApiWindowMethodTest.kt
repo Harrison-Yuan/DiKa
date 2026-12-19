@@ -1,0 +1,165 @@
+package com.dika.app.data.vehicle
+
+import com.dika.app.data.autoservice.AutoserviceClient
+import com.dika.app.data.local.dao.VehicleWriteLogDao
+import com.dika.app.data.nativestack.FidCatalog
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 549: the method-level detent channel for cars whose passenger/rear windows answer NOTHING on
+ * the fid paths (Song Pro DM-i, fidrec 2026-12-20: accepted writes, zero state events even for
+ * the physical switches). The area and state numbers come from this car's own catalog — the test
+ * pins the gate (switch + probe + resolved symbols), the detent mapping and the untouched driver
+ * pane.
+ */
+class VehicleApiWindowMethodTest {
+
+    private companion object {
+        const val DEV = 1001
+        const val DRIVER_POS_FID = 1276219408
+        const val PASSENGER_POS_FID = 1276219424
+        const val AREA_RF = 3
+        const val AREA_RL = 4
+        const val AREA_RR = 5
+        const val STATE_OPEN = 1
+        const val STATE_CLOSED = 2
+    }
+
+    private val autoservice: AutoserviceClient = mockk(relaxed = true)
+    private val writeLogDao: VehicleWriteLogDao = mockk(relaxed = true)
+
+    private val allowlist = WriteAllowlist(
+        (WriteAllowlist.LIVE_VALIDATED + WriteAllowlist.CANDIDATE_UNVALIDATED)
+            .associateBy { it.actionName.lowercase() }
+    )
+
+    private val seatStore = object : SeatChannelStore {
+        override fun winner() = SeatChannel.UNKNOWN
+        override fun setWinner(channel: SeatChannel) = Unit
+        override fun reprobeExhausted() = false
+        override fun claimReprobe() = true
+    }
+
+    private fun store(channel: WindowChannel, methodOn: Boolean) = object : WindowChannelStore {
+        override fun winner() = channel
+        override fun setWinner(channel: WindowChannel) = Unit
+        override fun ctrlCandidateAtMs() = 0L
+        override fun setCtrlCandidateAtMs(ts: Long) = Unit
+        override fun methodChannelEnabled() = methodOn
+    }
+
+    private val catalog = FidCatalog(
+        symbols = mapOf(
+            "BYDAutoBodyworkDevice.BODYWORK_CMD_DOOR_RIGHT_FRONT" to AREA_RF,
+            "BYDAutoBodyworkDevice.BODYWORK_CMD_DOOR_LEFT_REAR" to AREA_RL,
+            "BYDAutoBodyworkDevice.BODYWORK_CMD_DOOR_RIGHT_REAR" to AREA_RR,
+            "BYDAutoBodyworkDevice.BODYWORK_STATE_OPEN" to STATE_OPEN,
+            "BYDAutoBodyworkDevice.BODYWORK_STATE_CLOSED" to STATE_CLOSED,
+            // Present so the percent fid writes keep the normal helper.write path (the symbol-
+            // absent watcher would otherwise reroute them through writeStatus).
+            "Bodywork.BODYWORK_LF_WINDOW_TARGET_POSITION_SET" to DRIVER_POS_FID,
+            "Bodywork.BODYWORK_LR_WINDOW_TARGET_POSITION_SET" to 1276219416,
+            "Bodywork.BODYWORK_RF_WINDOW_TARGET_POSITION_SET" to PASSENGER_POS_FID,
+            "Bodywork.BODYWORK_RR_WINDOW_TARGET_POSITION_SET" to 1276219432,
+        ),
+        devices = emptyMap(),
+    )
+
+    private fun helper(probe: String?, writeRc: Int?): HelperClient = mockk<HelperClient>().also {
+        coEvery { it.write(any(), any(), any()) } returns true
+        coEvery { it.writeStatus(any(), any(), any()) } returns 1
+        coEvery { it.windowMethodProbe() } returns probe
+        coEvery { it.windowMethodWrite(any(), any()) } returns writeRc
+        coEvery { it.windowMethodRead(any()) } returns writeRc
+    }
+
+    private fun api(
+        helper: HelperClient,
+        methodOn: Boolean,
+        catalog: FidCatalog? = this.catalog,
+    ): VehicleApiImpl = VehicleApiImpl(
+        autoservice, helper, allowlist, writeLogDao, seatStore, store(WindowChannel.PERCENT, methodOn),
+        rearCatalog = { catalog },
+        windowMethod = WindowMethodChannel(helper, { catalog }, store(WindowChannel.PERCENT, methodOn)),
+    ).also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
+
+    @Test fun `an enabled passenger pane goes out on the method channel, not the fid`() = runTest {
+        val helper = helper("class=BYDAutoBodyworkDevice write=true read=true all=false", writeRc = 0)
+
+        val result = api(helper, methodOn = true).doWrite("window_passenger_pos", 100)
+
+        assertTrue(result.isSuccess)
+        coVerify(exactly = 1) { helper.windowMethodWrite(AREA_RF, STATE_OPEN) }
+        coVerify(exactly = 0) { helper.write(DEV, PASSENGER_POS_FID, any()) }
+    }
+
+    @Test fun `a zero target maps to the firmware CLOSED state`() = runTest {
+        val helper = helper("write=true", writeRc = 0)
+
+        assertTrue(api(helper, methodOn = true).doWrite("window_passenger_pos", 0).isSuccess)
+        coVerify(exactly = 1) { helper.windowMethodWrite(AREA_RF, STATE_CLOSED) }
+    }
+
+    @Test fun `the driver pane never uses the method channel`() = runTest {
+        val helper = helper("write=true", writeRc = 0)
+        coEvery { autoservice.getIntRaw(any(), any()) } returns null
+
+        assertTrue(api(helper, methodOn = true).doWrite("window_driver_pos", 50).isSuccess)
+        coVerify(exactly = 0) { helper.windowMethodWrite(any(), any()) }
+        coVerify(exactly = 1) { helper.write(DEV, DRIVER_POS_FID, 50) }
+    }
+
+    @Test fun `a disabled switch keeps every write on the fid path`() = runTest {
+        val helper = helper("write=true", writeRc = 0)
+        coEvery { autoservice.getIntRaw(any(), any()) } returns null
+
+        assertTrue(api(helper, methodOn = false).doWrite("window_passenger_pos", 100).isSuccess)
+        coVerify(exactly = 0) { helper.windowMethodProbe() }
+        coVerify(exactly = 0) { helper.windowMethodWrite(any(), any()) }
+        coVerify(exactly = 1) { helper.write(DEV, PASSENGER_POS_FID, 100) }
+    }
+
+    @Test fun `a refused method dispatch falls back to the fid write`() = runTest {
+        val helper = helper("write=true", writeRc = null)
+        coEvery { autoservice.getIntRaw(any(), any()) } returns null
+
+        assertTrue(api(helper, methodOn = true).doWrite("window_rear_right_pos", 100).isSuccess)
+        coVerify(exactly = 1) { helper.windowMethodWrite(AREA_RR, STATE_OPEN) }
+        coVerify(exactly = 1) { helper.write(DEV, 1276219432, 100) }
+    }
+
+    @Test fun `unresolved symbols keep the fid path`() = runTest {
+        val helper = helper("write=true", writeRc = 0)
+        coEvery { autoservice.getIntRaw(any(), any()) } returns null
+
+        assertTrue(api(helper, methodOn = true, catalog = FidCatalog.EMPTY)
+            .doWrite("window_rear_left_pos", 100).isSuccess)
+        coVerify(exactly = 0) { helper.windowMethodWrite(any(), any()) }
+    }
+
+    @Test fun `the channel status reports the switch, the probe and the resolved codes`() = runTest {
+        val helper = helper("class=BYDAutoBodyworkDevice write=true read=false all=false", writeRc = 0)
+        val api = api(helper, methodOn = true)
+        api.doWrite("window_passenger_pos", 100)
+        // statusLine is reached through the dump; assert on a fresh instance instead (same wiring):
+        val channel = WindowMethodChannel(helper, { catalog }, store(WindowChannel.PERCENT, true))
+        channel.probe()
+        val line = channel.statusLine()
+        assertTrue(line, line.contains("write=true"))
+        assertTrue(line, line.contains("passenger=$AREA_RF"))
+        assertTrue(line, line.contains("rear_right=$AREA_RR"))
+        assertTrue(line, line.contains("states=$STATE_OPEN/$STATE_CLOSED"))
+        assertEquals(STATE_CLOSED, channel.stateOf(0))
+        assertNull(channel.areaOf(WindowPane.DRIVER))
+    }
+}

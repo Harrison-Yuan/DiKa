@@ -30,6 +30,16 @@ interface WindowChannelStore {
      */
     fun ctrlFamilyDead(): Boolean = false
     fun setCtrlFamilyDead(dead: Boolean) {}
+
+    /**
+     * 549 opt-in for the method-level side-window channel ([WindowMethodChannel]): cars whose fid
+     * channels are fully silent on the passenger/rear panes (Song Pro DM-i, fidrec 2026-12-20)
+     * still move those glasses through BYDAutoBodyworkDevice's area-based methods. Off by default —
+     * blind panes cannot be verified, and a car whose percent write works must never meet the
+     * OPEN detent instead of its requested position.
+     */
+    fun methodChannelEnabled(): Boolean = false
+    fun setMethodChannelEnabled(enabled: Boolean) {}
 }
 
 /**
@@ -63,6 +73,14 @@ class WindowChannelStorePrefs(private val prefs: SharedPreferences) : WindowChan
             .putBoolean(KEY_CTRL_DEAD, dead).apply()
     }
 
+    // The method-channel opt-in is the user's choice, not a firmware observation: it deliberately
+    // survives the schema/fingerprint guards that discard remembered channels.
+    override fun methodChannelEnabled(): Boolean = prefs.getBoolean(KEY_METHOD, false)
+
+    override fun setMethodChannelEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_METHOD, enabled).apply()
+    }
+
     override fun ctrlCandidateAtMs(): Long = if (guardsPass()) prefs.getLong(KEY_CANDIDATE_TS, 0L) else 0L
 
     override fun setCtrlCandidateAtMs(ts: Long) {
@@ -90,5 +108,6 @@ class WindowChannelStorePrefs(private val prefs: SharedPreferences) : WindowChan
         private const val KEY_FP = "window_channel_fp"
         private const val KEY_CANDIDATE_TS = "window_channel_ctrl_candidate_ts"
         private const val KEY_CTRL_DEAD = "window_ctrl_family_dead"
+        private const val KEY_METHOD = "window_method_channel"
     }
 }

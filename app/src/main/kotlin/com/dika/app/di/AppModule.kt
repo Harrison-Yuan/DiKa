@@ -727,6 +727,19 @@ object AppModule {
             )
         )
 
+    /** The one method-level window channel: the vehicle API writes through it, the dump and the
+     *  settings screen report the same probe state (549). */
+    @Provides
+    @Singleton
+    fun provideWindowMethodChannel(
+        helper: com.dika.app.data.vehicle.HelperClient,
+        windowChannelStore: com.dika.app.data.vehicle.WindowChannelStore,
+        fidCatalogManager: com.dika.app.data.nativestack.FidCatalogManager,
+    ): com.dika.app.data.vehicle.WindowMethodChannel =
+        com.dika.app.data.vehicle.WindowMethodChannel(
+            helper, { fidCatalogManager.catalog }, windowChannelStore,
+        )
+
     @Provides
     @Singleton
     @Suppress("LongParameterList") // Hilt-injected dependencies
@@ -739,10 +752,12 @@ object AppModule {
         windowChannelStore: com.dika.app.data.vehicle.WindowChannelStore,
         seatCommandJournal: com.dika.app.data.vehicle.SeatCommandJournal,
         fidCatalogManager: com.dika.app.data.nativestack.FidCatalogManager,
+        windowMethodChannel: com.dika.app.data.vehicle.WindowMethodChannel,
     ): com.dika.app.data.vehicle.VehicleApi =
         com.dika.app.data.vehicle.VehicleApiImpl(
             autoservice, helper, allowlist, writeLogDao, seatChannelStore, windowChannelStore,
             seatCommandJournal, rearCatalog = { fidCatalogManager.catalog },
+            windowMethod = windowMethodChannel,
         )
 
     @Provides

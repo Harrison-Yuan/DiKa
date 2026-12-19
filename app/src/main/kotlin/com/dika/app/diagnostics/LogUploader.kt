@@ -55,13 +55,16 @@ class LogUploader internal constructor(
     private val settings: SettingsRepository,
     http: OkHttpClient,
     private val baseUrl: String,
+    /** The unit's six-letter [DeviceCode]; a provider so tests never touch prefs. */
+    private val deviceCode: () -> String = { "" },
 ) {
     @Inject
     constructor(
+        @dagger.hilt.android.qualifiers.ApplicationContext ctx: android.content.Context,
         recorder: LogRecorder,
         settings: SettingsRepository,
         http: OkHttpClient,
-    ) : this(recorder, settings, http, DEFAULT_BASE_URL)
+    ) : this(recorder, settings, http, DEFAULT_BASE_URL, { DeviceCode.get(ctx) })
 
     private val client: OkHttpClient = http.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -137,6 +140,8 @@ class LogUploader internal constructor(
             .header("X-File-Name", URLEncoder.encode(safeName, "UTF-8").replace("+", "%20"))
             .header("X-App-Version", BuildConfig.VERSION_NAME)
             .header("X-Device-Model", (Build.MODEL ?: "").replace(HEADER_BREAKING_CHARS, "_"))
+            // Six letters the owner can read aloud; the site lists a unit's uploads by them.
+            .header("X-Device-Code", deviceCode())
             .post(file.asRequestBody(TEXT_MEDIA_TYPE))
             .build()
         try {

@@ -274,6 +274,7 @@
     <string name="settings_usb_export_not_writable">The USB drive is inserted but the app cannot write to it (read-only or permission denied).</string>
     <string name="settings_usb_export_failed">Failed to write to the USB drive.</string>
     <string name="settings_log_upload_title">Upload log to debug.cosvast.com</string>
+    <string name="settings_unit_code_hint">Unit code: %1$s — give these six letters to the developer; every log this car uploaded is listed under them, no flash drive needed.</string>
     <string name="settings_log_upload_desc">Upload the newest recorded log to our own debug site and get a link you can share with the developers.</string>
     <string name="settings_log_upload_button">Upload</string>
     <string name="settings_log_upload_help">Stop the recording above first, then tap Upload. The log is sent to debug.cosvast.com and kept for 90 days for troubleshooting; it may contain the device model, app version, diagnostic dump and recognized speech text, so upload it knowingly.</string>
@@ -1159,6 +1160,9 @@
     <string name="settings_log_recording_desc">Detailed activity log for troubleshooting. Enable when the developer asks for it</string>
     <string name="settings_fid_recorder_title">Sensor recorder</string>
     <string name="settings_fid_recorder_desc">Writes every change of the car sensors to a file in Downloads, for analysis</string>
+    <string name="settings_window_method_title">Method channel for passenger/rear windows</string>
+    <string name="settings_window_method_desc">For cars where the fid channels answer nothing: those panes use the head unit\'s window state methods (open/close detents, no position)</string>
+    <string name="settings_window_method_help">On some cars (e.g. Song Pro DM-i) the passenger and rear windows are fully silent on the fid channels: commands are accepted, the glass stays put, and even the physical switches produce no bus events. With this on those panes go through the firmware\'s own window methods — fully open or fully closed, no intermediate position. The driver window is untouched; switching this off restores the previous channels.</string>
     <string name="settings_fid_recorder_file">File: %1$s</string>
     <string name="settings_fid_recorder_error">Not recording: %1$s</string>
     <string name="settings_quiet_notification_title">Quiet tracking notification</string>

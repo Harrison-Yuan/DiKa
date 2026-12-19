@@ -95,6 +95,9 @@ class DiKaApp : Application(), Configuration.Provider {
             }
         }
         installCrashHandler()
+        // Before anything that can die: arms the crash-loop voice skip and writes the boot
+        // report to Download/dika_boot.txt, readable even when the UI never opens.
+        com.dika.app.diagnostics.BootScribe.onAppStart(this)
         bootstrapLocale()
         themeModeController.start(appScope)
         initOsmdroid()

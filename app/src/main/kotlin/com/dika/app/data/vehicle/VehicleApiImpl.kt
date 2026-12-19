@@ -43,6 +43,9 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
     // This car's fid catalog for the rear seat heat gate (#327) and the window percent write
     // check (#417); none in unit tests = no rear heat, no window CTRL fallback.
     private val rearCatalog: () -> FidCatalog? = { null },
+    // 549: method-level detent channel for the fully blind side panes (opt-in per car); null in
+    // unit tests and on any store that has never seen the switch = the fid paths run untouched.
+    private val windowMethod: WindowMethodChannel? = null,
 ) : VehicleApi {
 
     private val seatChannel = AdaptiveSeatChannel(
@@ -250,6 +253,31 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
             return Result.failure(VehicleWriteError.NotEquipped(actionName))
         }
 
+        // 549: on a car whose side panes answer NOTHING on any fid channel (passenger/rear writes
+        // accepted, glass standing still, zero state events even for physical switch throws —
+        // Song Pro DM-i, fidrec 2026-12-20), the user can opt those panes into the firmware's own
+        // method channel: BYDAutoBodyworkDevice.setBodyWindowCtrlState(area, detent) with the
+        // area/state numbers read back from this car's constant table. Gated on the switch +
+        // probe + resolved symbols inside the channel; the driver pane and every non-window
+        // action never come here. A dispatch that the method path refuses (null) falls through to
+        // the fid write exactly as before.
+        if (actionName.startsWith("window_")) {
+            val pane = WindowPane.of(actionName)
+            val target = windowTargetPercent(actionName, value) ?: ctrlDetentPercent(value)
+            if (windowMethod != null && windowMethod.enabled() && target != null && pane != WindowPane.DRIVER) {
+                windowMethod.probe()
+                val rc = windowMethod.write(pane, target)
+                if (rc != null) {
+                    Log.i(TAG, "doWrite: action=$actionName value=$value went out as window method " +
+                        "pane=$pane target=$target rc=$rc (no readback exists on this channel)")
+                    logWrite(actionName, entry.dev, entry.writeFid, value, rc, true, "window_method", entry.validated)
+                    return Result.success(Unit)
+                }
+                Log.i(TAG, "window method: ${pane.name.lowercase()} not dispatched (${windowMethod.statusLine()}), " +
+                    "keeping the fid write")
+            }
+        }
+
         // Window writes have no readback fid and a history of "accepted but nothing moved"
         // (#97 Song L, #64): sample the pane position now, and again after the write, to tell
         // a real actuation from a silently dropped one. Started before helper.write on its own
@@ -405,7 +433,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
     }
 
     /** Trunk writes whose existence is judged by the car's tailgate state channel. */
-    private val TRUNK_STATE_FIELDS: Map<String, String> = mapOf(
+    private val trunkStateFields: Map<String, String> = mapOf(
         "open_trunk" to "trunk", "close_trunk" to "trunk",
         "trunk_open" to "trunk", "trunk_close" to "trunk",
         "front_trunk_open" to "frontTrunk", "front_trunk_close" to "frontTrunk",
@@ -417,7 +445,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
      * subsystem. A failed or missing read is never evidence of absence: the write goes out as before.
      */
     private suspend fun trunkChannelMissing(actionName: String): Boolean {
-        val field = TRUNK_STATE_FIELDS[actionName.lowercase()] ?: return false
+        val field = trunkStateFields[actionName.lowercase()] ?: return false
         val addr = runCatching { FidAddresses.of(field) }.getOrNull() ?: return false
         val raw = runCatching { helper.read(addr.device, addr.fid) }.getOrNull() ?: return false
         return raw !in TRUNK_POSITION_SEEN

@@ -705,6 +705,14 @@ internal fun DiagnosticsRows(
     // Upload the newest log to our own debug site (debug.cosvast.com); auto-upload on stop is
     // controlled by the toggle below.
     SettingDivider()
+    // The six letters every upload (and every BootScribe crash report) carries: read them to the
+    // developer and this unit's logs are findable without any stick.
+    SettingHint(
+        text = stringResource(
+            R.string.settings_unit_code_hint,
+            com.dika.app.diagnostics.DeviceCode.get(LocalContext.current),
+        ),
+    )
     SettingActionRow(
         title = stringResource(R.string.settings_log_upload_title),
         description = stringResource(R.string.settings_log_upload_desc),
@@ -777,6 +785,21 @@ internal fun DiagnosticsRows(
             text = state.fidDumpStatus!!,
         )
     }
+    // 549: cars whose passenger/rear glasses are fully silent on the fid bus (Song Pro DM-i:
+    // accepted writes, zero state events even for the physical switches) can opt those panes into
+    // the firmware's own method-level channel. The hint line carries the probe answer and the
+    // area/state codes this car resolved — what the debug site reads back.
+    val windowMethodOn by viewModel.windowMethodOn.collectAsStateWithLifecycle()
+    SettingDivider()
+    SettingToggleRow(
+        title = stringResource(R.string.settings_window_method_title),
+        traceId = "window_method",
+        description = stringResource(R.string.settings_window_method_desc),
+        checked = windowMethodOn,
+        onCheckedChange = { viewModel.setWindowMethod(it) },
+        onHelp = { help = R.string.settings_window_method_title to R.string.settings_window_method_help },
+    )
+    SettingHint(text = viewModel.windowMethodStatus())
 }
 
 /** «Проверка HUD»: about 90 s of test hints on the glass; the recorded log and a video of the

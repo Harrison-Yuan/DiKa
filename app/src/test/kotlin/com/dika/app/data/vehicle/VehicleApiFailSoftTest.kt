@@ -130,9 +130,11 @@ class VehicleApiFailSoftTest {
     // ── Test 6: non-validated sentinel returns Unsupported, DAO row uses "readback_sentinel" ──
 
     @Test fun `non-validated sentinel returns Unsupported not Unconfirmed`() = runTest {
+        // A neutral action name on purpose: a real trunk action is answered earlier by the r5
+        // tailgate-existence gate (NotEquipped), which says nothing about this generic path.
         val customAllowlist = WriteAllowlist(mapOf(
-            "trunk_open" to WriteEntry(
-                actionName = "trunk_open",
+            "generic_sentinel_test" to WriteEntry(
+                actionName = "generic_sentinel_test",
                 dev = 1001,
                 writeFid = 999000001,
                 readbackFid = 999000002,
@@ -148,7 +150,7 @@ class VehicleApiFailSoftTest {
         coEvery { helper.writeStatus(any(), any(), any(), any()) } returns 0
         coEvery { helper.read(any(), any()) } returns -10011L
 
-        val result = customApi.doWrite("trunk_open", 1)
+        val result = customApi.doWrite("generic_sentinel_test", 1)
         assertTrue(result.isFailure)
         assertTrue(
             "Expected Unsupported for non-validated sentinel, got ${result.exceptionOrNull()}",

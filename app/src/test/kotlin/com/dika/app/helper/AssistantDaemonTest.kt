@@ -19,6 +19,13 @@ class AssistantDaemonTest {
         NativeAssistant.VRASSISTANT,
     )
 
+    @Test fun `a system-uid assistant is never hot-disabled, restore stays allowed`() {
+        assertFalse(hotDisableAllowed(hidden = true, systemUid = true))
+        assertTrue(hotDisableAllowed(hidden = true, systemUid = false))
+        // restore (hidden=false) is safe either way — a left-disabled car must come back
+        assertTrue(hotDisableAllowed(hidden = false, systemUid = true))
+    }
+
     @Test fun `kill stops the launcher and the wake engine, not only the launcher`() {
         val stopped = mutableListOf<String>()
 
@@ -51,6 +58,39 @@ class AssistantDaemonTest {
     // ATTO3 / DiLink 3.0 (car log 2026-12-19): the wake engine is NOT installed there. The throwing
     // force-stop of the absent package used to fail the whole takeover and kept DiKa's wake word
     // silent — exactly the firmware the feature shipped for. Absent siblings gate nothing.
+    // Song Pro DM-i (car log 2026-12-19): com.byd.autovoice runs there as android.uid.system
+    // (appid=1000), and every explicit force-stop of it took DiKa's own process down ~2 s later.
+    // A system-uid sibling is disabled (TX_SET_APP_HIDDEN did that already), never killed.
+    @Test fun `a system-uid launcher is never force-stopped and does not fail the kill`() {
+        val stopped = mutableListOf<String>()
+
+        val ok = killAssistantFamily(
+            stop = { pkg, _ -> stopped.add(pkg) },
+            systemUid = { it == NativeAssistant.AUTOVOICE },
+        )
+
+        assertTrue(ok)
+        assertEquals(
+            listOf(NativeAssistant.AUTOVOICE_ENGINE, NativeAssistant.AUTOVOICE_TTS, NativeAssistant.VRASSISTANT),
+            stopped,
+        )
+    }
+
+    @Test fun `a system-uid engine is skipped even when killing it would throw`() {
+        val stopped = mutableListOf<String>()
+
+        val ok = killAssistantFamily(
+            stop = { pkg, _ ->
+                stopped.add(pkg)
+                if (pkg == NativeAssistant.AUTOVOICE_ENGINE) error("would take us down")
+            },
+            systemUid = { it == NativeAssistant.AUTOVOICE_ENGINE },
+        )
+
+        assertTrue(ok)
+        assertFalse(NativeAssistant.AUTOVOICE_ENGINE in stopped)
+    }
+
     @Test fun `an engine that is not installed does not fail the kill`() {
         val ok = killAssistantFamily(
             stop = { pkg, _ ->

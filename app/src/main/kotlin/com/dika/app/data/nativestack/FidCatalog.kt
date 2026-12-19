@@ -29,6 +29,11 @@ data class FidCatalog(
         private const val DEVICE_PREFIX = "BYDAutoConstants.BYDAUTO_DEVICE_"
         private const val FLAT_PREFIX = "BYDAutoFeatureIds."
 
+        /** The method-level window class constants (549): carried through the parse untouched
+         *  but kept OUT of the nested-vs-flat decision, so a dump whose only nested-looking
+         *  lines come from this class still maps the fid symbols through [flatAliases] (#443). */
+        private const val BODYWORK_PREFIX = "BYDAutoBodyworkDevice."
+
         /**
          * Parses the dump text. Header lines, blank lines and anything that is not
          * `Prefix.FIELD=<int>` are skipped.
@@ -47,6 +52,7 @@ data class FidCatalog(
         fun parse(dump: String, flatAliases: Collection<String> = emptyList()): FidCatalog {
             val symbols = Symbols()
             val flat = Symbols()
+            val bodywork = Symbols()
             val devices = HashMap<String, Int>()
             for (raw in dump.lineSequence()) {
                 val (key, value) = entry(raw) ?: continue
@@ -54,16 +60,17 @@ data class FidCatalog(
                     key.startsWith(DEVICE_PREFIX) -> devices[key.removePrefix(DEVICE_PREFIX)] = value
                     key.startsWith(FLAT_PREFIX) -> flat.put(key.removePrefix(FLAT_PREFIX), value)
                     key.startsWith("BYDAutoConstants.") -> Unit
+                    key.startsWith(BODYWORK_PREFIX) -> bodywork.put(key, value)
                     isSymbol(key) -> symbols.put(key, value)
                 }
             }
             if (symbols.lines > 0 || flat.lines == 0 || flatAliases.isEmpty()) {
-                val nested = symbols.resolved()
+                val nested = symbols.resolved() + bodywork.resolved()
                 return FidCatalog(nested, devices, nested.size)
             }
             val byName = flat.resolved()
             val aliased = flatAliases.mapNotNull { alias -> byName[alias.substringAfter('.', "")]?.let { alias to it } }
-            return FidCatalog(aliased.toMap(), devices, flat.lines, flatLayout = true)
+            return FidCatalog(aliased.toMap() + bodywork.resolved(), devices, flat.lines, flatLayout = true)
         }
 
         /** `KEY=<int>` of one dump line, or null for anything else (headers, blanks, long constants). */

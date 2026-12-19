@@ -299,6 +299,9 @@ class TrackingService : Service(), LocationListener {
 
     companion object {
         private const val TAG = "TrackingService"
+        /** BISECT 542 kill-switch for the whole start-up GPS path; flip back after the Song Pro
+         *  crash is understood (see the note at [startLocationUpdates]). */
+        private const val GPS_AT_START = false
         private const val NOTIFICATION_ID = 1
         private const val A11Y_ATTEMPTS_ANDROID10 = 2
         private const val A11Y_RECOVERY_TRACE_FLUSH_MS = 500L
@@ -580,6 +583,30 @@ class TrackingService : Service(), LocationListener {
         startForeground(NOTIFICATION_ID, buildNotification(appStrings.get(R.string.service_foreground_content_starting)))
         ChainLog.append(this, "startForeground OK")
         acquireWakeLock()
+        // BootScribe crash-loop insurance: surviving this long clears the strike, so voice comes
+        // back on the next start; dying earlier arms the skip once it repeats.
+        serviceScope.launch {
+            kotlinx.coroutines.delay(com.dika.app.diagnostics.BootScribe.stableDelayMs())
+            com.dika.app.diagnostics.BootScribe.markStable(this@TrackingService)
+            // Auto wake-state report (owner ask 2026-12-20): one snapshot per stable boot, so
+            // "迪卡听不见" is diagnosable without the UI or a stick.
+            val assistant = runCatching {
+                packageManager.getApplicationEnabledSetting(
+                    com.dika.app.data.vehicle.NativeAssistant.AUTOVOICE,
+                ).toString()
+            }.getOrDefault("?")
+            val choice = runCatching {
+                settingsRepository.getString(
+                    SettingsRepository.KEY_DISABLE_NATIVE_ASSISTANT, "")
+            }.getOrDefault("?")
+            val wakePref = getSharedPreferences("voice", Context.MODE_PRIVATE).getBoolean(
+                SettingsRepository.KEY_WAKE_WORD_ENABLED, SettingsRepository.DEFAULT_WAKE_WORD_ENABLED)
+            com.dika.app.diagnostics.BootScribe.wakeSnapshot(
+                this@TrackingService,
+                "${wakeWord.debugLine()}\nassistant: system_setting=$assistant stored_choice=$choice " +
+                    "wake_pref=$wakePref",
+            )
+        }
         startLocationUpdates()
         registerWifiRestoreCallback()
         // HUD output resumes with the service on cars where the user enabled it.
@@ -2037,6 +2064,16 @@ class TrackingService : Service(), LocationListener {
         // Whatever this run manages below (no permission, GPS off, a throwing provider), a fix
         // kept from a previous run of this service in the same process is not this run's data.
         lastLocationFix = nextSnapshotOnRestart(lastLocationFix, lastKnown = null)
+        // BISECT 542 (field record 2026-12-19, Song Pro DM-i): build 540's daemon self-grant made
+        // this car execute the GPS registration path for the first time — on a vendor
+        // LocationManager whose listener family has a documented process-killing AbstractMethodError
+        // on Android 10 (see the overrides above) — and every app start crashed inside seconds.
+        // The whole start-up GPS path (grant AND register, so a car that already holds the grant
+        // is affected too) stays dormant until it is proven safe on that unit.
+        if (!GPS_AT_START) {
+            Log.w(TAG, "location updates disabled at start (bisect 542)")
+            return
+        }
         if (hasLocationPermission()) {
             openGpsChannel()
             return
@@ -2055,7 +2092,13 @@ class TrackingService : Service(), LocationListener {
                 return@launch
             }
             Log.i(TAG, "location self-granted via daemon, registering updates")
-            withContext(Dispatchers.Main) { openGpsChannel() }
+            // serviceScope carries no exception handler: a vendor LocationManager that throws on
+            // the Main dispatcher would take the whole process down. The GPS channel must never
+            // be able to crash the app it runs in.
+            runCatching { withContext(Dispatchers.Main) { openGpsChannel() } }
+                .onFailure {
+                    Log.w(TAG, "GPS channel after self-grant failed: ${it.javaClass.simpleName}: ${it.message}")
+                }
         }
     }
 
@@ -2064,6 +2107,12 @@ class TrackingService : Service(), LocationListener {
             PackageManager.PERMISSION_GRANTED
 
     private fun openGpsChannel() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.w(TAG, "openGpsChannel skipped: ACCESS_FINE_LOCATION not granted")
+            return
+        }
         val lm = getSystemService(LOCATION_SERVICE) as LocationManager
         locationManager = lm
 
@@ -2091,6 +2140,8 @@ class TrackingService : Service(), LocationListener {
             } else {
                 Log.w(TAG, "lastKnownLocation is null")
             }
+        } catch (e: SecurityException) {
+            Log.w(TAG, "getLastKnownLocation permission denied: ${e.message}")
         } catch (e: Exception) {
             Log.w(TAG, "getLastKnownLocation failed: ${e.message}")
         }

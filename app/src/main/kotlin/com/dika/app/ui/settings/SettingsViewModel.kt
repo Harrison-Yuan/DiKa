@@ -347,7 +347,22 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     private val appStrings: AppStrings,
     private val vehicleKindMonitor: com.dika.app.data.nativestack.VehicleKindMonitor,
     private val llmConnectionCheck: LlmConnectionCheck,
+    // 549: the method-level window channel switch (null in tests that build the model by hand).
+    private val windowChannelStore: com.dika.app.data.vehicle.WindowChannelStore? = null,
+    private val windowMethod: com.dika.app.data.vehicle.WindowMethodChannel? = null,
 ) : ViewModel() {
+
+    /** Per-vehicle opt-in for the method-level side window channel; the hint line reports the probe. */
+    private val _windowMethodOn = MutableStateFlow(windowChannelStore?.methodChannelEnabled() == true)
+    val windowMethodOn: StateFlow<Boolean> = _windowMethodOn.asStateFlow()
+
+    fun setWindowMethod(on: Boolean) {
+        windowChannelStore?.setMethodChannelEnabled(on)
+        _windowMethodOn.value = on
+        Log.i(TAG, "window method channel: switched on=$on; ${windowMethod?.statusLine() ?: "channel absent"}")
+    }
+
+    fun windowMethodStatus(): String = windowMethod?.statusLine() ?: "channel absent"
 
     /** ADB control-channel verdict for the line under the ADB-restore toggle. */
     val adbVerdict: StateFlow<com.dika.app.data.autoservice.AdbVerdict?> = adbVerdictMonitor.verdict
@@ -466,7 +481,30 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                     },
                 )
             }
+            if (status?.running != true) uploadPendingFidrec()
         }
+    }
+
+    /**
+     * A recorder file left on the unit un-uploaded (the run was still going at power-off, so the
+     * toggle-off upload never fired — field record 2026-12-20, unit 2YNVNG: 475 KB of window-test
+     * events stranded in Download): the recorder does not survive a daemon restart, so sweep the
+     * newest finished file whenever the switch page opens with the recorder idle. One upload per
+     * file, remembered across boots.
+     */
+    private suspend fun uploadPendingFidrec() {
+        if (!settingsRepository.isLogUploadAutoEnabled()) return
+        val dir = android.os.Environment.getExternalStoragePublicDirectory(
+            android.os.Environment.DIRECTORY_DOWNLOADS,
+        ) ?: java.io.File("/storage/emulated/0/Download")
+        val newest = runCatching {
+            dir.listFiles { f -> f.name.startsWith("dika_fidrec_") && f.name.endsWith(".txt") }
+                ?.filter { it.length() > 0L }?.maxByOrNull { it.name }
+        }.getOrNull() ?: return
+        val prefs = appContext.getSharedPreferences("fidrec_upload", android.content.Context.MODE_PRIVATE)
+        if (prefs.getString("last", null) == newest.name) return
+        prefs.edit().putString("last", newest.name).apply()
+        logUploader.upload(newest)
     }
 
     /** Switch handler: on = record every device, off = stop. The state is re-read from the daemon. */
@@ -485,6 +523,13 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                 _uiState.update { it.copy(fidRecorderError = error) }
             } else {
                 helperClient.recStop()
+                // The recorder's whole point is analysis away from the car: a finished fidrec
+                // file rides the same upload channel the moment the switch goes off, so a
+                // competitor-window drive needs no USB stick (owner request 2026-12-20).
+                val path = helperClient.recStatus()?.filePath.orEmpty()
+                if (path.isNotEmpty() && settingsRepository.isLogUploadAutoEnabled()) {
+                    logUploader.upload(File(path))
+                }
             }
             refreshFidRecorder()
         }

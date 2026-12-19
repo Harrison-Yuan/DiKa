@@ -76,6 +76,8 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
     private val asrLoadGuard: com.dika.app.voice.AsrLoadGuard? = null,
     private val gigaAmModelManager: com.dika.app.voice.GigaAmModelManager? = null,
     private val asrModels: com.dika.app.voice.AsrModels? = null,
+    // Null in tests that build the writer by hand: the 549 method-window line is then skipped.
+    private val windowMethod: com.dika.app.data.vehicle.WindowMethodChannel? = null,
 ) {
 
     companion object {
@@ -1019,6 +1021,9 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
             appendLine("--- windows ---")
             // Which write channel this firmware ended up on (#79): percent fids or CTRL.
             appendLine("window channel: ${windowChannelStore.winner()}")
+            // 549: the method-level side window channel — switch, probe answer and the area/state
+            // codes this car's catalog resolved (the whole ground truth for the blind-pane route).
+            windowMethod?.let { appendLine("window method: ${it.statusLine()}") }
             WindowDiagnostics.format(helperDiag.windows).forEach { appendLine(it) }
 
             appendLine("--- seats ---")
@@ -1112,6 +1117,26 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                     com.dika.app.data.dtc.EcuFirmwareRepository.PREFS_NAME, Context.MODE_PRIVATE,
                 )
                 com.dika.app.data.dtc.EcuFirmwareRepository.dumpLines(prefs).forEach { appendLine(it) }
+            } catch (e: Exception) { appendLine("error: ${e.message}") }
+
+            appendLine("--- storage ---")
+            try {
+                appendLine("device_code=${com.dika.app.diagnostics.DeviceCode.get(appContext)}")
+                val wp = appContext.getSharedPreferences(
+                    com.dika.app.diagnostics.BootScribe.PREFS_NAME, Context.MODE_PRIVATE,
+                )
+                appendLine("boot_watchdog: deaths=${wp.getInt(com.dika.app.diagnostics.BootScribe.KEY_DEATHS, 0)}" +
+                    " stable=${wp.getBoolean(com.dika.app.diagnostics.BootScribe.KEY_STABLE, false)}" +
+                    " skip=${wp.getBoolean(com.dika.app.diagnostics.BootScribe.KEY_SKIP, false)}")
+                // The wake loop's own line (site gap ⑦): no new dependency, the service posts it.
+                com.dika.app.diagnostics.BootScribe.lastWakeSnapshot
+                    .takeIf { it.isNotBlank() }?.let { appendLine(it) }
+                appendLine("data_free=${appContext.filesDir.usableSpace / (1024 * 1024)}MB" +
+                    " data_total=${appContext.filesDir.totalSpace / (1024 * 1024)}MB")
+                val asr = java.io.File(appContext.filesDir, "asr")
+                appendLine("asr=${if (asr.isDirectory) asr.walkBottomUp().filter { it.isFile }
+                    .sumOf { it.length() } / (1024 * 1024) else -1}MB" +
+                    " files=${asr.list()?.sorted()?.joinToString(",") ?: "-"}")
             } catch (e: Exception) { appendLine("error: ${e.message}") }
 
             appendLine("--- last crash ---")

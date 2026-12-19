@@ -202,6 +202,7 @@
     <string name="settings_usb_export_not_writable">U 盘已插入，但当前应用无法写入（只读或权限不足）。</string>
     <string name="settings_usb_export_failed">写入 U 盘失败。</string>
     <string name="settings_log_upload_title">上传日志到 debug.cosvast.com</string>
+    <string name="settings_unit_code_hint">车辆代码：%1$s —— 报问题时把这六个字母告诉开发者，这台车上传过的日志按它查找，不再需要 U 盘。</string>
     <string name="settings_log_upload_desc">把最新录制的日志上传到我们自己的调试站，返回可分享给开发者的查看链接。</string>
     <string name="settings_log_upload_button">上传</string>
     <string name="settings_log_upload_help">先把上方录制的日志停止或等待自动停止，再点击上传。日志会上传到 debug.cosvast.com 并保存 90 天，仅用于排查问题；内容可能包含设备型号、应用版本、诊断转储和语音识别文本，请在知情后上传。</string>
@@ -1267,6 +1268,9 @@
     <string name="settings_log_recording_desc">用于排查问题的详细日志，请在开发者要求时开启</string>
     <string name="settings_fid_recorder_title">传感器记录器</string>
     <string name="settings_fid_recorder_desc">把车辆传感器的每次变化写入“下载”中的文件，供分析使用</string>
+    <string name="settings_window_method_title">副驾/后排车窗走方法级通道</string>
+    <string name="settings_window_method_desc">用于 fid 通道完全无响应的车：副驾和后排改动车窗状态方法（开/关两档，无位置）</string>
+    <string name="settings_window_method_help">有些车型（如宋Pro DM-i）的副驾/后排车窗在传感器通道上完全静默：指令被接受、玻璃不动、物理开关也没有总线事件。开启后这几个车窗改走车机框架自带的车窗方法：完全打开或完全关闭，无法停在中间位置。主驾车窗不受影响；关闭开关即恢复原有通道。</string>
     <string name="settings_fid_recorder_file">文件：%1$s</string>
     <string name="settings_fid_recorder_error">未记录：%1$s</string>
     <string name="settings_quiet_notification_title">安静的通知</string>

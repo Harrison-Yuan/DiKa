@@ -393,6 +393,19 @@ fun main(args: Array<String>) {
                     true
                 }.getOrElse { reply?.writeInt(-1); reply?.writeInt(0); true }
 
+                HelperBinderProtocol.TX_WINDOW_METHOD_PROBE -> runCatching {
+                    val r = windowMethodProbe()
+                    reply?.writeInt(r.status); reply?.writeString(r.info)
+                    true
+                }.getOrElse { reply?.writeInt(-1); reply?.writeString("probe threw"); true }
+
+                HelperBinderProtocol.TX_WINDOW_METHOD_CALL -> runCatching {
+                    val op = data.readInt(); val area = data.readInt(); val state = data.readInt()
+                    val r = windowMethodCall(op, area, state)
+                    reply?.writeInt(r.status); reply?.writeInt(r.value); reply?.writeString(r.detail)
+                    true
+                }.getOrElse { reply?.writeInt(-2); reply?.writeInt(0); reply?.writeString("call threw"); true }
+
                 HelperBinderProtocol.TX_SET_HOTSPOT -> runCatching {
                     val enable = data.readInt() != 0
                     val ctx = systemContext
@@ -590,7 +603,14 @@ fun main(args: Array<String>) {
                     // the caller may only name the launcher package or com.byd.vrassistant.
                     // Validate the flag daemon-side too — a privileged shell-uid op must not
                     // trust the caller. Only 0/1 are a defined state; reject anything else.
-                    val ok = if (pkg == "com.byd.vrassistant" && hidden in 0..1) {
+                    // A system-uid assistant is protected by the car's own watchdog: hot-disabling
+                    // it killed DiKa on the Song Pro DM-i (see hotDisableAllowed). Enable/restore
+                    // stays allowed so such a car is never left disabled.
+                    val protectedHide = hidden == 1 && isSystemSharedUid(pkg)
+                    val ok = if (protectedHide) {
+                        android.util.Log.i("dika_helper", "TX_SET_APP_HIDDEN $pkg hidden=1 SUPPRESSED: system-uid")
+                        false
+                    } else if (pkg == "com.byd.vrassistant" && hidden in 0..1) {
                         // The stock voice UI of Android 10 head units (DiLink 3.0), a single
                         // package; the app asks for it only there and only when it is installed.
                         // Same disable-user / enable pair as below, reversible.
@@ -630,7 +650,9 @@ fun main(args: Array<String>) {
                 // The wake takeover pair. Both bodies live outside the dispatcher: the verbs add no
                 // branch logic worth growing this class for, and the kill takes no caller input at all.
                 HelperBinderProtocol.TX_KILL_NATIVE_ASSISTANT ->
-                    replyAssistant(reply, killAssistantFamily(installed = ::isPackagePresent))
+                    replyAssistant(reply, killAssistantFamily(
+                        installed = ::isPackagePresent, systemUid = ::isSystemSharedUid,
+                    ))
                 HelperBinderProtocol.TX_ASSISTANT_GUARD -> replyAssistant(reply, armAssistantGuard(data.readInt()))
 
                 HelperBinderProtocol.TX_SET_CLUSTER_MODE -> {
@@ -1470,6 +1492,10 @@ internal fun dumpFidsCore(classResolver: (String) -> Class<*>?): String {
     val targets = listOf(
         "android.hardware.bydauto.BYDAutoFeatureIds",
         "android.hardware.bydauto.BYDAutoConstants",
+        // 549: the method-level window channel addresses panes by the area/state codes this class
+        // declares (branch 13.1.33 has no WINDOW_AREA_* anywhere else); the app resolves its
+        // wanted BODYWORK_CMD_DOOR_*/BODYWORK_STATE_* symbols from this same dump.
+        WINDOW_METHOD_CLASS,
     )
     val lines = mutableListOf<String>()
     for (className in targets) {

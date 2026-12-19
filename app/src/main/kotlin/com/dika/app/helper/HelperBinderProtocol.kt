@@ -796,6 +796,27 @@ object HelperBinderProtocol {
      */
     val TX_GRANT_LOCATION: Int = IBinder.FIRST_CALL_TRANSACTION + 80         // 81
 
+    /**
+     * Survey of the firmware's method-level window surface (549, WindowMethodDaemon): the daemon
+     * resolves BYDAutoBodyworkDevice and reports which window methods it declares. Touches no
+     * vehicle state. (no args) -> [int status (0 = callable, -1 = class/instance/methods absent),
+     * String info]. An old daemon answers false and the app keeps the fid window channels.
+     */
+    val TX_WINDOW_METHOD_PROBE: Int = IBinder.FIRST_CALL_TRANSACTION + 81    // 82
+
+    /**
+     * Invoke one method-level window call (549). Request: [int op (WINDOW_METHOD_WRITE = 1:
+     * setBodyWindowCtrlState(area, state); WINDOW_METHOD_READ = 2: getWindowState(area)),
+     * int area, int state]. Reply: [int status (0 = the method ran, -1 = class/method absent,
+     * -2 = the invoke threw), int value (the raw method return), String detail]. The area and
+     * state numbers come from the firmware's own constants (catalog dump), never from guesses.
+     * An old daemon answers false → the app falls back to the fid path.
+     */
+    val TX_WINDOW_METHOD_CALL: Int = IBinder.FIRST_CALL_TRANSACTION + 82     // 83
+
+    const val WINDOW_METHOD_WRITE = 1
+    const val WINDOW_METHOD_READ = 2
+
     const val GUARD_DISARM = 0
     const val GUARD_ARM = 1
     const val GUARD_RELEASE = 2

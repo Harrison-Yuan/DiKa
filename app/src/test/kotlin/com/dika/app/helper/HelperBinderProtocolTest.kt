@@ -78,5 +78,7 @@ private val WIRE_NUMBERS: Map<String, Int> by lazy {
         "TX_KILL_NATIVE_ASSISTANT" to 79,
         "TX_ASSISTANT_GUARD" to 80,
         "TX_GRANT_LOCATION" to 81,
+        "TX_WINDOW_METHOD_PROBE" to 82,
+        "TX_WINDOW_METHOD_CALL" to 83,
     )
 }
