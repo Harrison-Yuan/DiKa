@@ -3,9 +3,10 @@ package com.dika.app.agent
 
 import com.dika.app.data.charging.ChargeConnector
 import com.dika.app.data.charging.ChargerWhere
-import com.dika.app.voice.VoiceLanguage
+import com.dika.voice.core.VoiceLanguage
 import org.json.JSONArray
 import org.json.JSONObject
+import com.dika.voice.agent.DriverMemory
 
 internal val VEHICLE_DEVICES = listOf(
     "window", "sunroof", "sunshade", "climate", "seat", "steering", "light",

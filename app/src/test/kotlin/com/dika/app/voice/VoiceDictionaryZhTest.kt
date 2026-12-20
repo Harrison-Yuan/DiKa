@@ -4,6 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.nlu.NluParser
+import com.dika.voice.nlu.ParseResult
+import com.dika.voice.nlu.VoiceCatalog
+import com.dika.voice.nlu.VoiceDictionary
+import com.dika.voice.nlu.VoiceLangPack
 
 /**
  * The Simplified Chinese table (voice/zh_commands.txt). Because the pack cuts Mandarin into single

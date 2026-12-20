@@ -1,5 +1,12 @@
 package com.dika.app.ui.settings
 
+import com.dika.voice.session.VoiceJournal
+import com.dika.voice.session.VoiceJournalEntry
+
+import com.dika.voice.core.VoiceOverlayText
+
+import com.dika.voice.core.AgentErrorCode
+
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -68,22 +75,31 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
-import com.dika.app.agent.AgentOrchestrator
-import com.dika.app.agent.AgentResult
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.core.AgentOutcome
 import com.dika.app.agent.LlmConnectionCheck
 import com.dika.app.agent.LlmConnectionResolver
 import com.dika.app.data.vehicle.HelperBootstrap
 import com.dika.app.data.vehicle.HelperClient
-import com.dika.app.voice.TtsGender
-import com.dika.app.voice.TtsVoiceCatalog
-import com.dika.app.voice.VoiceLanguage
-import com.dika.app.voice.online.OnlineVoiceCatalog
-import com.dika.app.voice.online.TtsRouter
+
+import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.tts.online.OnlineVoiceCatalog
+import com.dika.voice.tts.online.TtsRouter
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import com.dika.voice.asr.AsrModelManager
+import com.dika.voice.asr.AsrModelSpec
+import com.dika.voice.asr.ContinuousAsr
+import com.dika.voice.tts.TtsEngine
+import com.dika.voice.tts.TtsModelManager
+import com.dika.voice.core.VoiceGender
+import com.dika.voice.agent.DriverMemory
+import com.dika.voice.agent.DayMemory
+import com.dika.voice.core.ToolOutcome
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -249,10 +265,10 @@ class SettingsViewModelTest {
     private var backupManager: BackupManager = mockk(relaxed = true)
 
     private fun buildVoiceModelDownloads(
-        tts: com.dika.app.voice.TtsModelManager = mockk(relaxed = true),
-        gigaAm: com.dika.app.voice.GigaAmModelManager = mockk(relaxed = true),
-        continuousAsr: com.dika.app.voice.ContinuousAsr = mockk(relaxed = true),
-        asrManager: (com.dika.app.voice.AsrModelSpec) -> com.dika.app.voice.GigaAmModelManager = { gigaAm },
+        tts: com.dika.voice.tts.TtsModelManager = mockk(relaxed = true),
+        gigaAm: com.dika.voice.asr.AsrModelManager = mockk(relaxed = true),
+        continuousAsr: com.dika.voice.asr.ContinuousAsr = mockk(relaxed = true),
+        asrManager: (com.dika.voice.asr.AsrModelSpec) -> com.dika.voice.asr.AsrModelManager = { gigaAm },
     ): com.dika.app.voice.VoiceModelDownloads = com.dika.app.voice.VoiceModelDownloads(
         tts = tts,
         gigaAm = gigaAm,
@@ -264,14 +280,14 @@ class SettingsViewModelTest {
     @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod") // test rig: one default per collaborator
     private fun buildViewModel(
         updateChecker: UpdateChecker? = null,
-        ttsModelManager: com.dika.app.voice.TtsModelManager? = null,
-        ttsEngine: com.dika.app.voice.TtsEngine? = null,
+        ttsModelManager: com.dika.voice.tts.TtsModelManager? = null,
+        ttsEngine: com.dika.voice.tts.TtsEngine? = null,
         voiceSamples: com.dika.app.voice.VoiceSamples? = null,
-        gigaAmModelManager: com.dika.app.voice.GigaAmModelManager? = null,
+        gigaAmModelManager: com.dika.voice.asr.AsrModelManager? = null,
         voiceModelDownloads: com.dika.app.voice.VoiceModelDownloads? = null,
         llmConnectionResolver: LlmConnectionResolver? = null,
-        voiceJournal: com.dika.app.voice.VoiceJournal = com.dika.app.voice.VoiceJournal(),
-        continuousAsr: com.dika.app.voice.ContinuousAsr? = null,
+        voiceJournal: com.dika.voice.session.VoiceJournal = com.dika.voice.session.VoiceJournal(),
+        continuousAsr: com.dika.voice.asr.ContinuousAsr? = null,
     ): SettingsViewModel {
         val ctx: Context = ApplicationProvider.getApplicationContext()
 
@@ -306,9 +322,9 @@ class SettingsViewModelTest {
         val insightsManager = InsightsManager(ctx, openRouterClient, tripDao, idleDrainDao, chargeDao, settingsRepo)
 
         // Voice deps are not exercised by most settings tests; relaxed mocks keep them inert.
-        val resolvedTtsEngine = ttsEngine ?: mockk<com.dika.app.voice.TtsEngine>(relaxed = true)
+        val resolvedTtsEngine = ttsEngine ?: mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
         val resolvedVoiceSamples = voiceSamples ?: mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
-        val resolvedContinuousAsr = continuousAsr ?: mockk<com.dika.app.voice.ContinuousAsr>(relaxed = true)
+        val resolvedContinuousAsr = continuousAsr ?: mockk<com.dika.voice.asr.ContinuousAsr>(relaxed = true)
         val resolvedVoiceModelDownloads = voiceModelDownloads ?: buildVoiceModelDownloads(
             tts = ttsModelManager ?: mockk(relaxed = true),
             gigaAm = gigaAmModelManager ?: mockk(relaxed = true),
@@ -398,10 +414,10 @@ class SettingsViewModelTest {
             ),
             dumpWriter = dumpWriter,
             splitPreferences = splitPreferences,
-            driverMemory = com.dika.app.agent.DriverMemory(
+            driverMemory = com.dika.voice.agent.DriverMemory(
                 ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
             ),
-            dayMemory = com.dika.app.agent.DayMemory(
+            dayMemory = com.dika.voice.agent.DayMemory(
                 ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
             ),
             ruleDao = ruleDao,
@@ -412,6 +428,7 @@ class SettingsViewModelTest {
             appStrings = com.dika.app.util.AppStrings(ctx),
             vehicleKindMonitor = vehicleKindMonitor,
             llmConnectionCheck = LlmConnectionCheck(resolvedLlmConnectionResolver, openRouterClient, settingsRepo),
+            voiceSettings = com.dika.app.data.settings.voiceSettingsRepositoryOf(ctx),
         )
     }
 
@@ -757,9 +774,9 @@ class SettingsViewModelTest {
             val editor = prefs.edit().clear()
             c.prefsBefore(editor)
             editor.commit()
-            val ttsModelManager = mockk<com.dika.app.voice.TtsModelManager>(relaxed = true)
-            coEvery { ttsModelManager.isReady(com.dika.app.voice.TtsVoiceCatalog.byId("irina")) } returns true
-            val ttsEngine = mockk<com.dika.app.voice.TtsEngine>(relaxed = true)
+            val ttsModelManager = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
+            coEvery { ttsModelManager.isReady(com.dika.voice.tts.TtsVoiceCatalog.byId("irina")) } returns true
+            val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
 
             val vm = buildViewModel(ttsModelManager = ttsModelManager, ttsEngine = ttsEngine)
             testDispatcher.scheduler.advanceUntilIdle()
@@ -782,7 +799,7 @@ class SettingsViewModelTest {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
         prefs.edit().clear().putString("tts_source", OnlineVoiceCatalog.GEMINI).commit()
-        val ttsEngine = mockk<com.dika.app.voice.TtsEngine>(relaxed = true)
+        val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
         val voiceSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
         val vm = buildViewModel(ttsEngine = ttsEngine, voiceSamples = voiceSamples)
         testDispatcher.scheduler.advanceUntilIdle()
@@ -842,7 +859,7 @@ class SettingsViewModelTest {
     @Test fun `driver memory facts land in state and forgetAgentMemory clears storage`() = runTest {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
-        val memory = com.dika.app.agent.DriverMemory(prefs)
+        val memory = com.dika.voice.agent.DriverMemory(prefs)
         memory.remember("зовут Андрей")
         memory.remember("любит 22 градуса в салоне")
 
@@ -855,7 +872,7 @@ class SettingsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(emptyList<String>(), vm.uiState.value.agentMemoryFacts)
-        assertEquals(emptyList<String>(), com.dika.app.agent.DriverMemory(prefs).facts())
+        assertEquals(emptyList<String>(), com.dika.voice.agent.DriverMemory(prefs).facts())
     }
 
     // Final review fix, finding 3: a legacy "denis"/"dmitri" id read verbatim into state left no
@@ -894,13 +911,13 @@ class SettingsViewModelTest {
     @Test fun `viewModel mirrors VoiceModelDownloads state for TTS success and ASR storage failure`() = runTest {
         voicePrefs().edit().clear().putString(VoiceLanguage.PREF_KEY, "zh").commit()
         val mb = 1024L * 1024L
-        val tts = mockk<com.dika.app.voice.TtsModelManager>(relaxed = true)
-        val voice = com.dika.app.voice.TtsVoiceCatalog.byId("aishell3-m")
+        val tts = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
+        val voice = com.dika.voice.tts.TtsVoiceCatalog.byId("aishell3-m")
         coEvery { tts.download(voice, any()) } returns Result.success(Unit)
         every { tts.isReady(voice) } returns true
-        val gigaAm = mockk<com.dika.app.voice.GigaAmModelManager>(relaxed = true)
+        val gigaAm = mockk<com.dika.voice.asr.AsrModelManager>(relaxed = true)
         coEvery { gigaAm.download(any()) } returns Result.failure(
-            com.dika.app.voice.GigaAmModelManager.InsufficientStorageException(
+            com.dika.voice.asr.AsrModelManager.InsufficientStorageException(
                 requiredBytes = 300 * mb,
                 availableBytes = 100 * mb,
             )
@@ -914,7 +931,7 @@ class SettingsViewModelTest {
         vm.downloadLanguageAsrModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        val specId = com.dika.app.voice.AsrModelSpec.PARAFORMER_ZH_SMALL.id
+        val specId = com.dika.voice.asr.AsrModelSpec.PARAFORMER_ZH_SMALL.id
         assertTrue("aishell3-m" in vm.uiState.value.ttsReadyVoices)
         assertTrue(specId in vm.uiState.value.asrDownloadFailed)
         assertEquals(SpaceShortfall(requiredMb = 300, availableMb = 100), vm.uiState.value.asrSpaceShortfall[specId])
@@ -923,10 +940,10 @@ class SettingsViewModelTest {
     @Test fun `downloadAllVoiceModels triggers both the asr and tts downloads for a zh gap`() = runTest {
         voicePrefs().edit().clear().putString(VoiceLanguage.PREF_KEY, "zh").commit()
         // Nothing on disk is ready for zh: both the recognition model and the chosen voice are missing.
-        val tts = mockk<com.dika.app.voice.TtsModelManager>(relaxed = true)
+        val tts = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
         every { tts.isReady(any()) } returns false
         coEvery { tts.download(any(), any()) } returns Result.failure(Exception("stop after call check"))
-        val gigaAm = mockk<com.dika.app.voice.GigaAmModelManager>(relaxed = true)
+        val gigaAm = mockk<com.dika.voice.asr.AsrModelManager>(relaxed = true)
         every { gigaAm.isReady() } returns false
         every { gigaAm.isVadReady() } returns false
         coEvery { gigaAm.download(any()) } returns Result.failure(Exception("stop after call check"))
@@ -947,7 +964,7 @@ class SettingsViewModelTest {
         val gate = CompletableDeferred<Unit>()
         var ready = false
         var returnedNormally = false
-        val gigaAm = mockk<com.dika.app.voice.GigaAmModelManager>(relaxed = true)
+        val gigaAm = mockk<com.dika.voice.asr.AsrModelManager>(relaxed = true)
         every { gigaAm.isReady() } answers { ready }
         coEvery { gigaAm.download(any()) } coAnswers {
             gate.await()
@@ -966,7 +983,7 @@ class SettingsViewModelTest {
         androidx.lifecycle.ViewModelProvider(store, factory)[SettingsViewModel::class.java]
         testDispatcher.scheduler.advanceUntilIdle()
 
-        val specId = com.dika.app.voice.AsrModelSpec.PARAFORMER_ZH_SMALL.id
+        val specId = com.dika.voice.asr.AsrModelSpec.PARAFORMER_ZH_SMALL.id
         vm.downloadLanguageAsrModel()
         testDispatcher.scheduler.advanceUntilIdle()
         assertTrue((holder.state.value.asrProgress[specId] ?: -1) >= 0)
@@ -986,11 +1003,11 @@ class SettingsViewModelTest {
     @Test fun `two ViewModels sharing one VoiceModelDownloads observe and guard the same TTS download`() = runTest {
         val gate = CompletableDeferred<Unit>()
         var ready = false
-        val tts = mockk<com.dika.app.voice.TtsModelManager>(relaxed = true)
+        val tts = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
         every { tts.isReady(any()) } answers {
-            ready && firstArg<com.dika.app.voice.TtsVoice>().id == "aishell3-m"
+            ready && firstArg<com.dika.voice.tts.TtsVoice>().id == "aishell3-m"
         }
-        coEvery { tts.download(com.dika.app.voice.TtsVoiceCatalog.byId("aishell3-m"), any()) } coAnswers {
+        coEvery { tts.download(com.dika.voice.tts.TtsVoiceCatalog.byId("aishell3-m"), any()) } coAnswers {
             gate.await()
             ready = true
             Result.success(Unit)
@@ -1019,12 +1036,12 @@ class SettingsViewModelTest {
     }
 
     @Test fun `opening settings re-reads the disk, so a model removed elsewhere shows as not ready`() = runTest {
-        // AsrGuardRecovery deletes a GigaAM model that keeps failing to load, outside the holder.
+        // ModelGuardRecovery deletes a GigaAM model that keeps failing to load, outside the holder.
         var onDisk = true
-        val gigaAm = mockk<com.dika.app.voice.GigaAmModelManager>(relaxed = true)
+        val gigaAm = mockk<com.dika.voice.asr.AsrModelManager>(relaxed = true)
         every { gigaAm.isReady() } answers { onDisk }
 
-        val specId = com.dika.app.voice.AsrModelSpec.PARAFORMER_ZH_SMALL.id
+        val specId = com.dika.voice.asr.AsrModelSpec.PARAFORMER_ZH_SMALL.id
         val holder = buildVoiceModelDownloads(gigaAm = gigaAm)
         holder.refresh()
         testDispatcher.scheduler.advanceUntilIdle()
@@ -1039,7 +1056,7 @@ class SettingsViewModelTest {
 
     @Test fun `setAgentGender switches selected local voice to its counterpart`() = runTest {
         voicePrefs().edit().clear().putString(VoiceLanguage.PREF_KEY, "zh").commit()
-        val ttsEngine = mockk<com.dika.app.voice.TtsEngine>(relaxed = true)
+        val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
         val vm = buildViewModel(ttsEngine = ttsEngine)
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals("aishell3-m", vm.uiState.value.ttsVoice) // default voice, male
@@ -1055,7 +1072,7 @@ class SettingsViewModelTest {
 
     @Test fun `setAgentGender is a no-op on the voice when it already matches`() = runTest {
         voicePrefs().edit().clear().putString(VoiceLanguage.PREF_KEY, "zh").commit()
-        val ttsEngine = mockk<com.dika.app.voice.TtsEngine>(relaxed = true)
+        val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
         val vm = buildViewModel(ttsEngine = ttsEngine)
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1181,15 +1198,15 @@ class SettingsViewModelTest {
 
     /** Wave 1: the dump carries the agent section — tools and answer of the last turns. */
     @Test fun `the diagnostic header reports the agent journal`() = runTest {
-        val journal = com.dika.app.voice.VoiceJournal()
+        val journal = com.dika.voice.session.VoiceJournal()
         journal.add(
-            com.dika.app.voice.VoiceJournalEntry(
+            com.dika.voice.session.VoiceJournalEntry(
                 timestampMs = System.currentTimeMillis(),
                 transcript = "закрой окна",
-                route = com.dika.app.voice.VoiceJournalEntry.Route.AGENT,
+                route = com.dika.voice.session.VoiceJournalEntry.Route.AGENT,
                 detail = "Окна закрыты",
-                outcome = com.dika.app.voice.VoiceJournalEntry.Outcome.OK,
-                tools = listOf(com.dika.app.agent.AgentToolOutcome("vehicle_control", true)),
+                outcome = com.dika.voice.session.VoiceJournalEntry.Outcome.OK,
+                tools = listOf(ToolOutcome("vehicle_control", true)),
                 answer = "Окна закрыты",
             )
         )
@@ -1265,15 +1282,15 @@ class SettingsViewModelTest {
                 .putString(com.dika.app.service.BootReceiver.KEY_CHAIN_LOG, "boot>worker>service").commit()
             ctx.getSharedPreferences(com.dika.app.hud.HudController.PREFS_NAME, Context.MODE_PRIVATE).edit()
                 .putBoolean(com.dika.app.hud.HudController.KEY_ENABLED, true).commit()
-            val journal = com.dika.app.voice.VoiceJournal()
+            val journal = com.dika.voice.session.VoiceJournal()
             journal.add(
-                com.dika.app.voice.VoiceJournalEntry(
+                com.dika.voice.session.VoiceJournalEntry(
                     timestampMs = 1_700_000_000_000L,
                     transcript = "закрой окна",
-                    route = com.dika.app.voice.VoiceJournalEntry.Route.AGENT,
+                    route = com.dika.voice.session.VoiceJournalEntry.Route.AGENT,
                     detail = "Окна закрыты",
-                    outcome = com.dika.app.voice.VoiceJournalEntry.Outcome.OK,
-                    tools = listOf(com.dika.app.agent.AgentToolOutcome("vehicle_control", true)),
+                    outcome = com.dika.voice.session.VoiceJournalEntry.Outcome.OK,
+                    tools = listOf(ToolOutcome("vehicle_control", true)),
                     answer = "Окна закрыты",
                 )
             )
@@ -1406,7 +1423,7 @@ class SettingsViewModelTest {
     }
 
     @Test fun `testAgentModel on Answer sets result with seconds and answer prefix`() = runTest {
-        coEvery { agentOrchestrator.ask(any()) } returns AgentResult.Answer("Заряд батареи 62 процента.")
+        coEvery { agentOrchestrator.ask(any()) } returns AgentOutcome.Answer("Заряд батареи 62 процента.")
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1421,7 +1438,7 @@ class SettingsViewModelTest {
     }
 
     @Test fun `testAgentModel on Error sets result with error prefix`() = runTest {
-        coEvery { agentOrchestrator.ask(any()) } returns AgentResult.Error("Не получилось связаться с сервером")
+        coEvery { agentOrchestrator.ask(any()) } returns AgentOutcome.Error(AgentErrorCode.NO_CONNECTION)
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1430,7 +1447,11 @@ class SettingsViewModelTest {
 
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val expected = ctx.getString(
-            com.dika.app.R.string.settings_error_with_message, "Не получилось связаться с сервером"
+            com.dika.app.R.string.settings_error_with_message,
+            VoiceOverlayText.agentError(
+                AgentErrorCode.NO_CONNECTION,
+                VoiceLanguage.fromCode(vm.uiState.value.voiceLanguage),
+            ),
         )
         assertEquals(expected, vm.uiState.value.modelTestResult)
         assertTrue(!vm.uiState.value.modelTestRunning)
@@ -1440,7 +1461,7 @@ class SettingsViewModelTest {
         val gate = CompletableDeferred<Unit>()
         coEvery { agentOrchestrator.ask(any()) } coAnswers {
             gate.await()
-            AgentResult.Answer("ok")
+            AgentOutcome.Answer("ok")
         }
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
@@ -2008,15 +2029,15 @@ class SettingsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         val selection = vm.uiState.value.onlineVoiceSelection
-        assertEquals("Charon", selection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, TtsGender.MALE)])
-        assertEquals("Kore", selection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, TtsGender.FEMALE)])
+        assertEquals("Charon", selection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, VoiceGender.MALE)])
+        assertEquals("Kore", selection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, VoiceGender.FEMALE)])
         assertEquals(
             "multi_male_pavel_v3_uranus_bigtts",
-            selection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, TtsGender.MALE)],
+            selection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, VoiceGender.MALE)],
         )
         assertEquals(
             "multi_female_audiobookolen_v3_uranus_bigtts",
-            selection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, TtsGender.FEMALE)],
+            selection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, VoiceGender.FEMALE)],
         )
     }
 
@@ -2039,11 +2060,11 @@ class SettingsViewModelTest {
         assertEquals(OnlineVoiceCatalog.SEED, vm.uiState.value.ttsSource)
         assertEquals(
             vladId,
-            vm.uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, TtsGender.MALE)],
+            vm.uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, VoiceGender.MALE)],
         )
         assertEquals(
             "multi_female_audiobookolen_v3_uranus_bigtts",
-            vm.uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, TtsGender.FEMALE)],
+            vm.uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, VoiceGender.FEMALE)],
         )
         assertNull(prefs.getString("tts_online_voice_seed_f", null))
     }
@@ -2054,7 +2075,7 @@ class SettingsViewModelTest {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
         prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
-        val ttsEngine = mockk<com.dika.app.voice.TtsEngine>(relaxed = true)
+        val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
         val voiceSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
 
         val vm = buildViewModel(ttsEngine = ttsEngine, voiceSamples = voiceSamples)
@@ -2068,21 +2089,21 @@ class SettingsViewModelTest {
         assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
         assertEquals(
             "Puck",
-            vm.uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, TtsGender.MALE)],
+            vm.uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, VoiceGender.MALE)],
         )
         verify(exactly = 1) { voiceSamples.play(OnlineVoiceCatalog.GEMINI, "Puck", VoiceLanguage.RU) }
         verify(exactly = 0) { ttsEngine.speak(any()) }
     }
 
-    // Tapping «Прослушать» on a downloaded offline voice must select it and play the recorded sample instead of live TTS.
+    // Tapping «Прослушать» on a downloaded offline voice must select it and play the sample instead of live TTS.
     @Test
     fun `listenOfflineVoice on a downloaded voice selects it and plays the recorded sample`() = runTest {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
         prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
-        val ttsModelManager = mockk<com.dika.app.voice.TtsModelManager>(relaxed = true)
-        every { ttsModelManager.isReady(com.dika.app.voice.TtsVoiceCatalog.byId("mark")) } returns true
-        val ttsEngine = mockk<com.dika.app.voice.TtsEngine>(relaxed = true)
+        val ttsModelManager = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
+        every { ttsModelManager.isReady(com.dika.voice.tts.TtsVoiceCatalog.byId("aishell3-f")) } returns true
+        val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
         val voiceSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
 
         val vm = buildViewModel(
@@ -2092,14 +2113,14 @@ class SettingsViewModelTest {
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.listenOfflineVoice("mark")
+        vm.listenOfflineVoice("aishell3-f")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals("mark", prefs.getString("tts_voice", null))
+        assertEquals("aishell3-f", prefs.getString("tts_voice", null))
         assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
-        assertEquals("mark", vm.uiState.value.ttsVoice)
+        assertEquals("aishell3-f", vm.uiState.value.ttsVoice)
         assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
-        verify(exactly = 1) { voiceSamples.play(TtsRouter.OFFLINE, "mark", VoiceLanguage.RU) }
+        verify(exactly = 1) { voiceSamples.play(TtsRouter.OFFLINE, "aishell3-f", VoiceLanguage.ZH) }
         verify(exactly = 0) { ttsEngine.speakOffline(any()) }
     }
 
@@ -2113,8 +2134,8 @@ class SettingsViewModelTest {
             .putString("tts_voice", "aishell3-m")
             .putString("tts_source", OnlineVoiceCatalog.GEMINI)
             .commit()
-        val ttsModelManager = mockk<com.dika.app.voice.TtsModelManager>(relaxed = true)
-        val ttsEngine = mockk<com.dika.app.voice.TtsEngine>(relaxed = true)
+        val ttsModelManager = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
+        val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
         val voiceSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
 
         val vm = buildViewModel(
@@ -2124,10 +2145,10 @@ class SettingsViewModelTest {
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.listenOfflineVoice("sofia")
+        vm.listenOfflineVoice("aishell3-f")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        verify(exactly = 1) { voiceSamples.play(TtsRouter.OFFLINE, "sofia", VoiceLanguage.RU) }
+        verify(exactly = 1) { voiceSamples.play(TtsRouter.OFFLINE, "aishell3-f", VoiceLanguage.ZH) }
         assertEquals("aishell3-m", prefs.getString("tts_voice", null))
         assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
         assertEquals("aishell3-m", vm.uiState.value.ttsVoice)
@@ -2177,7 +2198,7 @@ class SettingsViewModelTest {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
         prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
-        val ttsEngine = mockk<com.dika.app.voice.TtsEngine>(relaxed = true)
+        val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
         val voiceSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
 
         val vm = buildViewModel(ttsEngine = ttsEngine, voiceSamples = voiceSamples)
@@ -2233,7 +2254,7 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `setVoiceLanguage RU to EN switches dmitri to mark and keeps offline when mark not ready and no OpenRouter key`() = runTest {
+    fun `setVoiceLanguage RU to EN keeps the Chinese voice and switches source to gemini when no offline voice speaks EN`() = runTest {
         val prefs = voicePrefs()
         prefs.edit().clear()
             .putString(VoiceLanguage.PREF_KEY, "ru")
@@ -2241,7 +2262,7 @@ class SettingsViewModelTest {
             .putString("tts_voice", "dmitri")
             .putString("tts_source", TtsRouter.OFFLINE)
             .commit()
-        val ttsModelManager = mockk<com.dika.app.voice.TtsModelManager>(relaxed = true)
+        val ttsModelManager = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
         every { ttsModelManager.isReady(TtsVoiceCatalog.byId("dmitri")) } returns true
 
         val vm = buildViewModel(ttsModelManager = ttsModelManager)
@@ -2250,14 +2271,13 @@ class SettingsViewModelTest {
         vm.setVoiceLanguage("en")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals("mark", vm.uiState.value.ttsVoice)
-        assertEquals("mark", prefs.getString("tts_voice", null))
-        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
-        assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
+        assertEquals("aishell3-m", vm.uiState.value.ttsVoice)
+        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
     }
 
     @Test
-    fun `setVoiceLanguage RU to EN switches irina to sofia and keeps offline when sofia is ready`() = runTest {
+    fun `setVoiceLanguage RU to EN with a female agent keeps the Chinese voice and switches source to gemini`() = runTest {
         val prefs = voicePrefs()
         prefs.edit().clear()
             .putString(VoiceLanguage.PREF_KEY, "ru")
@@ -2265,8 +2285,8 @@ class SettingsViewModelTest {
             .putString("tts_voice", "irina")
             .putString("tts_source", TtsRouter.OFFLINE)
             .commit()
-        val ttsModelManager = mockk<com.dika.app.voice.TtsModelManager>(relaxed = true)
-        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("sofia")) } returns true
+        val ttsModelManager = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
+        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("irina")) } returns true
 
         val vm = buildViewModel(ttsModelManager = ttsModelManager)
         testDispatcher.scheduler.advanceUntilIdle()
@@ -2274,40 +2294,13 @@ class SettingsViewModelTest {
         vm.setVoiceLanguage("en")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals("sofia", vm.uiState.value.ttsVoice)
-        assertEquals("sofia", prefs.getString("tts_voice", null))
-        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
-        assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
-    }
-
-    @Test
-    fun `setVoiceLanguage RU to EN switches dmitri to mark and switches to gemini when mark not ready and OpenRouter key is set`() = runTest {
-        val prefs = voicePrefs()
-        prefs.edit().clear()
-            .putString(VoiceLanguage.PREF_KEY, "ru")
-            .putString("agent_gender", "m")
-            .putString("tts_voice", "dmitri")
-            .putString("tts_source", TtsRouter.OFFLINE)
-            .commit()
-        val ttsModelManager = mockk<com.dika.app.voice.TtsModelManager>(relaxed = true)
-        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("dmitri")) } returns true
-
-        val vm = buildViewModel(ttsModelManager = ttsModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-        vm.saveOpenRouterApiKey("sk-test")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.setVoiceLanguage("en")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals("mark", vm.uiState.value.ttsVoice)
-        assertEquals("mark", prefs.getString("tts_voice", null))
+        assertEquals("aishell3-m", vm.uiState.value.ttsVoice)
         assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
         assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
     }
 
     @Test
-    fun `setVoiceLanguage RU to EN switches dmitri to mark and stays offline when mark is ready even with OpenRouter key`() = runTest {
+    fun `setVoiceLanguage RU to EN switches to gemini with an OpenRouter key as well`() = runTest {
         val prefs = voicePrefs()
         prefs.edit().clear()
             .putString(VoiceLanguage.PREF_KEY, "ru")
@@ -2315,9 +2308,8 @@ class SettingsViewModelTest {
             .putString("tts_voice", "dmitri")
             .putString("tts_source", TtsRouter.OFFLINE)
             .commit()
-        val ttsModelManager = mockk<com.dika.app.voice.TtsModelManager>(relaxed = true)
+        val ttsModelManager = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
         every { ttsModelManager.isReady(TtsVoiceCatalog.byId("dmitri")) } returns true
-        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("mark")) } returns true
 
         val vm = buildViewModel(ttsModelManager = ttsModelManager)
         testDispatcher.scheduler.advanceUntilIdle()
@@ -2327,10 +2319,35 @@ class SettingsViewModelTest {
         vm.setVoiceLanguage("en")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals("mark", vm.uiState.value.ttsVoice)
-        assertEquals("mark", prefs.getString("tts_voice", null))
-        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
-        assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
+        assertEquals("aishell3-m", vm.uiState.value.ttsVoice)
+        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+    }
+
+    @Test
+    fun `setVoiceLanguage RU to EN switches to gemini even when the Chinese voice is ready and OpenRouter key is set`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "ru")
+            .putString("agent_gender", "m")
+            .putString("tts_voice", "dmitri")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+        val ttsModelManager = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
+        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("dmitri")) } returns true
+        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("aishell3-m")) } returns true
+
+        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.saveOpenRouterApiKey("sk-test")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setVoiceLanguage("en")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("aishell3-m", vm.uiState.value.ttsVoice)
+        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
     }
 
     @Test
@@ -2390,7 +2407,7 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `setVoiceLanguage EN to KK keeps mark and switches offline to gemini when OpenRouter key is set`() = runTest {
+    fun `setVoiceLanguage EN to KK falls back to the Chinese voice and switches offline to gemini`() = runTest {
         val prefs = voicePrefs()
         prefs.edit().clear()
             .putString(VoiceLanguage.PREF_KEY, "en")
@@ -2398,7 +2415,7 @@ class SettingsViewModelTest {
             .putString("tts_voice", "mark")
             .putString("tts_source", TtsRouter.OFFLINE)
             .commit()
-        val ttsModelManager = mockk<com.dika.app.voice.TtsModelManager>(relaxed = true)
+        val ttsModelManager = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
         every { ttsModelManager.isReady(TtsVoiceCatalog.byId("mark")) } returns true
 
         val vm = buildViewModel(ttsModelManager = ttsModelManager)
@@ -2409,14 +2426,13 @@ class SettingsViewModelTest {
         vm.setVoiceLanguage("kk")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals("mark", vm.uiState.value.ttsVoice)
-        assertEquals("mark", prefs.getString("tts_voice", null))
+        assertEquals("aishell3-m", vm.uiState.value.ttsVoice)
         assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
         assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
     }
 
     @Test
-    fun `setVoiceLanguage EN to RU keeps mark and leaves tts_source unchanged`() = runTest {
+    fun `setVoiceLanguage EN to RU falls back to the Chinese voice and switches offline to gemini`() = runTest {
         val prefs = voicePrefs()
         prefs.edit().clear()
             .putString(VoiceLanguage.PREF_KEY, "en")
@@ -2424,7 +2440,7 @@ class SettingsViewModelTest {
             .putString("tts_voice", "mark")
             .putString("tts_source", TtsRouter.OFFLINE)
             .commit()
-        val ttsModelManager = mockk<com.dika.app.voice.TtsModelManager>(relaxed = true)
+        val ttsModelManager = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
         every { ttsModelManager.isReady(TtsVoiceCatalog.byId("mark")) } returns true
 
         val vm = buildViewModel(ttsModelManager = ttsModelManager)
@@ -2433,10 +2449,9 @@ class SettingsViewModelTest {
         vm.setVoiceLanguage("ru")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals("mark", vm.uiState.value.ttsVoice)
-        assertEquals("mark", prefs.getString("tts_voice", null))
-        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
-        assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
+        assertEquals("aishell3-m", vm.uiState.value.ttsVoice)
+        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
     }
 
     @Test
@@ -2448,7 +2463,7 @@ class SettingsViewModelTest {
             .putString("tts_voice", "dmitri")
             .putString("tts_source", TtsRouter.OFFLINE)
             .commit()
-        val ttsEngine = mockk<com.dika.app.voice.TtsEngine>(relaxed = true)
+        val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
 
         val vm = buildViewModel(ttsEngine = ttsEngine)
         testDispatcher.scheduler.advanceUntilIdle()
@@ -2464,7 +2479,7 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `setAgentGender female while language is EN switches mark to sofia instead of Russian Piper voices`() = runTest {
+    fun `setAgentGender female switches the Chinese male voice to its female counterpart`() = runTest {
         val prefs = voicePrefs()
         prefs.edit().clear()
             .putString(VoiceLanguage.PREF_KEY, "en")
@@ -2479,29 +2494,29 @@ class SettingsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals("f", vm.uiState.value.agentGender)
-        assertEquals("sofia", vm.uiState.value.ttsVoice)
-        assertEquals("sofia", prefs.getString("tts_voice", null))
+        assertEquals("aishell3-f", vm.uiState.value.ttsVoice)
+        assertEquals("aishell3-f", prefs.getString("tts_voice", null))
     }
 
     @Test
-    fun `listenOfflineVoice plays recorded sample for active voice language`() = runTest {
+    fun `listenOfflineVoice plays recorded sample in the selected pack's effective language`() = runTest {
         val prefs = voicePrefs()
 
         prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "de").commit()
         val deSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
         val deVm = buildViewModel(voiceSamples = deSamples)
         testDispatcher.scheduler.advanceUntilIdle()
-        deVm.listenOfflineVoice("mark")
+        deVm.listenOfflineVoice("aishell3-m")
         testDispatcher.scheduler.advanceUntilIdle()
-        verify(exactly = 1) { deSamples.play(TtsRouter.OFFLINE, "mark", VoiceLanguage.DE) }
+        verify(exactly = 1) { deSamples.play(TtsRouter.OFFLINE, "aishell3-m", VoiceLanguage.ZH) }
 
         prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
         val ruSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
         val ruVm = buildViewModel(voiceSamples = ruSamples)
         testDispatcher.scheduler.advanceUntilIdle()
-        ruVm.listenOfflineVoice("mark")
+        ruVm.listenOfflineVoice("aishell3-f")
         testDispatcher.scheduler.advanceUntilIdle()
-        verify(exactly = 1) { ruSamples.play(TtsRouter.OFFLINE, "mark", VoiceLanguage.RU) }
+        verify(exactly = 1) { ruSamples.play(TtsRouter.OFFLINE, "aishell3-f", VoiceLanguage.ZH) }
     }
 
     @Test
@@ -2511,7 +2526,7 @@ class SettingsViewModelTest {
             .putString(VoiceLanguage.PREF_KEY, "de")
             .putString("tts_source", TtsRouter.OFFLINE)
             .commit()
-        val ttsEngine = mockk<com.dika.app.voice.TtsEngine>(relaxed = true)
+        val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
         val voiceSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
 
         val vm = buildViewModel(ttsEngine = ttsEngine, voiceSamples = voiceSamples)
@@ -2524,7 +2539,7 @@ class SettingsViewModelTest {
 
         assertEquals(
             "Kore",
-            prefs.getString(OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, TtsGender.FEMALE), null),
+            prefs.getString(OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, VoiceGender.FEMALE), null),
         )
         assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
         assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
@@ -2539,7 +2554,7 @@ class SettingsViewModelTest {
             .putString(VoiceLanguage.PREF_KEY, "de")
             .putString("tts_source", TtsRouter.OFFLINE)
             .commit()
-        val ttsEngine = mockk<com.dika.app.voice.TtsEngine>(relaxed = true)
+        val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
         val voiceSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
 
         val vm = buildViewModel(ttsEngine = ttsEngine, voiceSamples = voiceSamples)
@@ -2550,7 +2565,7 @@ class SettingsViewModelTest {
 
         assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
         assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
-        assertNull(prefs.getString(OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, TtsGender.FEMALE), null))
+        assertNull(prefs.getString(OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, VoiceGender.FEMALE), null))
         verify(exactly = 0) { ttsEngine.speak(any()) }
         verify(exactly = 0) { voiceSamples.play(any(), any(), any()) }
     }
@@ -2563,7 +2578,7 @@ class SettingsViewModelTest {
             .putString(VoiceLanguage.PREF_KEY, "kk")
             .putString("tts_source", OnlineVoiceCatalog.GEMINI)
             .commit()
-        val kkEngine = mockk<com.dika.app.voice.TtsEngine>(relaxed = true)
+        val kkEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
         val kkSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
         val kkVm = buildViewModel(ttsEngine = kkEngine, voiceSamples = kkSamples)
         testDispatcher.scheduler.advanceUntilIdle()
@@ -2582,7 +2597,7 @@ class SettingsViewModelTest {
             .putString(VoiceLanguage.PREF_KEY, "de")
             .putString("tts_source", OnlineVoiceCatalog.GEMINI)
             .commit()
-        val deEngine = mockk<com.dika.app.voice.TtsEngine>(relaxed = true)
+        val deEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
         val deSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
         val deVm = buildViewModel(ttsEngine = deEngine, voiceSamples = deSamples)
         testDispatcher.scheduler.advanceUntilIdle()
@@ -2599,26 +2614,27 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `previewVoice speaks DE previewPhrase for DE and keeps Russian preview text for RU`() = runTest {
+    fun `previewVoice speaks the preview phrase in the selected pack's own language`() = runTest {
         val prefs = voicePrefs()
 
         prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "de").commit()
-        val deEngine = mockk<com.dika.app.voice.TtsEngine>(relaxed = true)
+        val deEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
         val deVm = buildViewModel(ttsEngine = deEngine)
         testDispatcher.scheduler.advanceUntilIdle()
         deVm.previewVoice()
         testDispatcher.scheduler.advanceUntilIdle()
         verify(exactly = 1) { deEngine.reload() }
-        verify(exactly = 1) { deEngine.speakOffline(VoiceLanguage.DE.previewPhrase) }
+        // The only local pack speaks Chinese, so its preview uses the Chinese phrase.
+        verify(exactly = 1) { deEngine.speakOffline(VoiceLanguage.ZH.previewPhrase) }
 
         prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
-        val ruEngine = mockk<com.dika.app.voice.TtsEngine>(relaxed = true)
+        val ruEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
         val ruVm = buildViewModel(ttsEngine = ruEngine)
         testDispatcher.scheduler.advanceUntilIdle()
         ruVm.previewVoice()
         testDispatcher.scheduler.advanceUntilIdle()
         verify(exactly = 1) { ruEngine.reload() }
-        verify(exactly = 1) { ruEngine.speakOffline("Маршрут построен. Через двести метров поверните направо.") }
+        verify(exactly = 1) { ruEngine.speakOffline(VoiceLanguage.ZH.previewPhrase) }
     }
 
     // --- Round E: voice language switching persists the language and reconciles the voice source ---
@@ -2668,7 +2684,7 @@ class SettingsViewModelTest {
 
         fun buildWithSpy(langCode: String): Pair<SettingsViewModel, com.dika.app.voice.VoiceModelDownloads> {
             prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, langCode).commit()
-            val gigaAm = mockk<com.dika.app.voice.GigaAmModelManager>(relaxed = true)
+            val gigaAm = mockk<com.dika.voice.asr.AsrModelManager>(relaxed = true)
             coEvery { gigaAm.download(any()) } returns Result.success(Unit)
             val downloads = io.mockk.spyk(buildVoiceModelDownloads(gigaAm = gigaAm))
             val vm = buildViewModel(voiceModelDownloads = downloads)
@@ -2680,21 +2696,21 @@ class SettingsViewModelTest {
         val (enVm, enDownloads) = buildWithSpy("en")
         enVm.downloadLanguageAsrModel()
         testDispatcher.scheduler.advanceUntilIdle()
-        verify(exactly = 1) { enDownloads.downloadAsr(com.dika.app.voice.AsrModelSpec.PARAFORMER_ZH_SMALL) }
+        verify(exactly = 1) { enDownloads.downloadAsr(com.dika.voice.asr.AsrModelSpec.PARAFORMER_ZH_SMALL) }
 
         enVm.deleteLanguageAsrModel()
         testDispatcher.scheduler.advanceUntilIdle()
-        verify(exactly = 1) { enDownloads.deleteAsr(com.dika.app.voice.AsrModelSpec.PARAFORMER_ZH_SMALL) }
+        verify(exactly = 1) { enDownloads.deleteAsr(com.dika.voice.asr.AsrModelSpec.PARAFORMER_ZH_SMALL) }
 
         // ZH -> PARAFORMER_ZH_SMALL
         val (zhVm, zhDownloads) = buildWithSpy("zh")
         zhVm.downloadLanguageAsrModel()
         testDispatcher.scheduler.advanceUntilIdle()
-        verify(exactly = 1) { zhDownloads.downloadAsr(com.dika.app.voice.AsrModelSpec.PARAFORMER_ZH_SMALL) }
+        verify(exactly = 1) { zhDownloads.downloadAsr(com.dika.voice.asr.AsrModelSpec.PARAFORMER_ZH_SMALL) }
 
         zhVm.deleteLanguageAsrModel()
         testDispatcher.scheduler.advanceUntilIdle()
-        verify(exactly = 1) { zhDownloads.deleteAsr(com.dika.app.voice.AsrModelSpec.PARAFORMER_ZH_SMALL) }
+        verify(exactly = 1) { zhDownloads.deleteAsr(com.dika.voice.asr.AsrModelSpec.PARAFORMER_ZH_SMALL) }
 
         // PL (online-only) -> neither download nor delete
         val (plVm, plDownloads) = buildWithSpy("pl")
@@ -2714,11 +2730,11 @@ class SettingsViewModelTest {
             upgradeReady: Boolean,
         ): Pair<SettingsViewModel, com.dika.app.voice.VoiceModelDownloads> {
             prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "zh").commit()
-            val target = mockk<com.dika.app.voice.GigaAmModelManager>(relaxed = true).also {
+            val target = mockk<com.dika.voice.asr.AsrModelManager>(relaxed = true).also {
                 every { it.isReady() } returns !upgradeReady
                 coEvery { it.download(any()) } returns Result.success(Unit)
             }
-            val upgrade = mockk<com.dika.app.voice.GigaAmModelManager>(relaxed = true).also {
+            val upgrade = mockk<com.dika.voice.asr.AsrModelManager>(relaxed = true).also {
                 every { it.isReady() } returns upgradeReady
             }
             val downloads = io.mockk.spyk(
@@ -2726,8 +2742,8 @@ class SettingsViewModelTest {
                     gigaAm = target,
                     asrManager = { spec ->
                         when (spec) {
-                            com.dika.app.voice.AsrModelSpec.SENSEVOICE_ZH -> upgrade
-                            com.dika.app.voice.AsrModelSpec.PARAFORMER_ZH_SMALL -> target
+                            com.dika.voice.asr.AsrModelSpec.SENSEVOICE_ZH -> upgrade
+                            com.dika.voice.asr.AsrModelSpec.PARAFORMER_ZH_SMALL -> target
                             else -> mockk(relaxed = true)
                         }
                     },
@@ -2740,28 +2756,28 @@ class SettingsViewModelTest {
 
         // Only the default ready -> delete removes the default, download still targets it
         val (defaultVm, defaultDownloads) = buildWithReady(upgradeReady = false)
-        assertEquals(setOf(com.dika.app.voice.AsrModelSpec.PARAFORMER_ZH_SMALL.id), defaultVm.uiState.value.asrReady)
+        assertEquals(setOf(com.dika.voice.asr.AsrModelSpec.PARAFORMER_ZH_SMALL.id), defaultVm.uiState.value.asrReady)
         defaultVm.deleteLanguageAsrModel()
         testDispatcher.scheduler.advanceUntilIdle()
-        verify(exactly = 1) { defaultDownloads.deleteAsr(com.dika.app.voice.AsrModelSpec.PARAFORMER_ZH_SMALL) }
-        verify(exactly = 0) { defaultDownloads.deleteAsr(com.dika.app.voice.AsrModelSpec.SENSEVOICE_ZH) }
+        verify(exactly = 1) { defaultDownloads.deleteAsr(com.dika.voice.asr.AsrModelSpec.PARAFORMER_ZH_SMALL) }
+        verify(exactly = 0) { defaultDownloads.deleteAsr(com.dika.voice.asr.AsrModelSpec.SENSEVOICE_ZH) }
         defaultVm.downloadLanguageAsrModel()
         testDispatcher.scheduler.advanceUntilIdle()
-        verify(exactly = 1) { defaultDownloads.downloadAsr(com.dika.app.voice.AsrModelSpec.PARAFORMER_ZH_SMALL) }
+        verify(exactly = 1) { defaultDownloads.downloadAsr(com.dika.voice.asr.AsrModelSpec.PARAFORMER_ZH_SMALL) }
 
         // The upgrade on disk -> delete removes the running upgrade, not the default
         val (upgradeVm, upgradeDownloads) = buildWithReady(upgradeReady = true)
         upgradeVm.deleteLanguageAsrModel()
         testDispatcher.scheduler.advanceUntilIdle()
-        verify(exactly = 1) { upgradeDownloads.deleteAsr(com.dika.app.voice.AsrModelSpec.SENSEVOICE_ZH) }
-        verify(exactly = 0) { upgradeDownloads.deleteAsr(com.dika.app.voice.AsrModelSpec.PARAFORMER_ZH_SMALL) }
+        verify(exactly = 1) { upgradeDownloads.deleteAsr(com.dika.voice.asr.AsrModelSpec.SENSEVOICE_ZH) }
+        verify(exactly = 0) { upgradeDownloads.deleteAsr(com.dika.voice.asr.AsrModelSpec.PARAFORMER_ZH_SMALL) }
     }
 
     @Test
     fun `setVoiceLanguage warms up continuousAsr only when language changes`() = runTest {
         val prefs = voicePrefs()
         prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "pl").commit()
-        val asr = mockk<com.dika.app.voice.ContinuousAsr>(relaxed = true)
+        val asr = mockk<com.dika.voice.asr.ContinuousAsr>(relaxed = true)
         val vm = buildViewModel(continuousAsr = asr).apply { ioDispatcher = testDispatcher }
         testDispatcher.scheduler.advanceUntilIdle()
 

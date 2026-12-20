@@ -9,6 +9,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import com.dika.voice.input.DEFAULT_VOICE_KEYCODE
 
 /**
  * The "voice" SharedPreferences file is a mirror of Room, and only

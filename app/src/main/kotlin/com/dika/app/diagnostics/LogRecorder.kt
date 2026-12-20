@@ -29,6 +29,8 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.dika.voice.nlu.NluParser
+import com.dika.voice.agent.LlmAgentBackend
 
 /**
  * The `--- end snapshot ---` section a finished recording closes with: the counters and journal
@@ -494,7 +496,7 @@ class LogRecorder internal constructor(
             "AutomationEngine:*", "AutoserviceDetector:*",
             "SteeringWheelKeySvc:*",
             // v3.6: voice/audio diagnostics (issue #78 + Song volume reports)
-            "AudioCapture:*", "SherpaTtsEngine:*", "VoiceController:*",
+            "AudioCapture:*", "MediaDuck:*", "AutoVoiceDuck:*", "SherpaTtsEngine:*", "VoiceController:*",
             // The wake word: spotter start/hit lines, the loop's refusals and the assistant takeover.
             "WakeWord:*",
             // HUD wave: SOME/IP output + cluster projection diagnostics

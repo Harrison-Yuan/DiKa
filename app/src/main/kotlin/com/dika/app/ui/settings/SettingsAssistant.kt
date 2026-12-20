@@ -64,9 +64,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dika.app.R
 import com.dika.app.agent.CheckStatus
-import com.dika.app.agent.DriverMemory
+import com.dika.voice.agent.DriverMemory
 import com.dika.app.agent.LlmConnectionResolver
-import com.dika.app.cluster.DEFAULT_VOICE_KEYCODE
+import com.dika.voice.input.DEFAULT_VOICE_KEYCODE
 import com.dika.app.cluster.SteeringWheelKeyService
 import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceArea
@@ -79,11 +79,12 @@ import com.dika.app.ui.components.BydSecondaryButton
 import com.dika.app.ui.components.BydSegmentedChip
 import com.dika.app.ui.components.bydSwitchColors
 import com.dika.app.ui.theme.BydTheme
-import com.dika.app.voice.AgentPersona
-import com.dika.app.voice.TtsGender
-import com.dika.app.voice.TtsVoiceCatalog
-import com.dika.app.voice.VoiceLanguage
-import com.dika.app.voice.online.OnlineVoiceCatalog
+import com.dika.voice.agent.AgentPersona
+
+import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.tts.online.OnlineVoiceCatalog
+import com.dika.voice.core.VoiceGender
 
 private enum class AssistantPage { MAIN, LANGUAGE, CONNECTION, VOICE, BUTTON, NATIVE }
 
@@ -510,7 +511,7 @@ private fun AssistantSummaryTiles(
         else R.string.settings_assistant_lang_online_only,
     )
 
-    val currentGender = if (state.agentGender == "f") TtsGender.FEMALE else TtsGender.MALE
+    val currentGender = if (state.agentGender == "f") VoiceGender.FEMALE else VoiceGender.MALE
     val (voiceValue, voiceSecondLine) = if (!state.ttsEnabled) {
         stringResource(R.string.settings_assistant_voice_off) to null
     } else {

@@ -48,6 +48,7 @@ import dagger.hilt.components.SingletonComponent
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
+import com.dika.voice.asr.AsrModels
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -790,8 +791,8 @@ object AppModule {
         settingsRepository: SettingsRepository,
         helperBootstrap: com.dika.app.data.vehicle.HelperBootstrap,
         helperClient: com.dika.app.data.vehicle.HelperClient,
-        asrModels: com.dika.app.voice.AsrModels,
-        ttsModelManager: com.dika.app.voice.TtsModelManager,
+        asrModels: com.dika.voice.asr.AsrModels,
+        ttsModelManager: com.dika.voice.tts.TtsModelManager,
     ): com.dika.app.data.backup.PostRestoreCheck = com.dika.app.data.backup.PostRestoreCheck(
         state = ctx.getSharedPreferences(com.dika.app.data.backup.PostRestoreCheck.PREFS_NAME, Context.MODE_PRIVATE),
         probes = com.dika.app.data.backup.AndroidPostRestoreProbes(

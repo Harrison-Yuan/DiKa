@@ -1,9 +1,9 @@
 package com.dika.app.ui.settings
 
-import com.dika.app.voice.AsrModelSpec
-import com.dika.app.voice.VoiceLanguage
-import com.dika.app.voice.online.OnlineVoiceCatalog
-import com.dika.app.voice.online.TtsRouter
+import com.dika.voice.asr.AsrModelSpec
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.tts.online.OnlineVoiceCatalog
+import com.dika.voice.tts.online.TtsRouter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -83,16 +83,16 @@ class LanguageNeedsTest {
     }
 
     @Test
-    fun `EN runs the bilingual Chinese archive and checks offline voice readiness`() {
+    fun `EN has no offline voice so an offline source never asks for a local pack`() {
         assertEquals(
-            listOf(LanguageNeed.RECOGNITION_MODEL, LanguageNeed.VOICE),
+            listOf(LanguageNeed.RECOGNITION_MODEL),
             languageNeeds(
                 language = VoiceLanguage.EN,
                 openRouterKeySet = false,
                 asrReady = emptySet(),
                 vadReady = true,
                 ttsSource = TtsRouter.OFFLINE,
-                ttsVoice = "mark",
+                ttsVoice = "aishell3-m",
                 ttsReady = emptySet(),
             ),
         )
@@ -105,8 +105,8 @@ class LanguageNeedsTest {
                 asrReady = setOf(small),
                 vadReady = true,
                 ttsSource = TtsRouter.OFFLINE,
-                ttsVoice = "mark",
-                ttsReady = setOf("mark"),
+                ttsVoice = "aishell3-m",
+                ttsReady = setOf("aishell3-m"),
             ),
         )
     }
@@ -165,7 +165,7 @@ class LanguageNeedsTest {
                 asrReady = emptySet(),
                 vadReady = true,
                 ttsSource = TtsRouter.OFFLINE,
-                ttsVoice = "mark",
+                ttsVoice = "aishell3-m",
                 ttsReady = emptySet(),
             ),
         )
@@ -208,7 +208,7 @@ class LanguageNeedsTest {
                     asrReady = setOf(small),
                     vadReady = true,
                     ttsSource = source,
-                    ttsVoice = "mark",
+                    ttsVoice = "aishell3-m",
                     ttsReady = emptySet(),
                 ),
             )
@@ -255,8 +255,19 @@ class LanguageNeedsTest {
     }
 
     @Test
-    fun `offline source with voice not speaking the language requires VOICE`() {
-        val needs = languageNeeds(
+    fun `offline source with a voiced language requires VOICE only while the selected voice is not ready`() {
+        val missing = languageNeeds(
+            language = VoiceLanguage.ZH,
+            openRouterKeySet = false,
+            asrReady = setOf(small),
+            vadReady = true,
+            ttsSource = TtsRouter.OFFLINE,
+            ttsVoice = "aishell3-m",
+            ttsReady = emptySet(),
+        )
+        assertTrue("expected VOICE for an unready Chinese voice, got $missing", LanguageNeed.VOICE in missing)
+
+        val unknownLanguage = languageNeeds(
             language = VoiceLanguage.EN,
             openRouterKeySet = false,
             asrReady = setOf(small),
@@ -265,6 +276,6 @@ class LanguageNeedsTest {
             ttsVoice = "aishell3-m",
             ttsReady = setOf("aishell3-m"),
         )
-        assertTrue("expected VOICE when EN runs the Chinese voice, got $needs", LanguageNeed.VOICE in needs)
+        assertTrue("expected no VOICE for EN without an offline voice, got $unknownLanguage", LanguageNeed.VOICE !in unknownLanguage)
     }
 }

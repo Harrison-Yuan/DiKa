@@ -1,9 +1,15 @@
 package com.dika.app.voice
+import com.dika.voice.core.VoiceState
+import com.dika.voice.session.VoiceJournalEntry
+import com.dika.voice.session.VoiceJournal
+import com.dika.voice.session.VoiceController
+
+import com.dika.voice.input.MediaDuck
 
 import android.content.Context
 import com.dika.app.R
-import com.dika.app.agent.AgentOrchestrator
-import com.dika.app.agent.AgentResult
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.core.AgentOutcome
 import com.dika.app.data.automation.ActionDispatcher
 import com.dika.app.data.automation.AutomationEngine
 import com.dika.app.data.automation.DispatchResult
@@ -23,6 +29,15 @@ import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
 import org.junit.Test
+import com.dika.voice.input.AudioCapture
+import com.dika.voice.input.SelfEchoFilter
+import com.dika.voice.asr.ContinuousAsr
+import com.dika.voice.asr.ContinuousAsrEvent
+import com.dika.voice.nlu.VoiceRefusal
+import com.dika.voice.tts.TtsEngine
+import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.agent.AgentIdentity
+import com.dika.voice.agent.AgentPersona
 
 /**
  * Coverage for SelfEchoFilter wired into VoiceController's continuous-session
@@ -81,13 +96,12 @@ class VoiceControllerEchoFilterTest {
         val agentOrchestrator = mockk<AgentOrchestrator>(relaxed = true)
         coEvery { agentOrchestrator.expectsFollowUp() } returns false
 
-        return VoiceController(
-            audioCapture, dispatcher, earcon, gate,
+        return testVoiceController(
+            audioCapture, mockk<MediaDuck>(relaxed = true), dispatcher, earcon, gate,
             automationEngine, automationResolver, agentOrchestrator,
             mockk<Context>(relaxed = true), ttsEngine, journal,
             continuousAsr,
             agentIdentity = agentIdentity,
-            selectedTtsVoice = { TtsVoiceCatalog.byId("aishell3-m") },
             appStrings = appStrings,
             echoFilter = echoFilter
         )
@@ -146,7 +160,7 @@ class VoiceControllerEchoFilterTest {
         // Silent drop: no earcon, no spoken "Не понял", no state flip to NotUnderstood.
         verify(exactly = 0) { earcon.fail() }
         verify(exactly = 0) { ttsEngine.speak(any()) }
-        assertEquals("State must not switch to NotUnderstood", VoiceUiState.Listening, controller.state.value)
+        assertEquals("State must not switch to NotUnderstood", VoiceState.Listening, controller.state.value)
     }
 
     @Test fun `non-echo transcript passes through to NLU resolution`() {

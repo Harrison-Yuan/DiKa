@@ -25,6 +25,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.dika.voice.agent.AgentToolCall
 
 /**
  * Wave C Task 7: degradation matrix for the tool groups (get_vehicle_state GPS,

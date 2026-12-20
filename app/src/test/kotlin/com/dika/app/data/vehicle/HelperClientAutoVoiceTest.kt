@@ -5,7 +5,9 @@ import android.os.IInterface
 import android.os.Parcel
 import com.dika.app.helper.HelperBinderProtocol
 import com.dika.app.split.fakeSplitSharedPrefs
-import com.dika.app.voice.AutoVoiceDuck
+import com.dika.voice.input.AutoVoiceDuck
+import com.dika.voice.input.DuckOutcome
+import com.dika.voice.input.DuckReply
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -185,7 +187,22 @@ class HelperClientAutoVoiceTest {
         }
         val client = clientOver(fake)
         val backing = mutableMapOf<String, Any?>()
-        val d = AutoVoiceDuck(client::setAutoVoiceActive, fakeSplitSharedPrefs(backing), offRetryDelaysMs = listOf(50L, 50L))
+        val d = AutoVoiceDuck(
+            setActive = { active ->
+                client.setAutoVoiceActive(active)?.let { reply ->
+                    DuckReply(
+                        outcome = when (reply.outcome) {
+                            HelperBinderProtocol.AUTO_VOICE_APPLIED -> DuckOutcome.APPLIED
+                            HelperBinderProtocol.AUTO_VOICE_UNSUPPORTED -> DuckOutcome.UNSUPPORTED
+                            else -> DuckOutcome.FAILED
+                        },
+                        detail = reply.detail,
+                    )
+                }
+            },
+            prefs = fakeSplitSharedPrefs(backing),
+            offRetryDelaysMs = listOf(50L, 50L),
+        )
 
         val lease = d.activate({ null }, {})
         d.deactivate(lease)

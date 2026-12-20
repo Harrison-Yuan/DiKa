@@ -33,7 +33,7 @@ import com.dika.app.data.backup.PostRestoreNotice
 import com.dika.app.ui.components.AppAlertDialog
 import com.dika.app.ui.openOverlayPermissionOrToast
 import com.dika.app.ui.theme.BydTheme
-import com.dika.app.voice.TtsVoiceCatalog
+import com.dika.voice.tts.TtsVoiceCatalog
 
 /** One dialog after a restore: only what still needs the user, one row per item. */
 @Composable

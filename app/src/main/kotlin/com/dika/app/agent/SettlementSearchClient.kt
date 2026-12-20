@@ -6,7 +6,7 @@ import com.dika.app.data.charging.awaitRead
 import com.dika.app.data.charging.mapOutcome
 import com.dika.app.data.charging.monotonicMs
 import com.dika.app.diagnostics.Trace
-import com.dika.app.voice.VoiceLanguage
+import com.dika.voice.core.VoiceLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext

@@ -21,11 +21,11 @@ import com.dika.app.helper.HelperBinderProtocol
 import com.dika.app.helper.push.FID_PUSH_OK
 import com.dika.app.helper.push.FidPushResult
 import com.dika.app.helper.push.FidPushSub
-import com.dika.app.voice.ContinuousAsrEvent
-import com.dika.app.voice.GigaAmAsrEngine
-import com.dika.app.voice.GigaAmModelManager
-import com.dika.app.voice.RecognizerHandle
-import com.dika.app.voice.VadHandle
+import com.dika.voice.asr.ContinuousAsrEvent
+import com.dika.voice.asr.SherpaAsrEngine
+import com.dika.voice.asr.AsrModelManager
+import com.dika.voice.asr.RecognizerHandle
+import com.dika.voice.asr.VadHandle
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -356,7 +356,7 @@ class YuanPlusPr518ReviewR1FixTest {
             override fun decode(samples: FloatArray): String = "ок"
             override fun close() = Unit
         }
-        val manager = mockk<GigaAmModelManager> { every { isReady() } returns true }
+        val manager = mockk<AsrModelManager> { every { isReady() } returns true }
 
         val pcm = flow {
             repeat(12) { emit(pcmFrame(280)) } // noisy cabin floor
@@ -364,7 +364,7 @@ class YuanPlusPr518ReviewR1FixTest {
             repeat(8) { emit(pcmFrame(280)) }  // 800 ms quiet tail -> triggers FLUSH on frame 26
         }
 
-        val events = GigaAmAsrEngine(
+        val events = SherpaAsrEngine(
             modelManager = manager,
             recognizerFactory = { recognizer },
             vadFactory = { vad },

@@ -1059,10 +1059,6 @@
     <string name="settings_tts_subtitle">The agent answers aloud, works without the internet.</string>
     <string name="settings_tts_download_failed">Failed to download voice</string>
     <string name="settings_voice_volume_hint">Reply volume is controlled by the system Voice channel: steering-wheel volume buttons or the car\'s Sound settings</string>
-    <string name="settings_tts_voice_mark">Mark</string>
-    <string name="settings_tts_voice_sofia">Sofia</string>
-    <string name="settings_tts_voice_aishell3_f">Xiao\'ai</string>
-    <string name="settings_tts_voice_aishell3_m">Xiaochuan</string>
 
     <!-- TTS: online voices (Wave N) -->
     <string name="tts_online_failed_policy">The online voice is unavailable: the request was refused by the privacy settings of your OpenRouter account (openrouter.ai/settings/privacy).</string>
@@ -1924,29 +1920,13 @@
     <string name="setup_voice_gender_word_male">male</string>
     <string name="setup_voice_gender_word_female">female</string>
     <string name="setup_voice_local_meta">%1$s · %2$d MB</string>
+    <string name="setup_voice_local_meta_lang">%1$s · %2$s · %3$d MB</string>
     <string name="setup_voice_gemini_meta">OpenRouter key</string>
     <string name="setup_voice_minimax_meta">own MiniMax key</string>
     <string name="setup_voice_listen_cd">Listen</string>
     <string name="setup_voice_delete_cd">Delete voice</string>
     <string name="setup_voice_offline_fallback">If there is no internet, replies use the offline voice.</string>
     <string name="setup_voice_download_failed">Download failed</string>
-    <string name="tts_seed_voice_pavel">Pavel</string>
-    <string name="tts_seed_voice_vlad">Vlad</string>
-    <string name="tts_seed_voice_m11">M11</string>
-    <string name="tts_seed_voice_vadim">Vadim</string>
-    <string name="tts_seed_voice_newstamer">Tamerlan, news</string>
-    <string name="tts_seed_voice_cstamer">Tamerlan, support</string>
-    <string name="tts_seed_voice_audiobooktamerl">Tamerlan, audiobook</string>
-    <string name="tts_seed_voice_ben">Ben</string>
-    <string name="tts_seed_voice_audiobookmale602">Audiobook 602</string>
-    <string name="tts_seed_voice_audiobookolen">Olena, audiobook</string>
-    <string name="tts_seed_voice_irinae">Irina</string>
-    <string name="tts_seed_voice_csirina">Irina, support</string>
-    <string name="tts_seed_voice_liveolena">Olena, lively</string>
-    <string name="tts_seed_voice_af07">AF07</string>
-    <string name="tts_seed_voice_emoserafima">Serafima</string>
-    <string name="tts_seed_voice_cs902">CS902</string>
-    <string name="tts_seed_voice_natasha">Natasha</string>
     <string name="setup_btn_prompt">Press the steering wheel button you want to use to call the assistant.</string>
     <string name="setup_btn_current_label">Current</string>
     <string name="setup_btn_remembered">Saved. Press another button to change it.</string>

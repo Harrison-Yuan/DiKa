@@ -3,6 +3,7 @@ package com.dika.app.voice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.dika.voice.nlu.VoiceNormalizer
 
 /**
  * Every row of the Russian golden corpus: a row marked `danger` must never open any

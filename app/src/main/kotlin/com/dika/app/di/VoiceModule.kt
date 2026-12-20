@@ -9,19 +9,77 @@ import android.widget.Toast
 import com.dika.app.R
 import com.dika.app.agent.LlmConnectionResolver
 import com.dika.app.data.remote.DiParsData
+import com.dika.app.data.remote.HttpPrewarm
 import com.dika.app.data.repository.SettingsRepository
+import com.dika.app.data.settings.voiceSettingsStore
+import com.dika.app.data.vehicle.HelperClient
+import com.dika.app.diagnostics.Trace
+import com.dika.app.diagnostics.TraceArea
+import com.dika.app.helper.HelperBinderProtocol
 import com.dika.app.platform.LegacyHeadUnit
 import com.dika.app.service.TrackingService
-import com.dika.app.voice.*
+import com.dika.voice.agent.AgentIdentity
+import com.dika.voice.agent.AgentPersona
+import com.dika.app.voice.AssetVoiceSamples
+import com.dika.app.voice.VoiceEarcon
+import com.dika.app.voice.VoiceModelDownloads
+import com.dika.app.voice.VoiceGate
+import com.dika.app.voice.VoiceSamples
+import com.dika.app.voice.outcomePhrases
+import com.dika.voice.core.RemoteConnection
+import com.dika.voice.core.RemoteConnectionProvider
+import com.dika.voice.core.VoiceConfigSource
+import com.dika.voice.core.VoiceSettingsRepository
+import com.dika.voice.asr.AsrTelemetry
+import com.dika.voice.input.AudioCapture
+import com.dika.voice.input.AutoVoiceDuck
+import dagger.Lazy
+import com.dika.voice.input.DuckOutcome
+import com.dika.voice.input.DuckReply
+import com.dika.voice.input.MediaDuck
+import com.dika.voice.input.SelfEchoFilter
 import com.dika.app.util.appLocalizedContext
-import com.dika.app.voice.online.MiniMaxTtsBackend
-import com.dika.app.voice.online.OnlineTtsFailureKind
-import com.dika.app.voice.online.OnlineTtsFailureNotifier
-import com.dika.app.voice.online.OnlineVoiceCatalog
-import com.dika.app.voice.online.OpenRouterSttClient
-import com.dika.app.voice.online.OpenRouterTtsBackend
-import com.dika.app.voice.online.TtsRouter
-import com.dika.app.voice.online.effectiveTtsSource
+import com.dika.voice.tts.SherpaTtsEngine
+import com.dika.voice.tts.TtsEngine
+
+import com.dika.voice.tts.TtsModelManager
+import com.dika.voice.tts.TtsTelemetry
+import com.dika.voice.tts.TtsVoice
+import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.tts.online.MiniMaxTtsBackend
+import com.dika.voice.tts.online.OnlineTtsBackend
+import com.dika.voice.tts.online.OnlineTtsFailureKind
+import com.dika.voice.tts.online.OnlineTtsFailureNotifier
+import com.dika.voice.tts.online.OnlineVoiceCatalog
+import com.dika.voice.asr.OpenRouterSttClient
+import com.dika.voice.tts.online.OpenRouterTtsBackend
+import com.dika.voice.tts.online.TtsRouter
+import com.dika.voice.tts.online.effectiveTtsSource
+import com.dika.app.agent.AgentTools
+import com.dika.app.data.automation.ActionDispatcher
+import com.dika.app.data.automation.AutomationEngine
+import com.dika.app.util.AppStrings
+import com.dika.app.voice.AppSessionAssets
+import com.dika.app.voice.AppSessionAutomation
+import com.dika.app.voice.AppSessionCommands
+import com.dika.app.voice.AppSessionGate
+import com.dika.app.voice.AppSessionNavigation
+import com.dika.app.voice.AppSessionOverlay
+import com.dika.app.voice.AppSessionStrings
+import com.dika.app.voice.AppSessionTelemetry
+import com.dika.app.voice.AppSessionTtsPolicy
+import com.dika.app.voice.VoiceAutomationResolver
+import com.dika.voice.session.SessionAssets
+import com.dika.voice.session.SessionAutomation
+import com.dika.voice.session.SessionCommands
+import com.dika.voice.session.SessionGate
+import com.dika.voice.session.SessionNavigation
+import com.dika.voice.session.SessionOverlay
+import com.dika.voice.session.SessionStrings
+import com.dika.voice.session.SessionTtsPolicy
+import com.dika.voice.session.VoiceCues
+import com.dika.voice.session.VoiceJournal
+import com.dika.voice.session.VoiceSessionTelemetry
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -31,6 +89,14 @@ import okhttp3.OkHttpClient
 import java.io.File
 import javax.inject.Named
 import javax.inject.Singleton
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.models.ModelLoadGuard
+import com.dika.voice.asr.AsrModelManager
+import com.dika.voice.asr.AsrModels
+import com.dika.voice.asr.ContinuousAsr
+import com.dika.voice.asr.LanguageRoutedAsr
+import com.dika.voice.asr.SherpaAsrEngine
+import com.dika.voice.core.VoiceGender
 
 /**
  * Returns the resolved TTS source, migrating legacy "openai" to "offline" at the runtime read
@@ -50,6 +116,13 @@ internal fun migrateLegacyTtsSource(stored: String, persist: (String) -> Unit): 
 @InstallIn(SingletonComponent::class)
 object VoiceModule {
     @Provides @Singleton
+    fun provideVoiceSettingsRepository(@ApplicationContext ctx: Context): VoiceSettingsRepository =
+        VoiceSettingsRepository(voiceSettingsStore(ctx))
+
+    @Provides
+    fun provideVoiceConfigSource(repo: VoiceSettingsRepository): VoiceConfigSource = repo
+
+    @Provides @Singleton
     fun provideTtsModelManager(@ApplicationContext ctx: Context, http: OkHttpClient) =
         TtsModelManager(ctx, http)
 
@@ -58,19 +131,23 @@ object VoiceModule {
         AsrModels(ctx, http)
 
     @Provides @Singleton
-    fun provideGigaAmModelManager(models: AsrModels): GigaAmModelManager =
+    fun provideAsrModelManager(models: AsrModels): AsrModelManager =
         models.vadManager()
+
+    private fun openRouterConnections(connections: LlmConnectionResolver) = RemoteConnectionProvider {
+        connections.get(LlmConnectionResolver.ID_OPENROUTER)?.let { RemoteConnection(it.baseUrl, it.apiKey) }
+    }
 
     @Provides @Singleton
     fun provideOpenRouterSttClient(http: OkHttpClient, connections: LlmConnectionResolver): OpenRouterSttClient =
-        OpenRouterSttClient(http, connections)
+        OpenRouterSttClient(http, openRouterConnections(connections))
 
     @Provides @Singleton
-    fun provideAsrLoadGuard(@ApplicationContext ctx: Context) = AsrLoadGuard(ctx)
+    fun provideAsrGuard(@ApplicationContext ctx: Context) = ModelLoadGuard(ctx)
 
     @Named("ttsLoadGuard") @Provides @Singleton
-    fun provideTtsLoadGuard(@ApplicationContext ctx: Context): AsrLoadGuard =
-        AsrLoadGuard(ctx.getSharedPreferences("tts_load_guard", Context.MODE_PRIVATE))
+    fun provideTtsLoadGuard(@ApplicationContext ctx: Context): ModelLoadGuard =
+        ModelLoadGuard(ctx.getSharedPreferences(ModelLoadGuard.TTS_PREFS_NAME, Context.MODE_PRIVATE))
 
     // Enabled on every Android SDK so Silero VAD's onset latency never clips the first syllable.
     private const val SPEECH_PRE_ROLL_MS = 400
@@ -80,25 +157,35 @@ object VoiceModule {
     // recognition ahead of the VAD segment close without requiring a second streaming model.
     private const val PARTIAL_DECODE_MS = 500
 
+    @Suppress("SpreadOperator") // bridge list-typed telemetry payload into the trace journal's vararg API
+    private fun voiceTelemetry() = AsrTelemetry { what, fields ->
+        Trace.event(TraceArea.VOICE, what, *fields.toTypedArray())
+    }
+
+    @Suppress("SpreadOperator") // bridge list-typed telemetry payload into the trace journal's vararg API
+    private fun ttsTelemetry() = TtsTelemetry { what, fields ->
+        Trace.event(TraceArea.NET, what, *fields.toTypedArray())
+    }
+
     /** Direct offline-engine builder, kept as a non-Hilt entry point for the Android 10 head-unit tests. */
-    fun provideContinuousAsr(mm: GigaAmModelManager, guard: AsrLoadGuard): ContinuousAsr =
-        GigaAmAsrEngine(
+    fun provideContinuousAsr(mm: AsrModelManager, guard: ModelLoadGuard): ContinuousAsr =
+        SherpaAsrEngine(
             mm,
             loadGuard = guard,
             warmVad = LegacyHeadUnit.isAndroid10,
             preRollMs = SPEECH_PRE_ROLL_MS,
             partialDecodeMs = PARTIAL_DECODE_MS,
+            telemetry = voiceTelemetry(),
         )
 
     @Provides @Singleton
     fun provideContinuousAsr(
-        @ApplicationContext ctx: Context,
         models: AsrModels,
-        guard: AsrLoadGuard,
+        guard: ModelLoadGuard,
         stt: OpenRouterSttClient,
+        voiceSettings: VoiceSettingsRepository,
     ): ContinuousAsr {
-        val prefs = { ctx.getSharedPreferences("voice", Context.MODE_PRIVATE) }
-        val language = { VoiceLanguage.fromCode(prefs().getString(VoiceLanguage.PREF_KEY, null)) }
+        val language = { VoiceLanguage.fromCode(voiceSettings.config.value.language.value) }
         return LanguageRoutedAsr(
             language = language,
             runnable = models::runnableSpec,
@@ -106,13 +193,14 @@ object VoiceModule {
                 if (spec != null) {
                     provideContinuousAsr(models.manager(spec), guard)
                 } else {
-                    GigaAmAsrEngine(
+                    SherpaAsrEngine(
                         modelManager = models.vadManager(),
                         loadGuard = guard,
                         warmVad = LegacyHeadUnit.isAndroid10,
                         preRollMs = SPEECH_PRE_ROLL_MS,
-                        cloudDecode = { samples -> stt.transcribe(samples, GigaAmAsrEngine.SAMPLE_RATE, language()) },
+                        cloudDecode = { samples -> stt.transcribe(samples, SherpaAsrEngine.SAMPLE_RATE, language()) },
                         cloudReady = { stt.lastKnownConfigured },
+                        telemetry = voiceTelemetry(),
                     )  // cloud one-shot STT has no partial results; PARTIAL_DECODE_MS is offline-only
                 }
             },
@@ -120,14 +208,14 @@ object VoiceModule {
     }
 
     @Provides @Singleton
-    fun provideSelectedTtsVoice(@ApplicationContext ctx: Context): () -> TtsVoice = {
-        val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
+    fun provideSelectedTtsVoice(voiceSettings: VoiceSettingsRepository): () -> TtsVoice = {
         // An install that never picked a voice gets one that speaks its assistant language.
-        val stored = prefs.getString("tts_voice", null)
+        val config = voiceSettings.config.value
+        val stored = config.offlineVoiceId
         if (stored != null) {
             TtsVoiceCatalog.byId(stored)
         } else {
-            TtsVoiceCatalog.defaultFor(VoiceLanguage.fromCode(prefs.getString(VoiceLanguage.PREF_KEY, null)))
+            TtsVoiceCatalog.defaultFor(VoiceLanguage.fromCode(config.language.value))
         }
     }
 
@@ -140,16 +228,17 @@ object VoiceModule {
         connections: LlmConnectionResolver,
         settings: SettingsRepository,
         selectedTtsVoice: () -> TtsVoice,
-        @Named("ttsLoadGuard") ttsGuard: AsrLoadGuard,
+        @Named("ttsLoadGuard") ttsGuard: ModelLoadGuard,
+        voiceSettings: VoiceSettingsRepository,
     ): TtsEngine {
-        val prefs = { ctx.getSharedPreferences("voice", Context.MODE_PRIVATE) }
         val offline = SherpaTtsEngine(
             mm,
             selectedVoice = selectedTtsVoice,
-            rate = { prefs().getFloat("tts_rate", 1.0f) },
-            liveliness = { prefs().getInt("tts_liveliness", 33) },
+            rate = { voiceSettings.config.value.speechRate },
+            liveliness = { voiceSettings.config.value.liveliness },
             loadGuard = ttsGuard,
-            voiceLanguage = { VoiceLanguage.fromCode(prefs().getString(VoiceLanguage.PREF_KEY, null)) },
+            voiceLanguage = { VoiceLanguage.fromCode(voiceSettings.config.value.language.value) },
+            legacyHeadUnit = { LegacyHeadUnit.isAndroid10 },
         )
         // Tells the driver why the online voice went quiet, once per voice and reason.
         val failureNotifier = OnlineTtsFailureNotifier { kind, spokenOffline ->
@@ -169,62 +258,68 @@ object VoiceModule {
         }
         return TtsRouter(
             delegate = offline,
-            backends = buildOnlineBackends(prefs, http, connections, settings),
+            backends = buildOnlineBackends(voiceSettings, http, connections, settings),
             selectedSource = {
-                val p = prefs()
-                val stored = p.getString("tts_source", TtsRouter.OFFLINE) ?: TtsRouter.OFFLINE
-                val migrated = migrateLegacyTtsSource(stored) { newVal ->
+                val config = voiceSettings.config.value
+                val migrated = migrateLegacyTtsSource(config.onlineVoiceSource) { newVal ->
                     Log.i("VoiceModule", "legacy tts_source 'openai' migrated to offline")
-                    p.edit().putString("tts_source", newVal).apply()
+                    voiceSettings.setTtsSource(newVal)
                 }
-                val gender = if (p.getString("agent_gender", "m") == "f") TtsGender.FEMALE else TtsGender.MALE
-                val lang = VoiceLanguage.fromCode(p.getString(VoiceLanguage.PREF_KEY, null))
-                effectiveTtsSource(migrated, gender, lang)
+                val lang = VoiceLanguage.fromCode(config.language.value)
+                effectiveTtsSource(migrated, config.gender, lang)
             },
-            selectedGender = { if (prefs().getString("agent_gender", "m") == "f") TtsGender.FEMALE else TtsGender.MALE },
+            selectedGender = { voiceSettings.config.value.gender },
             precachePhrases = {
-                val p = prefs()
-                val lang = VoiceLanguage.fromCode(p.getString(VoiceLanguage.PREF_KEY, null))
-                val persona = AgentPersona.fromId(p.getString("agent_persona", null))
-                val gender = if (p.getString("agent_gender", "m") == "f") TtsGender.FEMALE else TtsGender.MALE
-                lang.outcomePhrases(persona, gender)
+                val config = voiceSettings.config.value
+                val lang = VoiceLanguage.fromCode(config.language.value)
+                val persona = AgentPersona.fromId(config.personaId)
+                lang.outcomePhrases(persona, config.gender)
             },
             phraseDir = File(ctx.filesDir, "tts_phrases"),
             onOnlineFailure = failureNotifier::onFailure,
+            telemetry = ttsTelemetry(),
         )
     }
 
     private fun buildOnlineBackends(
-        prefs: () -> android.content.SharedPreferences,
+        voiceSettings: VoiceSettingsRepository,
         http: OkHttpClient,
         connections: LlmConnectionResolver,
         settings: SettingsRepository,
-    ): List<com.dika.app.voice.online.OnlineTtsBackend> {
-        val onlineVoiceFor: (String) -> (TtsGender) -> String = { source ->
+    ): List<OnlineTtsBackend> {
+        val onlineVoiceFor: (String) -> (VoiceGender) -> String = { source ->
             { gender ->
-                val p = prefs()
-                val stored = p.getString(OnlineVoiceCatalog.prefKey(source, gender), null)
-                val lang = VoiceLanguage.fromCode(p.getString(VoiceLanguage.PREF_KEY, null))
+                val config = voiceSettings.config.value
+                val stored = voiceSettings.onlineVoiceId(OnlineVoiceCatalog.prefKey(source, gender))
+                val lang = VoiceLanguage.fromCode(config.language.value)
                 (OnlineVoiceCatalog.resolve(source, gender, stored, lang)
                     ?: OnlineVoiceCatalog.defaultVoice(source, gender)).id
             }
         }
+        val openRouter = openRouterConnections(connections)
+        val prewarmHost = { url: String -> HttpPrewarm.fire(http, url) }
         return listOf(
             OpenRouterTtsBackend(
                 id = OnlineVoiceCatalog.GEMINI,
                 model = OpenRouterTtsBackend.GEMINI_MODEL,
                 voiceFor = onlineVoiceFor(OnlineVoiceCatalog.GEMINI),
                 http = http,
-                connections = connections,
+                connections = openRouter,
+                prewarmHost = prewarmHost,
             ),
             OpenRouterTtsBackend(
                 id = OnlineVoiceCatalog.SEED,
                 model = OnlineVoiceCatalog.SEED_MODEL,
                 voiceFor = onlineVoiceFor(OnlineVoiceCatalog.SEED),
                 http = http,
-                connections = connections,
+                connections = openRouter,
+                prewarmHost = prewarmHost,
             ),
-            MiniMaxTtsBackend(http = http, settingsRepository = settings),
+            MiniMaxTtsBackend(
+                http = http,
+                apiKey = { settings.getString(SettingsRepository.KEY_MINIMAX_TTS_KEY, "") },
+                prewarmHost = prewarmHost,
+            ),
         )
     }
 
@@ -233,53 +328,124 @@ object VoiceModule {
         AssetVoiceSamples(ctx.assets, ttsEngine)
 
     @Provides @Singleton
-    fun provideAgentIdentity(@ApplicationContext context: Context): () -> AgentIdentity = {
-        val prefs = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
+    fun provideAgentIdentity(voiceSettings: VoiceSettingsRepository): () -> AgentIdentity = {
+        val config = voiceSettings.config.value
         AgentIdentity(
-            name = prefs.getString("agent_name", "").orEmpty().trim(),
-            persona = AgentPersona.fromId(prefs.getString("agent_persona", null)),
-            gender = if (prefs.getString("agent_gender", "m") == "f") TtsGender.FEMALE else TtsGender.MALE,
-            language = VoiceLanguage.fromCode(prefs.getString(VoiceLanguage.PREF_KEY, null)),
+            name = config.agentName.trim(),
+            persona = AgentPersona.fromId(config.personaId),
+            gender = config.gender,
+            language = VoiceLanguage.fromCode(config.language.value),
         )
     }
 
     @Provides @Singleton
-    fun provideAutoVoiceDuck(@ApplicationContext ctx: Context, helper: com.dika.app.data.vehicle.HelperClient) =
-        AutoVoiceDuck(helper::setAutoVoiceActive, ctx.getSharedPreferences("voice", Context.MODE_PRIVATE))
+    fun provideAutoVoiceDuck(@ApplicationContext ctx: Context, helper: HelperClient) =
+        AutoVoiceDuck(
+            setActive = { active ->
+                helper.setAutoVoiceActive(active)?.let { reply ->
+                    DuckReply(
+                        outcome = when (reply.outcome) {
+                            HelperBinderProtocol.AUTO_VOICE_APPLIED -> DuckOutcome.APPLIED
+                            HelperBinderProtocol.AUTO_VOICE_UNSUPPORTED -> DuckOutcome.UNSUPPORTED
+                            else -> DuckOutcome.FAILED
+                        },
+                        detail = reply.detail,
+                    )
+                }
+            },
+            prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE),
+        )
 
     @Provides @Singleton
-    fun provideAudioCapture(@ApplicationContext ctx: Context, autoVoiceDuck: AutoVoiceDuck) =
-        AudioCapture(
+    fun provideMediaDuck(@ApplicationContext ctx: Context) =
+        MediaDuck(
             ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager,
             ctx.getSharedPreferences("voice", Context.MODE_PRIVATE),
-            autoVoiceDuck,
+        )
+
+    @Provides @Singleton
+    fun provideAudioCapture(@ApplicationContext ctx: Context) =
+        AudioCapture(
+            ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager,
+            onAecMode = { platform ->
+                Trace.event(TraceArea.VOICE, "aec", "mode" to if (platform) "platform" else "software")
+            },
         )
 
     @Provides @Singleton
     fun provideVoiceEarcon() = VoiceEarcon()
 
     @Provides @Singleton
-    fun provideVoiceGate(@ApplicationContext ctx: Context): VoiceGate = object : VoiceGate {
+    fun provideVoiceGate(voiceSettings: VoiceSettingsRepository): VoiceGate = object : VoiceGate {
         // 555 (field 2026-12-20): the voice switch is the driver's choice only. A BootScribe
         // crash-loop strike now gates the automatic paths (pre-warm, wake loop) in their own
         // callers, never this gate — putting it here muted the steering-wheel PTT as well, so a
         // car that the system merely force-stopped a few times answered no key press at all.
-        override fun isEnabled(): Boolean =
-            ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                .getBoolean(
-                    SettingsRepository.KEY_VOICE_ENABLED, SettingsRepository.DEFAULT_VOICE_ENABLED)
+        override fun isEnabled(): Boolean = voiceSettings.current().voiceEnabled
         override fun vehicleSnapshot(): DiParsData? = TrackingService.lastData.value
         override fun snapshotAgeMs(): Long? =
             TrackingService.lastDataAtMs.takeIf { it > 0L }?.let { System.currentTimeMillis() - it }
         override fun rangeKm(): Double? = TrackingService.lastRangeKm.value
-        override fun ttsEnabled(): Boolean =
-            ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                .getBoolean("tts_enabled", true)
-        override fun closeAfterCommand(): Boolean =
-            ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                .getBoolean("close_after_command", false)
+        override fun ttsEnabled(): Boolean = voiceSettings.current().ttsEnabled
+        override fun closeAfterCommand(): Boolean = voiceSettings.current().closeAfterCommand
     }
 
     @Provides @Singleton
     fun provideSelfEchoFilter() = SelfEchoFilter()
+
+    @Provides
+    @Singleton
+    fun provideVoiceJournal(@ApplicationContext ctx: Context): VoiceJournal =
+        VoiceJournal(File(ctx.filesDir, VoiceJournal.FILE_NAME))
+
+    @Provides
+    @Singleton
+    fun provideSessionGate(gate: VoiceGate, @ApplicationContext ctx: Context): SessionGate =
+        AppSessionGate(gate, ctx)
+
+    @Provides
+    @Singleton
+    fun provideSessionTtsPolicy(voiceSettings: VoiceSettingsRepository): SessionTtsPolicy =
+        AppSessionTtsPolicy(voiceSettings)
+
+    @Provides
+    @Singleton
+    fun provideSessionStrings(strings: AppStrings): SessionStrings = AppSessionStrings(strings)
+
+    @Provides
+    @Singleton
+    fun provideSessionOverlay(@ApplicationContext ctx: Context): SessionOverlay = AppSessionOverlay(ctx)
+
+    @Provides
+    @Singleton
+    fun provideSessionTelemetry(): VoiceSessionTelemetry = AppSessionTelemetry
+
+    @Provides
+    @Singleton
+    fun provideSessionCommands(dispatcher: ActionDispatcher, gate: VoiceGate): SessionCommands =
+        AppSessionCommands(dispatcher, gate)
+
+    @Provides
+    @Singleton
+    fun provideSessionAutomation(
+        resolver: VoiceAutomationResolver,
+        engine: AutomationEngine,
+        gate: VoiceGate,
+    ): SessionAutomation = AppSessionAutomation(resolver, engine, gate)
+
+    @Provides
+    @Singleton
+    fun provideSessionNavigation(tools: Lazy<AgentTools>, @ApplicationContext ctx: Context): SessionNavigation =
+        AppSessionNavigation(tools, ctx)
+
+    @Provides
+    @Singleton
+    fun provideSessionAssets(
+        downloads: Lazy<VoiceModelDownloads>,
+        samples: Lazy<VoiceSamples>,
+    ): SessionAssets = AppSessionAssets(downloads, samples)
+
+    @Provides
+    @Singleton
+    fun provideVoiceCues(earcon: VoiceEarcon): VoiceCues = earcon
 }

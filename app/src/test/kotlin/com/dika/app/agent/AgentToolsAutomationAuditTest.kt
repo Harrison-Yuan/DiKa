@@ -19,6 +19,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.dika.voice.agent.AgentToolCall
 
 /** Automation audit 3.19, create_automation: the 60 s pause and thresholds that are numbers. */
 class AgentToolsAutomationAuditTest {

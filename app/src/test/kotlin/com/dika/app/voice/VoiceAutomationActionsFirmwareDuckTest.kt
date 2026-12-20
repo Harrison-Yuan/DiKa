@@ -1,11 +1,10 @@
 package com.dika.app.voice
+import com.dika.voice.session.VoiceController
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.dika.app.agent.AgentOrchestrator
+import com.dika.voice.agent.AgentOrchestrator
 import com.dika.app.data.local.LocalePreferences
-import com.dika.app.data.vehicle.AutoVoiceReply
-import com.dika.app.helper.HelperBinderProtocol
 import com.dika.app.util.AppStrings
 import io.mockk.every
 import io.mockk.mockk
@@ -26,6 +25,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import com.dika.voice.input.MediaDuck
+import com.dika.voice.input.AutoVoiceDuck
+import com.dika.voice.input.DuckOutcome
+import com.dika.voice.input.DuckReply
+import com.dika.voice.tts.TtsEngine
 
 /** The speak action with the firmware voice duck (#353): who ducks, and that deactivate always runs. */
 @RunWith(RobolectricTestRunner::class)
@@ -41,16 +45,16 @@ class VoiceAutomationActionsFirmwareDuckTest {
     private val calls = mutableListOf<Boolean>()
 
     // Daemon calls run on the test scheduler: advanceUntilIdle() settles them without real time.
-    private fun TestScope.duck(onOn: suspend () -> AutoVoiceReply?) =
+    private fun TestScope.duck(onOn: suspend () -> DuckReply?) =
         AutoVoiceDuck({ on -> calls += on; if (on) onOn() else applied }, null, scope = duckScope())
 
-    private fun TestScope.duck(reply: AutoVoiceReply?) = duck { reply }
+    private fun TestScope.duck(reply: DuckReply?) = duck { reply }
 
-    private val applied = AutoVoiceReply(HelperBinderProtocol.AUTO_VOICE_APPLIED, "ok")
+    private val applied = DuckReply(DuckOutcome.APPLIED, "ok")
 
     private fun makeActions(
         duck: AutoVoiceDuck,
-        capture: AudioCapture,
+        mediaDuck: MediaDuck,
         tts: TtsEngine = mockk(relaxed = true) {
             every { speaking } returns MutableStateFlow(false)
             every { speak(any()) } returns true
@@ -64,7 +68,7 @@ class VoiceAutomationActionsFirmwareDuckTest {
         every { controller.sessionActive() } returns false
         return VoiceAutomationActions(
             ttsEngine = tts,
-            audioCapture = capture,
+            mediaDuck = mediaDuck,
             gate = gate,
             agentOrchestrator = dagger.Lazy { mockk<AgentOrchestrator>(relaxed = true) },
             voiceController = dagger.Lazy { controller },
@@ -77,7 +81,7 @@ class VoiceAutomationActionsFirmwareDuckTest {
         }
     }
 
-    private fun capture() = mockk<AudioCapture>(relaxed = true).also { every { it.duckMusic() } returns 20 }
+    private fun capture() = mockk<MediaDuck>(relaxed = true).also { every { it.duckMusic() } returns 20 }
 
     @Test fun `applied - media is not ducked and the firmware state goes on and off`() = runTest {
         val capture = capture()
@@ -121,7 +125,7 @@ class VoiceAutomationActionsFirmwareDuckTest {
 
     @Test fun `unsupported - plain media duck and restore, daemon asked once`() = runTest {
         val capture = capture()
-        val d = duck(AutoVoiceReply(HelperBinderProtocol.AUTO_VOICE_UNSUPPORTED, "no method"))
+        val d = duck(DuckReply(DuckOutcome.UNSUPPORTED, "no method"))
         val actions = makeActions(d, capture)
         actions.speak("раз")
         actions.speak("два")
@@ -156,7 +160,7 @@ class VoiceAutomationActionsFirmwareDuckTest {
     }
 
     @Test fun `cancelled speak does not drop a session lease held at the same time`() = runTest {
-        val gate = CompletableDeferred<AutoVoiceReply?>()
+        val gate = CompletableDeferred<DuckReply?>()
         val d = duck { gate.await() }
         val tts = mockk<TtsEngine>(relaxed = true) {
             every { speaking } returns MutableStateFlow(true)

@@ -2,6 +2,7 @@ package com.dika.app.voice
 
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.dika.voice.nlu.VoiceCatalog
 
 class VoiceCommandSpecTest {
     @Test fun every_catalog_command_is_dispatchable() {

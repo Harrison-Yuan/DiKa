@@ -17,6 +17,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.dika.voice.agent.DriverMemory
+import com.dika.voice.agent.AgentToolCall
 
 /**
  * Origin filtering: an agent session started FROM an automation must not see or execute
@@ -129,5 +131,23 @@ class AgentToolsOriginFilterTest {
         val res = tools.execute(AgentToolCall(id = "1", name = "remember_fact",
             arguments = """{"fact":"Водителя зовут Андрей"}"""), allowAutomationTools = false)
         assertTrue(res.contains("недоступен в сессии, запущенной автоматизацией"))
+    }
+
+    @Test fun `remember_fact and forget_fact support slot replace_id and id`() = runTest {
+        val memory = DriverMemory(prefs = null)
+        val t = toolsWithMemory(memory)
+
+        t.execute(AgentToolCall("1", "remember_fact", """{"fact":"Андрей","slot":"name"}"""))
+        assertEquals("Андрей", memory.slot(DriverMemory.Slot.NAME))
+
+        t.execute(AgentToolCall("2", "remember_fact", """{"fact":"исходный"}"""))
+        val id = memory.entries().single().id
+        t.execute(AgentToolCall("3", "remember_fact", """{"fact":"обновлено","replace_id":"$id"}"""))
+        assertEquals(1, memory.entries().size)
+        assertEquals("обновлено", memory.entries().single().text)
+
+        t.execute(AgentToolCall("4", "forget_fact", """{"id":"$id"}"""))
+        assertTrue(memory.entries().isEmpty())
+        assertEquals("Андрей", memory.slot(DriverMemory.Slot.NAME))
     }
 }

@@ -1,12 +1,12 @@
 package com.dika.app.voice
+import com.dika.voice.session.VoiceJournal
+import com.dika.voice.session.VoiceController
 
 import android.content.Context
-import com.dika.app.agent.AgentOrchestrator
-import com.dika.app.agent.AgentResult
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.core.AgentOutcome
 import com.dika.app.data.automation.ActionDispatcher
 import com.dika.app.data.automation.AutomationEngine
-import com.dika.app.data.vehicle.AutoVoiceReply
-import com.dika.app.helper.HelperBinderProtocol
 import com.dika.app.util.appStringsOver
 import io.mockk.coEvery
 import io.mockk.every
@@ -28,6 +28,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.util.Collections
+import com.dika.voice.input.AudioCapture
+import com.dika.voice.input.DuckOutcome
+import com.dika.voice.input.DuckReply
+import com.dika.voice.input.MediaDuck
+import com.dika.voice.input.AutoVoiceDuck
+import com.dika.voice.asr.ContinuousAsr
+import com.dika.voice.asr.ContinuousAsrEvent
+import com.dika.voice.tts.TtsEngine
+import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.agent.AgentIdentity
+import com.dika.voice.agent.AgentPersona
 
 /** Continuous voice session with the firmware voice duck (#353): who ducks, and that deactivate always runs. */
 class VoiceControllerFirmwareDuckTest {
@@ -63,23 +74,31 @@ class VoiceControllerFirmwareDuckTest {
         if (!condition()) fail("condition not met within ${timeoutMs}ms")
     }
 
-    private val applied = AutoVoiceReply(HelperBinderProtocol.AUTO_VOICE_APPLIED, "ok")
-    private val unsupported = AutoVoiceReply(HelperBinderProtocol.AUTO_VOICE_UNSUPPORTED, "no method")
+    private val applied = DuckReply(DuckOutcome.APPLIED, "ok")
+    private val unsupported = DuckReply(DuckOutcome.UNSUPPORTED, "no method")
     private val calls: MutableList<Boolean> = Collections.synchronizedList(mutableListOf())
 
     // Unconfined: daemon calls run inline on the calling thread, so `calls` is settled the moment
     // the session ends, with no wait on a background thread.
-    private fun duck(reply: AutoVoiceReply?) =
+    private fun duck(reply: DuckReply?) =
         AutoVoiceDuck({ on -> calls += on; reply }, null, scope = CoroutineScope(Dispatchers.Unconfined))
 
     private val rawFrames = MutableSharedFlow<ShortArray>(extraBufferCapacity = 8)
 
     private fun capture() = mockk<AudioCapture>(relaxed = true).also {
-        every { it.duckMusic() } returns 20
         it.stubFrames(rawFrames)
     }
 
-    private fun controller(asr: ContinuousAsr, capture: AudioCapture, duck: AutoVoiceDuck): VoiceController {
+    private fun mediaDuck() = mockk<MediaDuck>(relaxed = true).also {
+        every { it.duckMusic() } returns 20
+    }
+
+    private fun controller(
+        asr: ContinuousAsr,
+        capture: AudioCapture,
+        duck: AutoVoiceDuck,
+        media: MediaDuck = mediaDuck(),
+    ): VoiceController {
         val gate = mockk<VoiceGate>()
         every { gate.isEnabled() } returns true
         every { gate.vehicleSnapshot() } returns null
@@ -88,17 +107,16 @@ class VoiceControllerFirmwareDuckTest {
         val resolver = mockk<VoiceAutomationResolver>()
         coEvery { resolver.match(any()) } returns null
         val orchestrator = mockk<AgentOrchestrator>()
-        coEvery { orchestrator.ask(any(), any(), any()) } returns AgentResult.Disabled
+        coEvery { orchestrator.ask(any(), any(), any()) } returns AgentOutcome.Disabled
         coEvery { orchestrator.noteAction(any()) } returns Unit
         coEvery { orchestrator.expectsFollowUp() } returns false
         val context = mockk<Context>(relaxed = true)
-        return VoiceController(
-            capture, mockk<ActionDispatcher>(relaxed = true), mockk(relaxed = true), gate,
+        return testVoiceController(
+            capture, media, mockk<ActionDispatcher>(relaxed = true), mockk(relaxed = true), gate,
             mockk<AutomationEngine>(relaxed = true), resolver, orchestrator, context,
             mockk<TtsEngine>(relaxed = true) { every { speaking } returns MutableStateFlow(false) },
             VoiceJournal(), asr,
             agentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR) },
-            selectedTtsVoice = { TtsVoiceCatalog.byId("aishell3-m") },
             appStrings = appStringsOver(context),
             autoVoiceDuck = duck,
         ).also { it.hideListeningOverlay = { } }
@@ -116,15 +134,17 @@ class VoiceControllerFirmwareDuckTest {
     @Test fun `applied - media untouched, firmware state on then off at PTT stop`() {
         val asr = FakeAsr()
         val capture = capture()
-        controller(asr, capture, duck(applied)).pressAndStop(asr)
+        val media = mediaDuck()
+        controller(asr, capture, duck(applied), media).pressAndStop(asr)
 
-        verify(exactly = 0) { capture.duckMusic() }
+        verify(exactly = 0) { media.duckMusic() }
         assertEquals(listOf(true, false), calls.toList())
     }
 
     @Test fun `applied - a failing recogniser still deactivates`() {
         val capture = capture()
-        val c = controller(FailingAsr(), capture, duck(applied))
+        val media = mediaDuck()
+        val c = controller(FailingAsr(), capture, duck(applied), media)
         c.showAnswerHook = { }
         c.onPttPressed()
         awaitTrue { c.listening.value }
@@ -133,37 +153,39 @@ class VoiceControllerFirmwareDuckTest {
         awaitTrue { !c.listening.value }
         awaitTrue { !c.sessionActive() }
 
-        verify(exactly = 0) { capture.duckMusic() }
+        verify(exactly = 0) { media.duckMusic() }
         assertEquals(listOf(true, false), calls.toList())
     }
 
     @Test fun `unsupported - media duck before capture and restore at teardown, second session ducks synchronously`() {
         val asr = FakeAsr()
         val capture = capture()
-        val c = controller(asr, capture, duck(unsupported))
+        val media = mediaDuck()
+        val c = controller(asr, capture, duck(unsupported), media)
 
         c.pressAndStop(asr)
         verifyOrder {
-            capture.duckMusic()
+            media.duckMusic()
             capture.captureSession(any(), any<(ShortArray) -> Any?>())
         }
-        verify { capture.restoreMusic(20) }
+        verify { media.restoreMusic(20) }
         assertEquals(listOf(true), calls.toList())
 
         // Verdict cached: the second press no longer asks the daemon.
         c.pressAndStop(asr)
-        verify(exactly = 2) { capture.duckMusic() }
+        verify(exactly = 2) { media.duckMusic() }
         assertEquals(listOf(true), calls.toList())
     }
 
     @Test fun `helper down - media duck and restore as today, deactivate still sent`() {
         val asr = FakeAsr()
         val capture = capture()
-        controller(asr, capture, duck(null)).pressAndStop(asr)
+        val media = mediaDuck()
+        controller(asr, capture, duck(null), media).pressAndStop(asr)
 
         verifyOrder {
-            capture.duckMusic()
-            capture.restoreMusic(20)
+            media.duckMusic()
+            media.restoreMusic(20)
         }
         assertEquals(listOf(true, false), calls.toList())
     }
@@ -171,10 +193,11 @@ class VoiceControllerFirmwareDuckTest {
     @Test fun `no firmware duck configured - today's duck, no daemon calls`() {
         val asr = FakeAsr()
         val capture = capture()
-        controller(asr, capture, AutoVoiceDuck.OFF).pressAndStop(asr)
+        val media = mediaDuck()
+        controller(asr, capture, AutoVoiceDuck.OFF, media).pressAndStop(asr)
 
-        verify(exactly = 1) { capture.duckMusic() }
-        verify { capture.restoreMusic(20) }
+        verify(exactly = 1) { media.duckMusic() }
+        verify { media.restoreMusic(20) }
         assertTrue(calls.isEmpty())
     }
 }

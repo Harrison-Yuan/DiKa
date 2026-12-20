@@ -7,14 +7,13 @@ import com.dika.app.data.remote.DiParsData
 import com.dika.app.data.repository.PlaceRepository
 import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.voice.VoiceGate
-import com.dika.app.voice.VoiceLanguage
+import com.dika.voice.core.VoiceLanguage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
-import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -45,8 +44,6 @@ object CarPassportBuilder {
     private const val MAX_AUTOMATIONS = 6
     private const val MAX_MISSING_OPTIONS = 5
     private const val MIN_CLIP_TAIL = 8
-    private val PERSONAL_SEGMENT_PREFIXES = listOf("места:", "правила:", "地点:", "规则:")
-    private val VEHICLE_SEGMENT_PREFIXES = listOf("авто:", "нет:", "единицы:", "车辆:", "无:", "单位:")
 
     @Suppress("CyclomaticComplexMethod") // each segment has a Russian and a Chinese form
     fun build(input: CarPassportInput, language: VoiceLanguage = VoiceLanguage.RU): String {
@@ -120,41 +117,6 @@ object CarPassportBuilder {
             }
         }
         return sb.toString().trimEnd('.') + "."
-    }
-
-    /**
-     * Drops personal list segments (`места:` and `правила:`) from a built passport while
-     * keeping vehicle identity, powertrain, motor count, missing options, and units intact.
-     * Used by detached automation sessions so saved places and active automations never leak.
-     */
-    fun stripPersonalLists(passport: String): String {
-        if (passport.isBlank()) return ""
-        return passport.lines().mapNotNull(::stripPersonalSegments).joinToString("\n")
-    }
-
-    private fun stripPersonalSegments(rawLine: String): String? {
-        val trimmed = rawLine.trim()
-        if (trimmed.isEmpty()) return null
-        val hadPeriod = trimmed.endsWith(".")
-        val body = if (hadPeriod) trimmed.dropLast(1) else trimmed
-        val kept = mutableListOf<String>()
-        var inPersonal = false
-        for (segment in body.split(";")) {
-            val clean = segment.trim()
-            if (clean.isEmpty()) continue
-            val lower = clean.lowercase(Locale.ROOT)
-            when {
-                PERSONAL_SEGMENT_PREFIXES.any { lower.startsWith(it) } -> inPersonal = true
-                VEHICLE_SEGMENT_PREFIXES.any { lower.startsWith(it) } -> {
-                    inPersonal = false
-                    kept += clean
-                }
-                !inPersonal -> kept += clean
-            }
-        }
-        if (kept.isEmpty()) return null
-        val joined = kept.joinToString("; ")
-        return if (hadPeriod && !joined.endsWith(".")) "$joined." else joined
     }
 
     /**

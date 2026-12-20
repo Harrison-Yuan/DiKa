@@ -2,7 +2,6 @@ package com.dika.app.ui.settings
 
 import android.Manifest
 import android.content.Context
-import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.FileProvider
@@ -12,8 +11,9 @@ import androidx.lifecycle.viewModelScope
 import android.content.Intent
 import android.util.Log
 import android.os.SystemClock
-import com.dika.app.agent.AgentOrchestrator
-import com.dika.app.agent.AgentResult
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.core.AgentOutcome
+import com.dika.voice.core.VoiceOverlayText
 import com.dika.app.agent.CheckStatus
 import com.dika.app.agent.LlmConnectionCheck
 import com.dika.app.agent.LlmConnectionResolver
@@ -41,7 +41,7 @@ import com.dika.app.Region
 import com.dika.app.data.push.fidRecorderEnabled
 import com.dika.app.helper.push.FID_REC_NO_ERROR
 import com.dika.app.data.remote.InsightsManager
-import com.dika.app.data.remote.LlmHttpException
+import com.dika.voice.agent.LlmHttpException
 import com.dika.app.data.remote.OpenRouterClient
 import com.dika.app.data.remote.OpenRouterModel
 import com.dika.app.data.local.dao.TariffPeriodDao
@@ -83,30 +83,35 @@ import com.dika.app.data.vehicle.NativeAssistant
 import com.dika.app.data.vehicle.SeatChannel
 import com.dika.app.data.vehicle.SeatChannelStore
 import com.dika.app.service.BootReceiver
-import com.dika.app.cluster.DEFAULT_VOICE_KEYCODE
-import com.dika.app.cluster.voiceCompanionsToCsv
-import com.dika.app.voice.AgentPersona
-import com.dika.app.voice.AsrModelSpec
-import com.dika.app.voice.TtsGender
-import com.dika.app.voice.TtsEngine
-import com.dika.app.voice.TtsModelManager
-import com.dika.app.voice.TtsVoice
-import com.dika.app.voice.TtsVoiceCatalog
-import com.dika.app.voice.GigaAmModelManager
-import com.dika.app.voice.ContinuousAsr
-import com.dika.app.voice.VoiceLanguage
+import com.dika.voice.input.DEFAULT_VOICE_KEYCODE
+import com.dika.voice.input.voiceCompanionsToCsv
+import com.dika.voice.agent.AgentPersona
+import com.dika.voice.asr.AsrModelSpec
+
+import com.dika.voice.tts.TtsEngine
+import com.dika.voice.tts.TtsModelManager
+import com.dika.voice.tts.TtsVoice
+import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.tts.effectiveLanguage
+import com.dika.voice.core.VoiceGender
+import com.dika.voice.core.VoiceSettingsRepository
+import com.dika.voice.asr.AsrModelManager
+import com.dika.voice.asr.ContinuousAsr
+import com.dika.voice.core.VoiceLanguage
 import com.dika.app.voice.VoiceModelDownloads
 import com.dika.app.voice.VoiceSamples
-import com.dika.app.voice.KwsAssets
-import com.dika.app.voice.WakeWords
-import com.dika.app.voice.online.OnlineVoiceCatalog
-import com.dika.app.voice.online.TtsRouter
+import com.dika.voice.input.KwsAssets
+import com.dika.voice.input.WakeWords
+import com.dika.voice.tts.online.OnlineVoiceCatalog
+import com.dika.voice.tts.online.TtsRouter
 import java.io.File
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
+import com.dika.voice.agent.DriverMemory
+import com.dika.voice.agent.DayMemory
 
 /**
  * UI state for the Settings screen.
@@ -126,7 +131,7 @@ data class SpaceShortfall(val requiredMb: Long, val availableMb: Long) {
         /** Maps the manager's storage failure onto UI numbers; any other failure (network,
          *  corrupt archive) is not a shortfall and yields null, so the generic error shows. */
         fun from(error: Throwable?): SpaceShortfall? =
-            (error as? GigaAmModelManager.InsufficientStorageException)?.let {
+            (error as? AsrModelManager.InsufficientStorageException)?.let {
                 SpaceShortfall(it.requiredBytes / BYTES_PER_MB, it.availableBytes / BYTES_PER_MB)
             }
     }
@@ -249,7 +254,7 @@ data class SettingsUiState(
     val vadDownloadFailed: Boolean = false,
     val asrReady: Set<String> = emptySet(),
     val asrDownloadProgress: Map<String, Int> = emptyMap(),
-    val asrDownloadPhase: Map<String, GigaAmModelManager.Phase> = emptyMap(),
+    val asrDownloadPhase: Map<String, AsrModelManager.Phase> = emptyMap(),
     val asrDownloadFailed: Set<String> = emptySet(),
     val asrSpaceShortfall: Map<String, SpaceShortfall> = emptyMap(),
     /** When true, the native BYD voice assistant is disabled (pm disable-user). */
@@ -260,7 +265,7 @@ data class SettingsUiState(
     val nativeAssistantError: String? = null,
     /** The wake word listens while DiKa runs; on until the owner turns it off. */
     val wakeWordEnabled: Boolean = SettingsRepository.DEFAULT_WAKE_WORD_ENABLED,
-    /** [com.dika.app.voice.WakeWords] id, "" meaning the default phrase. */
+    /** [com.dika.voice.input.WakeWords] id, "" meaning the default phrase. */
     val wakeWordId: String = "",
     /** Wakes reported on this car, so "is it misfiring?" has an answer. */
     val wakeWordHits: Int = 0,
@@ -279,8 +284,8 @@ data class SettingsUiState(
     val voiceLanguage: String = VoiceLanguage.DEFAULT.code,
     /** Long-term facts the agent remembered about the driver (DriverMemory). */
     val agentMemoryFacts: List<String> = emptyList(),
-    val agentMemorySlots: Map<com.dika.app.agent.DriverMemory.Slot, String> = emptyMap(),
-    val agentMemoryEntries: List<com.dika.app.agent.DriverMemory.FactEntry> = emptyList(),
+    val agentMemorySlots: Map<com.dika.voice.agent.DriverMemory.Slot, String> = emptyMap(),
+    val agentMemoryEntries: List<com.dika.voice.agent.DriverMemory.FactEntry> = emptyList(),
     // LLM connections (OpenRouter / custom)
     val customName: String = "",
     val customBaseUrl: String = "",
@@ -337,8 +342,8 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     private val logUploader: LogUploader,
     private val dumpWriter: DiagnosticDumpWriter,
     private val splitPreferences: com.dika.app.split.SplitPreferences,
-    private val driverMemory: com.dika.app.agent.DriverMemory,
-    private val dayMemory: com.dika.app.agent.DayMemory,
+    private val driverMemory: com.dika.voice.agent.DriverMemory,
+    private val dayMemory: com.dika.voice.agent.DayMemory,
     private val ruleDao: com.dika.app.data.local.dao.RuleDao,
     private val tariffPeriodDao: TariffPeriodDao,
     private val costCalculator: CostCalculator,
@@ -350,6 +355,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     // 549: the method-level window channel switch (null in tests that build the model by hand).
     private val windowChannelStore: com.dika.app.data.vehicle.WindowChannelStore? = null,
     private val windowMethod: com.dika.app.data.vehicle.WindowMethodChannel? = null,
+    private val voiceSettings: VoiceSettingsRepository,
 ) : ViewModel() {
 
     /** Per-vehicle opt-in for the method-level side window channel; the hint line reports the probe. */
@@ -592,56 +598,43 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                 else disableNativeAssistantPref == "true"
 
             // Voice settings
+            val config = voiceSettings.read()
             val voiceEnabled = settingsRepository.isVoiceEnabled()
             val voiceKeycode = settingsRepository.getVoiceKeycode().let {
                 if (it == 0) DEFAULT_VOICE_KEYCODE else it
             }
-            val closeAfterCommand = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                .getBoolean("close_after_command", false)
+            val closeAfterCommand = config.closeAfterCommand
 
             val ttsEnabled = settingsRepository.isTtsEnabled()
             val wakeWordEnabled = settingsRepository.isWakeWordEnabled()
             val wakeWordId = settingsRepository.getWakeWordId()
             val wakeWordHits = settingsRepository.getWakeWordHits()
             val wakeWordModelReady = runCatching { KwsAssets.isPresent(appContext.assets) }.getOrDefault(false)
-            val voicePrefsForTts = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-            val voiceLanguage = VoiceLanguage.fromCode(
-                voicePrefsForTts.getString(VoiceLanguage.PREF_KEY, null),
-            )
+            val voiceLanguage = VoiceLanguage.fromCode(config.language.value)
             // Resolve through the catalog so a legacy id (a retired foreign voice) shows its migrated
             // voice selected in the UI, same as playback already resolves it. An install that never
             // picked a voice gets one that speaks its assistant language.
-            val ttsVoice = initialTtsVoice(voicePrefsForTts, voiceLanguage).id
-            // Re-read on-disk readiness: a model can be removed outside the holder (e.g. AsrGuardRecovery).
+            val ttsVoice = (config.offlineVoiceId
+                ?.let { TtsVoiceCatalog.byId(it) }
+                ?: TtsVoiceCatalog.defaultFor(voiceLanguage)).id
+            // Re-read on-disk readiness: a model can be removed outside the holder (e.g. ModelGuardRecovery).
             voiceModelDownloads.refresh()
-            val ttsRate = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                .getFloat("tts_rate", 1.0f)
-            val ttsLiveliness = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                .getInt("tts_liveliness", 33)
-            val rawTtsSource = voicePrefsForTts.getString("tts_source", TtsRouter.OFFLINE) ?: TtsRouter.OFFLINE
-            // Wave O T3: "openai" backend was removed (model not available on OpenRouter) --
-            // rewrite persisted "openai" to "offline" so no backend lookup ever silently fails.
-            val ttsSource = if (rawTtsSource == "openai") {
-                Log.i("SettingsViewModel", "tts_source was 'openai' (backend removed) -- migrating to offline")
-                voicePrefsForTts.edit().putString("tts_source", TtsRouter.OFFLINE).apply()
-                TtsRouter.OFFLINE
-            } else rawTtsSource
+            val ttsRate = config.speechRate
+            val ttsLiveliness = config.liveliness
+            val ttsSource = config.onlineVoiceSource
             val onlineVoiceSelection = buildMap {
                 for (source in OnlineVoiceCatalog.SELECTABLE_SOURCES) {
-                    for (gender in TtsGender.entries) {
+                    for (gender in VoiceGender.entries) {
                         val key = OnlineVoiceCatalog.prefKey(source, gender)
-                        val stored = voicePrefsForTts.getString(key, null)
+                        val stored = voiceSettings.onlineVoiceId(key)
                         put(key, OnlineVoiceCatalog.resolve(source, gender, stored).id)
                     }
                 }
             }
-            val agentName = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                .getString("agent_name", "") ?: ""
-            val agentPersona = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                .getString("agent_persona", null) ?: AgentPersona.NAVIGATOR.id
+            val agentName = config.agentName
+            val agentPersona = config.personaId ?: AgentPersona.NAVIGATOR.id
             val seasonalPersonasUnlocked = com.dika.app.voice.SeasonalPersonaUnlock.isUnlocked(appContext)
-            val agentGender = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                .getString("agent_gender", "m") ?: "m"
+            val agentGender = if (config.gender == VoiceGender.FEMALE) "f" else "m"
 
             val connections = readConnectionSettings()
 
@@ -803,8 +796,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             // Mirrored for [com.dika.app.voice.WakeWordRuntime]: when its service is being torn down it has
             // to answer "did the driver ask for this, or did we?" synchronously — the wake word hands the
             // assistant back on exit, and it must not undo a choice made here on purpose.
-            appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                .edit().putBoolean(SettingsRepository.KEY_DISABLE_NATIVE_ASSISTANT, disabled).apply()
+            voiceSettings.setNativeAssistantDisabled(disabled)
             // HelperClient only resolves an existing binder, so without the bootstrap the call below
             // silently no-ops — the same trap setVoiceEnabled steps around.
             val applied = helperBootstrap.ensureRunning() &&
@@ -863,8 +855,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         _uiState.update { it.copy(wakeWordEnabled = enabled) }
         viewModelScope.launch {
             settingsRepository.setWakeWordEnabled(enabled)
-            appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                .edit().putBoolean(SettingsRepository.KEY_WAKE_WORD_ENABLED, enabled).apply()
+            voiceSettings.setWakeWordEnabled(enabled)
         }
     }
 
@@ -874,8 +865,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         _uiState.update { it.copy(wakeWordId = word.id) }
         viewModelScope.launch {
             settingsRepository.setWakeWordId(word.id)
-            appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                .edit().putString(SettingsRepository.KEY_WAKE_WORD_ID, word.id).apply()
+            voiceSettings.setWakeWordId(word.id)
         }
     }
 
@@ -1345,8 +1335,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         viewModelScope.launch {
             settingsRepository.setVoiceEnabled(enabled)
             // Mirror into "voice" SharedPreferences for SteeringWheelKeyService
-            appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                .edit().putBoolean(SettingsRepository.KEY_VOICE_ENABLED, enabled).apply()
+            voiceSettings.setVoiceEnabled(enabled)
             // Best-effort re-bind of the a11y key service (PTT is dead without it), same
             // pattern as ClusterProjectionManager.enableStarControl: bootstrap the daemon
             // FIRST — HelperClient only resolves an existing binder, so without ensureRunning()
@@ -1376,17 +1365,15 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             settingsRepository.setVoiceKeycode(keycode)
             settingsRepository.setString(SettingsRepository.KEY_VOICE_COMPANIONS, companionsCsv)
             // Mirror for SteeringWheelKeyService
-            appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                .edit().putInt(SettingsRepository.KEY_VOICE_KEYCODE, keycode)
-                .putString(SettingsRepository.KEY_VOICE_COMPANIONS, companionsCsv).apply()
+            voiceSettings.setVoiceKeycode(keycode)
+            voiceSettings.setVoiceCompanionsCsv(companionsCsv)
         }
     }
 
     /** Close-after-command toggle, read by VoiceGate.closeAfterCommand() straight from the prefs. */
     fun setCloseAfterCommand(enabled: Boolean) {
         _uiState.update { it.copy(closeAfterCommand = enabled) }
-        appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-            .edit().putBoolean("close_after_command", enabled).apply()
+        voiceSettings.setCloseAfterCommand(enabled)
     }
 
     // --- Split screen: steering key ---
@@ -1425,8 +1412,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         _uiState.update { it.copy(ttsEnabled = enabled) }
         viewModelScope.launch {
             settingsRepository.setTtsEnabled(enabled)
-            appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                .edit().putBoolean(SettingsRepository.KEY_TTS_ENABLED, enabled).apply()
+            voiceSettings.setTtsEnabled(enabled)
         }
     }
 
@@ -1439,8 +1425,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
      */
     fun setTtsVoice(voiceId: String) {
         _uiState.update { it.copy(ttsVoice = voiceId) }
-        appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-            .edit().putString("tts_voice", voiceId).apply()
+        voiceSettings.setOfflineVoiceId(voiceId)
         ttsEngine.reload()
     }
 
@@ -1459,6 +1444,10 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
 
     /** Downloads the model for [voiceId]. Voices sharing a modelDirId (the aishell3 pair) become
      *  ready together, since they share the same on-disk download. */
+    /** Re-scans the local offline voice (and ASR) model files; the voice page calls this when it
+     *  opens so packs copied/restored onto the car appear without restarting the app. */
+    fun refreshVoiceModels() = voiceModelDownloads.refresh()
+
     fun downloadTtsVoice(voiceId: String) = voiceModelDownloads.downloadTts(voiceId)
 
     /** Deletes the on-disk model for [voiceId]. Clears readiness for every voice sharing
@@ -1468,8 +1457,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     /** Speed slider (0.7-1.4). Reloads the engine so the new rate takes effect immediately. */
     fun setTtsRate(rate: Float) {
         _uiState.update { it.copy(ttsRate = rate) }
-        appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-            .edit().putFloat("tts_rate", rate).apply()
+        voiceSettings.setSpeechRate(rate)
         ttsEngine.reload()
     }
 
@@ -1477,23 +1465,16 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
      *  so it requires a reload to take effect. */
     fun setTtsLiveliness(value: Int) {
         _uiState.update { it.copy(ttsLiveliness = value) }
-        appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-            .edit().putInt("tts_liveliness", value).apply()
+        voiceSettings.setLiveliness(value)
         ttsEngine.reload()
     }
-
-    /** The voice the Settings card shows: the stored one resolved through the catalog, or, for an
-     *  install that never picked a voice, the Chinese default ([TtsVoiceCatalog.defaultFor]). */
-    private fun initialTtsVoice(prefs: SharedPreferences, language: VoiceLanguage): TtsVoice =
-        prefs.getString("tts_voice", null)
-            ?.let { TtsVoiceCatalog.byId(it) }
-            ?: TtsVoiceCatalog.defaultFor(language)
 
     /** Reloads the engine against the current voice/rate/liveliness and speaks a sample
      *  line through the LOCAL offline engine, so the preview always demonstrates the local
      *  voice regardless of which online source is currently selected. */
     fun previewVoice() {
-        val language = VoiceLanguage.fromCode(_uiState.value.voiceLanguage)
+        val voice = TtsVoiceCatalog.byId(_uiState.value.ttsVoice)
+        val language = voice.effectiveLanguage(VoiceLanguage.fromCode(_uiState.value.voiceLanguage))
         val text = if (language == VoiceLanguage.RU) PREVIEW_VOICE_TEXT else language.previewPhrase
         ttsEngine.reload()
         ttsEngine.speakOffline(text)
@@ -1510,13 +1491,13 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             setTtsVoice(voiceId)
             setTtsSource(TtsRouter.OFFLINE)
         }
-        val language = VoiceLanguage.fromCode(_uiState.value.voiceLanguage)
-        // Only Russian has packaged samples for every voice; the other languages have them for the
-        // Supertonic pair. A voice with no sample (the Chinese one) synthesizes its preview line
-        // through the engine instead, which needs the model to be downloaded first.
-        if (!voiceSamples.play(TtsRouter.OFFLINE, voiceId, language) &&
-            language != VoiceLanguage.RU && ready
-        ) {
+        val voice = TtsVoiceCatalog.byId(voiceId)
+        // 556: preview in the selected pack's own language when it does not speak the assistant
+        // language, so a local pack chosen from the all-local list demonstrates its real voice.
+        val language = voice.effectiveLanguage(VoiceLanguage.fromCode(_uiState.value.voiceLanguage))
+        // The Chinese voices ship no packaged sample, so they synthesize their preview line
+        // through the engine, which needs the model.
+        if (!voiceSamples.play(TtsRouter.OFFLINE, voiceId, language) && ready) {
             ttsEngine.reload()
             ttsEngine.speak(language.previewPhrase)
         }
@@ -1533,8 +1514,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             return
         }
         val key = OnlineVoiceCatalog.prefKey(source, voice.gender)
-        appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-            .edit().putString(key, voice.id).apply()
+        voiceSettings.setOnlineVoiceId(key, voice.id)
         _uiState.update { it.copy(onlineVoiceSelection = it.onlineVoiceSelection + (key to voice.id)) }
         setTtsSource(source)
         Log.d("SettingsViewModel", "selectOnlineVoice: source=$source gender=${voice.gender} id=${voice.id}")
@@ -1563,7 +1543,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             }
             selectOnlineVoice(source, voiceId)
         } else {
-            val gender = if (state.agentGender == "f") TtsGender.FEMALE else TtsGender.MALE
+            val gender = if (state.agentGender == "f") VoiceGender.FEMALE else VoiceGender.MALE
             if (OnlineVoiceCatalog.voices(source, gender, language).isEmpty()) return
             setTtsSource(source)
         }
@@ -1585,7 +1565,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         if (_uiState.value.ttsSource != source) return
         if (source in OnlineVoiceCatalog.SELECTABLE_SOURCES) {
             val targetVoiceId = voiceId ?: run {
-                val gender = if (_uiState.value.agentGender == "f") TtsGender.FEMALE else TtsGender.MALE
+                val gender = if (_uiState.value.agentGender == "f") VoiceGender.FEMALE else VoiceGender.MALE
                 val stored = _uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(source, gender)]
                 OnlineVoiceCatalog.resolve(source, gender, stored).id
             }
@@ -1608,8 +1588,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     fun setTtsSource(source: String) {
         if (source == MINIMAX_SOURCE && !_uiState.value.minimaxKeySet) return
         _uiState.update { it.copy(ttsSource = source) }
-        appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-            .edit().putString("tts_source", source).apply()
+        voiceSettings.setTtsSource(source)
     }
 
     /**
@@ -1688,8 +1667,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
      */
     fun setAgentName(name: String) {
         _uiState.update { it.copy(agentName = name) }
-        appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-            .edit().putString("agent_name", name).apply()
+        voiceSettings.setAgentName(name)
     }
 
     /**
@@ -1699,14 +1677,12 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
      */
     fun setAgentPersona(id: String) {
         _uiState.update { it.copy(agentPersona = id) }
-        appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-            .edit().putString("agent_persona", id).apply()
+        voiceSettings.setPersonaId(id)
     }
 
     /** Re-reads persona and seasonal unlock state when returning to Assistant settings after Year-in-Review. */
     fun refreshVoicePersonaState() {
-        val voicePrefs = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-        val persona = voicePrefs.getString("agent_persona", null) ?: AgentPersona.NAVIGATOR.id
+        val persona = voiceSettings.read().personaId ?: AgentPersona.NAVIGATOR.id
         val unlocked = com.dika.app.voice.SeasonalPersonaUnlock.isUnlocked(appContext)
         _uiState.update { it.copy(agentPersona = persona, seasonalPersonasUnlocked = unlocked) }
     }
@@ -1720,8 +1696,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     private fun applyVoiceLanguageCore(code: String) {
         val target = VoiceLanguage.fromCode(code)
         val previous = VoiceLanguage.fromCode(_uiState.value.voiceLanguage)
-        appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-            .edit().putString(VoiceLanguage.PREF_KEY, target.code).apply()
+        voiceSettings.setLanguage(target.code)
         if (target == previous) return
         _uiState.update { it.copy(voiceLanguage = target.code) }
         reconcileVoiceForLanguage(target)
@@ -1730,7 +1705,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
 
     private fun reconcileVoiceForLanguage(language: VoiceLanguage) {
         val state = _uiState.value
-        val gender = if (state.agentGender == "f") TtsGender.FEMALE else TtsGender.MALE
+        val gender = if (state.agentGender == "f") VoiceGender.FEMALE else VoiceGender.MALE
         val currentVoice = TtsVoiceCatalog.byId(state.ttsVoice)
         val (nextVoice, nextSource) = AndroidSetupPresetRuntime.resolveVoiceForLanguage(
             target = language,
@@ -1756,9 +1731,8 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
      */
     fun setAgentGender(gender: String) {
         _uiState.update { it.copy(agentGender = gender) }
-        appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-            .edit().putString("agent_gender", gender).apply()
-        val wantGender = if (gender == "f") TtsGender.FEMALE else TtsGender.MALE
+        voiceSettings.setGender(if (gender == "f") VoiceGender.FEMALE else VoiceGender.MALE)
+        val wantGender = if (gender == "f") VoiceGender.FEMALE else VoiceGender.MALE
         val currentVoice = TtsVoiceCatalog.byId(_uiState.value.ttsVoice)
         if (currentVoice.gender != wantGender) {
             val language = VoiceLanguage.fromCode(_uiState.value.voiceLanguage)
@@ -1795,7 +1769,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         updateAgentMemoryState()
     }
 
-    fun addAgentFact(fact: String, slot: com.dika.app.agent.DriverMemory.Slot? = null) {
+    fun addAgentFact(fact: String, slot: com.dika.voice.agent.DriverMemory.Slot? = null) {
         driverMemory.remember(fact, slot = slot)
         updateAgentMemoryState()
     }
@@ -1810,7 +1784,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         updateAgentMemoryState()
     }
 
-    fun clearAgentSlot(slot: com.dika.app.agent.DriverMemory.Slot) {
+    fun clearAgentSlot(slot: com.dika.voice.agent.DriverMemory.Slot) {
         driverMemory.clearSlot(slot)
         updateAgentMemoryState()
     }
@@ -1839,11 +1813,14 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             val result = agentOrchestrator.ask(AGENT_TEST_PROMPT)
             val elapsedSec = (SystemClock.elapsedRealtime() - start) / 1000.0
             val text = when (result) {
-                is AgentResult.Answer -> appStrings.get(
+                is AgentOutcome.Answer -> appStrings.get(
                     R.string.agent_test_model_result, modelLabel, elapsedSec, result.text.take(80)
                 )
-                AgentResult.Disabled -> appStrings.get(R.string.agent_test_model_disabled)
-                is AgentResult.Error -> appStrings.get(R.string.settings_error_with_message, result.message)
+                AgentOutcome.Disabled -> appStrings.get(R.string.agent_test_model_disabled)
+                is AgentOutcome.Error -> appStrings.get(
+                    R.string.settings_error_with_message,
+                    VoiceOverlayText.agentError(result.code, VoiceLanguage.fromCode(_uiState.value.voiceLanguage)),
+                )
             }
             _uiState.update { it.copy(modelTestRunning = false, modelTestResult = text) }
         }
@@ -2218,6 +2195,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                 helperClient = helperClient,
                 helperBootstrap = helperBootstrap,
                 ttsEngine = ttsEngine,
+                voiceSettings = voiceSettings,
                 readyTtsVoicesProvider = { _uiState.value.ttsReadyVoices },
                 onAppLanguageChanged = { lang -> _appLanguage.value = lang },
                 onFontScaleChanged = { scale -> _fontScale.value = scale },

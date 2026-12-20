@@ -5,14 +5,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dika.app.data.backup.PostRestoreCheck
 import com.dika.app.data.backup.PostRestoreReport
+import com.dika.app.data.settings.voiceSettingsOf
 import com.dika.app.ui.settings.SpaceShortfall
-import com.dika.app.voice.AsrModels
-import com.dika.app.voice.ContinuousAsr
-import com.dika.app.voice.GigaAmModelManager
-import com.dika.app.voice.TtsModelManager
-import com.dika.app.voice.TtsVoiceCatalog
-import com.dika.app.voice.VoiceLanguage
-import com.dika.app.voice.downloadRecognitionFor
+import com.dika.voice.asr.AsrModels
+import com.dika.voice.asr.ContinuousAsr
+import com.dika.voice.asr.AsrModelManager
+import com.dika.voice.tts.TtsModelManager
+import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.asr.downloadRecognitionFor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -55,10 +56,10 @@ class PostRestoreViewModel @Inject constructor(
 
     fun dismiss() = check.dismiss()
 
-    private fun activeVoiceLanguage(): VoiceLanguage {
-        val voice = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-        return VoiceLanguage.fromCode(voice.getString(VoiceLanguage.PREF_KEY, null))
-    }
+    private val voiceSettings = voiceSettingsOf(appContext)
+
+    private fun activeVoiceLanguage(): VoiceLanguage =
+        VoiceLanguage.fromCode(voiceSettings.read().language.value)
 
     /** Approximate download size in MB for the active voice language's missing ASR model (or VAD-only). */
     fun asrDownloadMb(): Int {
@@ -73,7 +74,7 @@ class PostRestoreViewModel @Inject constructor(
         _asr.value = PostRestoreDownload(percent = 0)
         viewModelScope.launch {
             val result = downloadRecognitionFor(language, asrModels) { phase, pct ->
-                _asr.value = PostRestoreDownload(percent = pct, unpacking = phase == GigaAmModelManager.Phase.UNPACK)
+                _asr.value = PostRestoreDownload(percent = pct, unpacking = phase == AsrModelManager.Phase.UNPACK)
             }
             _asr.value = PostRestoreDownload(
                 failed = result.isFailure,

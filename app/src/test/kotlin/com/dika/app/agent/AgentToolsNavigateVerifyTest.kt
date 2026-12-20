@@ -12,6 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
+import com.dika.voice.agent.AgentToolCall
 
 /**
  * startActivity "success" only means "no exception was thrown", so the navigate tools wait for the

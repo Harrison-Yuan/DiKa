@@ -1,7 +1,7 @@
 package com.dika.app.agent
 
 import com.dika.app.diagnostics.Trace
-import com.dika.app.voice.VoiceLanguage
+import com.dika.voice.core.VoiceLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl

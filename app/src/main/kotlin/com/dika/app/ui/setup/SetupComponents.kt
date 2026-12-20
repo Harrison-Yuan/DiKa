@@ -41,7 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dika.app.R
 import com.dika.app.ui.theme.BydTheme
-import com.dika.app.voice.VoiceLanguage
+import com.dika.voice.core.VoiceLanguage
 
 /** Uppercase section caption matching the assistant setup mock. */
 @Composable

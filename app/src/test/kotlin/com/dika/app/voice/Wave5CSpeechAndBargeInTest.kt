@@ -1,9 +1,11 @@
 package com.dika.app.voice
+import com.dika.voice.session.VoiceJournal
+import com.dika.voice.session.VoiceController
 
 import android.content.Context
-import com.dika.app.agent.AgentOrchestrator
-import com.dika.app.agent.DriverMemory
-import com.dika.app.agent.SentenceChunker
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.agent.DriverMemory
+import com.dika.voice.agent.SentenceChunker
 import com.dika.app.data.local.entity.ActionDef
 import com.dika.app.data.automation.ActionDispatcher
 import com.dika.app.data.automation.AutomationEngine
@@ -24,6 +26,17 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import com.dika.voice.input.AudioCapture
+import com.dika.voice.input.MediaDuck
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.asr.ContinuousAsr
+import com.dika.voice.asr.ContinuousAsrEvent
+import com.dika.voice.nlu.DriverPreferenceResolver
+import com.dika.voice.tts.TtsEngine
+import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.tts.SpokenTextSanitizer
+import com.dika.voice.agent.AgentIdentity
+import com.dika.voice.agent.AgentPersona
 
 class Wave5CSpeechAndBargeInTest {
 
@@ -84,13 +97,12 @@ class Wave5CSpeechAndBargeInTest {
         val agentOrchestrator = mockk<AgentOrchestrator>(relaxed = true)
         coEvery { agentOrchestrator.expectsFollowUp() } returns false
 
-        return VoiceController(
-            audioCapture, dispatcher, earcon, gate,
+        return testVoiceController(
+            audioCapture, mockk<MediaDuck>(relaxed = true), dispatcher, earcon, gate,
             mockk<AutomationEngine>(relaxed = true), automationResolver, agentOrchestrator,
             mockk<Context>(relaxed = true), ttsEngine, journal,
             continuousAsr,
             agentIdentity = { AgentIdentity("Джез", AgentPersona.NAVIGATOR) },
-            selectedTtsVoice = { TtsVoiceCatalog.byId("aishell3-m") },
             appStrings = mockk(relaxed = true),
         )
     }
@@ -159,25 +171,25 @@ class Wave5CSpeechAndBargeInTest {
     @Test fun `DriverPreferenceResolver applies climate_pref and seat_pref to offline commands`() {
         val mem = DriverMemory(prefs = null)
         mem.remember("21°C", slot = DriverMemory.Slot.CLIMATE_PREF)
-        assertEquals("自动空调+设置温度21", DriverPreferenceResolver.applyToOfflineCommand("自动空调", mem))
+        assertEquals("自动空调+设置温度21", DriverPreferenceResolver.applyToOfflineCommand("自动空调", mem.slot(DriverMemory.Slot.CLIMATE_PREF), mem.slot(DriverMemory.Slot.SEAT_PREF)))
 
         mem.remember("21 градус", slot = DriverMemory.Slot.CLIMATE_PREF)
-        assertEquals("自动空调+设置温度21", DriverPreferenceResolver.applyToOfflineCommand("自动空调", mem))
+        assertEquals("自动空调+设置温度21", DriverPreferenceResolver.applyToOfflineCommand("自动空调", mem.slot(DriverMemory.Slot.CLIMATE_PREF), mem.slot(DriverMemory.Slot.SEAT_PREF)))
 
         mem.remember("подогрев 3", slot = DriverMemory.Slot.SEAT_PREF)
-        assertEquals("主驾座椅加热3档", DriverPreferenceResolver.applyToOfflineCommand("主驾座椅加热1档", mem))
+        assertEquals("主驾座椅加热3档", DriverPreferenceResolver.applyToOfflineCommand("主驾座椅加热1档", mem.slot(DriverMemory.Slot.CLIMATE_PREF), mem.slot(DriverMemory.Slot.SEAT_PREF)))
 
         mem.remember("3", slot = DriverMemory.Slot.SEAT_PREF)
-        assertEquals("主驾座椅加热3档", DriverPreferenceResolver.applyToOfflineCommand("主驾座椅加热1档", mem))
+        assertEquals("主驾座椅加热3档", DriverPreferenceResolver.applyToOfflineCommand("主驾座椅加热1档", mem.slot(DriverMemory.Slot.CLIMATE_PREF), mem.slot(DriverMemory.Slot.SEAT_PREF)))
     }
 
     @Test fun `DriverPreferenceResolver leaves commands unchanged when slot missing or out of range`() {
         val empty = DriverMemory(prefs = null)
-        assertEquals("自动空调", DriverPreferenceResolver.applyToOfflineCommand("自动空调", empty))
-        assertEquals("主驾座椅加热1档", DriverPreferenceResolver.applyToOfflineCommand("主驾座椅加热1档", empty))
+        assertEquals("自动空调", DriverPreferenceResolver.applyToOfflineCommand("自动空调", empty.slot(DriverMemory.Slot.CLIMATE_PREF), empty.slot(DriverMemory.Slot.SEAT_PREF)))
+        assertEquals("主驾座椅加热1档", DriverPreferenceResolver.applyToOfflineCommand("主驾座椅加热1档", empty.slot(DriverMemory.Slot.CLIMATE_PREF), empty.slot(DriverMemory.Slot.SEAT_PREF)))
 
         empty.remember("99°C", slot = DriverMemory.Slot.CLIMATE_PREF)
-        assertEquals("自动空调", DriverPreferenceResolver.applyToOfflineCommand("自动空调", empty))
+        assertEquals("自动空调", DriverPreferenceResolver.applyToOfflineCommand("自动空调", empty.slot(DriverMemory.Slot.CLIMATE_PREF), empty.slot(DriverMemory.Slot.SEAT_PREF)))
     }
 
     @Test fun `VoiceController PTT barge-in stops audible TTS plays earcon start and stays listening`() {

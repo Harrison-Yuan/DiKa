@@ -33,7 +33,7 @@ import com.dika.app.service.BootReceiver
 import com.dika.app.service.TrackingService
 import com.dika.app.ui.tech.TyrePressureUnit
 import com.dika.app.ui.widget.WidgetPreferences
-import com.dika.app.voice.VoiceLanguage
+import com.dika.voice.core.VoiceLanguage
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject

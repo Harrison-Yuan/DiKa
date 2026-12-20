@@ -1,29 +1,19 @@
 package com.dika.app.voice
 
-import android.content.SharedPreferences
-import com.dika.app.data.repository.SettingsRepository
-import io.mockk.every
-import io.mockk.mockk
+import com.dika.voice.core.VoiceConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.dika.voice.input.WakeWords
+import com.dika.voice.input.WakeWordDetector
 
 /**
  * The gates of the always-on wake loop, as the pure decisions they are meant to be: which reason wins,
  * what an absent preference means, and how long a hit keeps the loop deaf to its own reply.
  */
 class WakeWordRuntimeTest {
-
-    /** A mirror where an unread key answers its own default, like the real one does. */
-    private fun prefs(enabled: Boolean? = null, wordId: String? = null): SharedPreferences =
-        mockk<SharedPreferences>().also {
-            every { it.getBoolean(SettingsRepository.KEY_WAKE_WORD_ENABLED, any()) } answers {
-                enabled ?: secondArg()
-            }
-            every { it.getString(SettingsRepository.KEY_WAKE_WORD_ID, any()) } returns wordId
-        }
 
     @Test fun `every gate keeps its own reason, in the order the driver would notice them`() {
         assertEquals(WakeWordRuntime.REASON_OFF, WakeWordRuntime.haltReason(false, true, true, true))
@@ -33,18 +23,21 @@ class WakeWordRuntimeTest {
         assertNull(WakeWordRuntime.haltReason(true, true, true, true))
     }
 
-    @Test fun `the switch is off until the owner turns it on`() {
+    @Test fun `the wake switch follows the typed config snapshot`() {
         // 555: a fresh install must NOT auto-engage the assistant takeover — on system-uid cars the
         // wake loop's takeover is the boot-time death. The owner opts in from Settings.
-        assertFalse("a fresh install stays quiet", WakeWordRuntime.wakeEnabled(prefs()))
-        assertFalse(WakeWordRuntime.wakeEnabled(prefs(enabled = false)))
-        assertTrue(WakeWordRuntime.wakeEnabled(prefs(enabled = true)))
+        assertFalse("a fresh install stays quiet", VoiceConfig().wakeWordEnabled)
+        assertFalse(VoiceConfig(wakeWordEnabled = false).wakeWordEnabled)
+        assertTrue(VoiceConfig(wakeWordEnabled = true).wakeWordEnabled)
     }
 
     @Test fun `an absent or unknown phrase id falls back to the default, never to no phrase`() {
-        assertEquals(WakeWords.DEFAULT, WakeWordRuntime.wakeWord(prefs()))
-        assertEquals(WakeWords.DEFAULT, WakeWordRuntime.wakeWord(prefs(wordId = "not-a-phrase")))
-        assertEquals(WakeWords.XIAO_DI, WakeWordRuntime.wakeWord(prefs(wordId = WakeWords.XIAO_DI.id)))
+        assertEquals(WakeWords.DEFAULT, WakeWordRuntime.wakeWord(VoiceConfig()))
+        assertEquals(WakeWords.DEFAULT, WakeWordRuntime.wakeWord(VoiceConfig(wakeWordId = "not-a-phrase")))
+        assertEquals(
+            WakeWords.XIAO_DI,
+            WakeWordRuntime.wakeWord(VoiceConfig(wakeWordId = WakeWords.XIAO_DI.id)),
+        )
     }
 
     @Test fun `ignition is unknown-means-listen, never unknown-means-silent`() {

@@ -1,11 +1,12 @@
 package com.dika.app.ui.setup
 
-import com.dika.app.voice.TtsGender
-import com.dika.app.voice.VoiceLanguage
-import com.dika.app.voice.online.OnlineVoiceCatalog
-import com.dika.app.voice.online.TtsRouter
+
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.tts.online.OnlineVoiceCatalog
+import com.dika.voice.tts.online.TtsRouter
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import com.dika.voice.core.VoiceGender
 
 class VoiceSourcesTest {
 
@@ -17,8 +18,8 @@ class VoiceSourcesTest {
             OnlineVoiceCatalog.SEED,
             "minimax",
         )
-        assertEquals(expected, ttsSourcesFor(VoiceLanguage.RU, TtsGender.MALE))
-        assertEquals(expected, ttsSourcesFor(VoiceLanguage.RU, TtsGender.FEMALE))
+        assertEquals(expected, ttsSourcesFor(VoiceLanguage.RU, VoiceGender.MALE))
+        assertEquals(expected, ttsSourcesFor(VoiceLanguage.RU, VoiceGender.FEMALE))
     }
 
     @Test
@@ -28,15 +29,15 @@ class VoiceSourcesTest {
             OnlineVoiceCatalog.GEMINI,
             OnlineVoiceCatalog.SEED,
         )
-        assertEquals(offlineAndOnlineNoMinimax, ttsSourcesFor(VoiceLanguage.EN, TtsGender.MALE))
-        assertEquals(offlineAndOnlineNoMinimax, ttsSourcesFor(VoiceLanguage.EN, TtsGender.FEMALE))
-        assertEquals(offlineAndOnlineNoMinimax, ttsSourcesFor(VoiceLanguage.DE, TtsGender.MALE))
-        assertEquals(offlineAndOnlineNoMinimax, ttsSourcesFor(VoiceLanguage.DE, TtsGender.FEMALE))
+        assertEquals(offlineAndOnlineNoMinimax, ttsSourcesFor(VoiceLanguage.EN, VoiceGender.MALE))
+        assertEquals(offlineAndOnlineNoMinimax, ttsSourcesFor(VoiceLanguage.EN, VoiceGender.FEMALE))
+        assertEquals(offlineAndOnlineNoMinimax, ttsSourcesFor(VoiceLanguage.DE, VoiceGender.MALE))
+        assertEquals(offlineAndOnlineNoMinimax, ttsSourcesFor(VoiceLanguage.DE, VoiceGender.FEMALE))
 
         val geminiOnly = listOf(OnlineVoiceCatalog.GEMINI)
-        assertEquals(geminiOnly, ttsSourcesFor(VoiceLanguage.KK, TtsGender.MALE))
-        assertEquals(geminiOnly, ttsSourcesFor(VoiceLanguage.KK, TtsGender.FEMALE))
-        assertEquals(geminiOnly, ttsSourcesFor(VoiceLanguage.UZ, TtsGender.MALE))
-        assertEquals(geminiOnly, ttsSourcesFor(VoiceLanguage.UZ, TtsGender.FEMALE))
+        assertEquals(geminiOnly, ttsSourcesFor(VoiceLanguage.KK, VoiceGender.MALE))
+        assertEquals(geminiOnly, ttsSourcesFor(VoiceLanguage.KK, VoiceGender.FEMALE))
+        assertEquals(geminiOnly, ttsSourcesFor(VoiceLanguage.UZ, VoiceGender.MALE))
+        assertEquals(geminiOnly, ttsSourcesFor(VoiceLanguage.UZ, VoiceGender.FEMALE))
     }
 }

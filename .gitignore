@@ -4,10 +4,8 @@
 /keystore.properties
 /.idea
 .DS_Store
-/build
-/app/build
+build/
 /helper-dex/build
-/buildSrc/build
 /buildSrc/.gradle
 /captures
 .externalNativeBuild

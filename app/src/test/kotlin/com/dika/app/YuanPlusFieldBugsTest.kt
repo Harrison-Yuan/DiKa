@@ -8,12 +8,12 @@ import android.view.accessibility.AccessibilityManager
 import androidx.test.core.app.ApplicationProvider
 import com.dika.app.data.autoservice.AndroidAdbRestoreSystem
 import com.dika.app.helper.HelperBinderProtocol
-import com.dika.app.voice.ContinuousAsrEvent
-import com.dika.app.voice.GigaAmAsrEngine
-import com.dika.app.voice.GigaAmModelManager
-import com.dika.app.voice.RecognizerHandle
-import com.dika.app.voice.SpeechPreRoll
-import com.dika.app.voice.VadHandle
+import com.dika.voice.asr.ContinuousAsrEvent
+import com.dika.voice.asr.SherpaAsrEngine
+import com.dika.voice.asr.AsrModelManager
+import com.dika.voice.asr.RecognizerHandle
+import com.dika.voice.input.SpeechPreRoll
+import com.dika.voice.asr.VadHandle
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.flow
@@ -32,7 +32,7 @@ import java.io.File
 /**
  * Reproducers and contract checks for the Yuan Plus DiLink 5.0 field bugs:
  * - 1a: `enableAccessibilityServiceInProcess` when `enabled_accessibility_services` is `null` after cold boot.
- * - 1b: `GigaAmAsrEngine` road-noise `vad.flush()` + empty-segment / sub-frame crashes and pre-roll reset.
+ * - 1b: `SherpaAsrEngine` road-noise `vad.flush()` + empty-segment / sub-frame crashes and pre-roll reset.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [32])
@@ -47,18 +47,15 @@ class YuanPlusFieldBugsTest {
             mockk(relaxed = true),
         ).apply { rebindPause = {} }
 
-    private fun readyManager(): GigaAmModelManager =
+    private fun readyManager(): AsrModelManager =
         mockk { every { isReady() } returns true }
 
     private fun pcmFrame(rms: Short, size: Int = 1600): ShortArray =
         ShortArray(size) { if (it % 2 == 0) rms else (-rms).toShort() }
 
     private fun gigaAmSource(): String {
-        val relative = "voice/GigaAmAsrEngine.kt"
-        val candidates = listOf(
-            File("src/main/kotlin/com/dika/app/$relative"),
-            File("app/src/main/kotlin/com/dika/app/$relative"),
-        )
+        val relative = "voice-asr/src/main/kotlin/com/dika/voice/asr/SherpaAsrEngine.kt"
+        val candidates = listOf(File(relative), File("../$relative"))
         val file = candidates.firstOrNull { it.isFile }
             ?: error("Could not locate $relative from ${File("").absolutePath}")
         return file.readText()
@@ -180,7 +177,7 @@ class YuanPlusFieldBugsTest {
             repeat(3) { emit(pcmFrame(900)) }  // 2nd utterance speech frames
         }
 
-        val events = GigaAmAsrEngine(
+        val events = SherpaAsrEngine(
             modelManager = readyManager(),
             recognizerFactory = { recognizer },
             vadFactory = { vad },
@@ -239,7 +236,7 @@ class YuanPlusFieldBugsTest {
             repeat(4) { emit(ShortArray(1600) { 100 }) }
         }
 
-        GigaAmAsrEngine(
+        SherpaAsrEngine(
             modelManager = readyManager(),
             recognizerFactory = { recognizer },
             vadFactory = { vad },
@@ -254,29 +251,29 @@ class YuanPlusFieldBugsTest {
     }
 
     @Test
-    fun `1b GigaAmAsrEngine resets VAD and preRoll after noise flush and guards sub-400-sample decode`() {
+    fun `1b SherpaAsrEngine resets VAD and preRoll after noise flush and guards sub-400-sample decode`() {
         val source = gigaAmSource()
 
         val collectStart = source.indexOf("private suspend fun FlowCollector<ContinuousAsrEvent>.collectFrames")
-        assertTrue("Expected collectFrames in GigaAmAsrEngine.kt", collectStart >= 0)
+        assertTrue("Expected collectFrames in SherpaAsrEngine.kt", collectStart >= 0)
         val popStart = source.indexOf("private fun popSegment", startIndex = collectStart)
-        assertTrue("Expected popSegment after collectFrames in GigaAmAsrEngine.kt", popStart > collectStart)
+        assertTrue("Expected popSegment after collectFrames in SherpaAsrEngine.kt", popStart > collectStart)
         val collectFrames = source.substring(collectStart, popStart)
 
         val flushIdx = collectFrames.indexOf("vad.flush()")
-        assertTrue("Expected vad.flush() inside collectFrames in GigaAmAsrEngine.kt", flushIdx >= 0)
+        assertTrue("Expected vad.flush() inside collectFrames in SherpaAsrEngine.kt", flushIdx >= 0)
         val afterFlush = collectFrames.substring(flushIdx)
         assertTrue(
-            "Expected vad.reset() after vad.flush() inside collectFrames in GigaAmAsrEngine.kt",
+            "Expected vad.reset() after vad.flush() inside collectFrames in SherpaAsrEngine.kt",
             afterFlush.contains("vad.reset()"),
         )
         assertTrue(
-            "Expected preRoll?.reset() after vad.flush() inside collectFrames in GigaAmAsrEngine.kt",
+            "Expected preRoll?.reset() after vad.flush() inside collectFrames in SherpaAsrEngine.kt",
             Regex("""preRoll\??\.reset\(\)""").containsMatchIn(afterFlush),
         )
 
         val realClassStart = source.indexOf("private class RealRecognizerHandle")
-        assertTrue("Expected RealRecognizerHandle in GigaAmAsrEngine.kt", realClassStart >= 0)
+        assertTrue("Expected RealRecognizerHandle in SherpaAsrEngine.kt", realClassStart >= 0)
         val realClass = source.substring(realClassStart, source.indexOf("private class RealVadHandle"))
         val decodeStart = realClass.indexOf("override fun decode(samples: FloatArray): String")
         assertTrue("Expected decode(samples: FloatArray) in RealRecognizerHandle", decodeStart >= 0)

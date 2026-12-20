@@ -6,7 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import com.dika.app.R
-import com.dika.app.data.remote.LlmHttpException
+import com.dika.voice.agent.LlmHttpException
 import com.dika.app.keypage.CarLanAddressSource
 import com.dika.app.keypage.EndReason
 import com.dika.app.keypage.KeyDecision

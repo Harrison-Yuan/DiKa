@@ -35,8 +35,8 @@ import com.dika.app.R
 import com.dika.app.ui.components.BydBackButton
 import com.dika.app.ui.theme.BydTheme
 import com.dika.app.ui.theme.bydScreenBackground
-import com.dika.app.voice.VoiceJournal
-import com.dika.app.voice.VoiceJournalEntry
+import com.dika.voice.session.VoiceJournal
+import com.dika.voice.session.VoiceJournalEntry
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.StateFlow
 import java.text.SimpleDateFormat

@@ -117,7 +117,7 @@ android {
         // on DiLink Android 12 (requestLegacyExternalStorage works).
         // targetSdk 30+ would break listFiles() on /storage/emulated/0/energydata/
         targetSdk = 29
-        versionCode = 556
+        versionCode = 557
         versionName = "5.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -293,6 +293,15 @@ ksp {
 }
 
 dependencies {
+    implementation(project(":voice-core"))
+    implementation(project(":voice-models"))
+    implementation(project(":voice-input"))
+    implementation(project(":voice-asr"))
+    implementation(project(":voice-nlu"))
+    implementation(project(":voice-tts"))
+    implementation(project(":agent"))
+    implementation(project(":voice-session"))
+
     // Hidden BYD framework classes the push listeners subclass. compileOnly: the head unit
     // provides the real ones, and nothing from the stubs module may land in the APK.
     compileOnly(project(":bydauto-stubs"))
@@ -383,7 +392,7 @@ dependencies {
     // Offline TTS: sherpa-onnx piper VITS. No Maven artifact exists — prebuilt AAR from
     // GitHub releases, onnxruntime statically linked (single libsherpa-onnx-jni.so, arm64).
     // STRICTLY >= 1.13.3: 1.13.2 crashed on int8 re-generation (k2-fsa/sherpa-onnx#3675).
-    implementation(files("libs/sherpa-onnx-static-link-onnxruntime-1.13.3.aar"))
+    implementation("com.k2fsa:sherpa-onnx:1.13.3")
     // tar.bz2 unpack for downloaded piper voice archives
     implementation("org.apache.commons:commons-compress:1.27.1")
 

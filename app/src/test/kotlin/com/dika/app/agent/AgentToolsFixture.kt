@@ -15,7 +15,7 @@ import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.domain.battery.BatteryStateRepository
 import com.dika.app.domain.calculator.RangeCalculator
 import com.dika.app.voice.VoiceGate
-import com.dika.app.voice.VoiceLanguage
+import com.dika.voice.core.VoiceLanguage
 import io.mockk.every
 import io.mockk.mockk
 

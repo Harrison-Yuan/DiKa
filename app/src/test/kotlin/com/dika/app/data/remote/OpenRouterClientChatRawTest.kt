@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import com.dika.voice.agent.LlmHttpException
 
 class OpenRouterClientChatRawTest {
 

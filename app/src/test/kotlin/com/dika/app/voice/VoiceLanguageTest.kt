@@ -1,9 +1,14 @@
 package com.dika.app.voice
 
+import com.dika.voice.core.VoiceText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.nlu.hasOfflineCommands
+import com.dika.voice.core.VoiceGender
+import com.dika.voice.agent.AgentPersona
 
 class VoiceLanguageTest {
 
@@ -49,18 +54,6 @@ class VoiceLanguageTest {
     }
 
     @Test
-    fun `supertonicLang is null only for KK, UZ, and ZH and equals code otherwise`() {
-        val noSupertonic = setOf(VoiceLanguage.KK, VoiceLanguage.UZ, VoiceLanguage.ZH)
-        val nullSupertonic = VoiceLanguage.entries.filter { it.supertonicLang == null }.toSet()
-        assertEquals(noSupertonic, nullSupertonic)
-        VoiceLanguage.entries
-            .filter { it !in noSupertonic }
-            .forEach { lang ->
-                assertEquals(lang.name, lang.code, lang.supertonicLang)
-            }
-    }
-
-    @Test
     fun `all languages have non-blank labels and phrases and distinct nativeNames`() {
         VoiceLanguage.entries.forEach { lang ->
             assertTrue("${lang.name}.done", lang.done.isNotBlank())
@@ -97,7 +90,6 @@ class VoiceLanguageTest {
         assertEquals("Español", VoiceLanguage.ES.nativeName)
         assertEquals("Spanish", VoiceLanguage.ES.promptName)
         assertTrue(VoiceLanguage.ES.offline)
-        assertEquals("es", VoiceLanguage.ES.supertonicLang)
         assertEquals("Listo", VoiceLanguage.ES.done)
         assertEquals("No funcionó", VoiceLanguage.ES.failed)
         assertEquals("No entendí", VoiceLanguage.ES.notUnderstood)
@@ -109,7 +101,6 @@ class VoiceLanguageTest {
         assertEquals("简体中文", VoiceLanguage.ZH.nativeName)
         assertEquals("Chinese", VoiceLanguage.ZH.promptName)
         assertTrue(VoiceLanguage.ZH.offline)
-        assertNull(VoiceLanguage.ZH.supertonicLang)
         assertEquals("已完成", VoiceLanguage.ZH.done)
         assertEquals("没能执行", VoiceLanguage.ZH.failed)
         assertEquals("没听懂", VoiceLanguage.ZH.notUnderstood)
@@ -148,12 +139,12 @@ class VoiceLanguageTest {
     @Test
     fun `outcomePhrases returns persona phrases for Russian and language outcomes otherwise`() {
         assertEquals(
-            AgentPersona.NAVIGATOR.phrases(TtsGender.MALE),
-            VoiceLanguage.RU.outcomePhrases(AgentPersona.NAVIGATOR, TtsGender.MALE),
+            AgentPersona.NAVIGATOR.phrases(VoiceGender.MALE),
+            VoiceLanguage.RU.outcomePhrases(AgentPersona.NAVIGATOR, VoiceGender.MALE),
         )
         assertEquals(
             listOf(VoiceLanguage.DE.done, VoiceLanguage.DE.failed, VoiceLanguage.DE.notUnderstood),
-            VoiceLanguage.DE.outcomePhrases(AgentPersona.SNARKY, TtsGender.FEMALE),
+            VoiceLanguage.DE.outcomePhrases(AgentPersona.SNARKY, VoiceGender.FEMALE),
         )
     }
 }

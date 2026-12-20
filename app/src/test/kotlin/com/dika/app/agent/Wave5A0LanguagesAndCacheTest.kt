@@ -1,5 +1,7 @@
 package com.dika.app.agent
 
+import com.dika.voice.core.AgentErrorCode
+
 import android.content.Context
 import android.content.SharedPreferences
 import com.dika.app.data.automation.ActionDispatcher
@@ -15,8 +17,8 @@ import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.domain.battery.BatteryStateRepository
 import com.dika.app.domain.calculator.RangeCalculator
 import com.dika.app.voice.VoiceGate
-import com.dika.app.voice.VoiceLanguage
-import com.dika.app.voice.VoiceOverlayText
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.core.VoiceOverlayText
 import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -39,6 +41,15 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
+import com.dika.voice.agent.DriverMemory
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.agent.AgentReply
+import com.dika.voice.agent.LlmConnection
+import com.dika.voice.agent.AgentToolCall
+import com.dika.voice.agent.AgentMessage
+import com.dika.voice.agent.DayMemory
+import com.dika.voice.agent.AgentBackend
+import com.dika.voice.agent.LlmAgentBackend
 
 /**
  * Wave 5A-0 RED tests: 11-language dispatchJson/homeWorkTarget/errors/weather/settlements/webSearch,
@@ -233,16 +244,16 @@ class Wave5A0LanguagesAndCacheTest {
     }
 
     @Test
-    fun `VoiceOverlayText localizes all 8 LlmAgentBackend errors for all 10 non RU languages`() {
+    fun `VoiceOverlayText localizes all 8 agent errors for all 10 non RU languages`() {
         val allErrors = listOf(
-            LlmAgentBackend.ERR_BAD_KEY,
-            LlmAgentBackend.ERR_RATE_LIMIT,
-            LlmAgentBackend.ERR_SERVER_UNAVAILABLE,
-            LlmAgentBackend.ERR_NO_FUNDS,
-            LlmAgentBackend.ERR_MODEL_NOT_FOUND,
-            LlmAgentBackend.ERR_BAD_REQUEST,
-            LlmAgentBackend.ERR_NO_CONNECTION,
-            LlmAgentBackend.ERR_INTERRUPTED,
+            AgentErrorCode.BAD_KEY,
+            AgentErrorCode.RATE_LIMIT,
+            AgentErrorCode.SERVER_UNAVAILABLE,
+            AgentErrorCode.NO_FUNDS,
+            AgentErrorCode.MODEL_NOT_FOUND,
+            AgentErrorCode.BAD_REQUEST,
+            AgentErrorCode.NO_CONNECTION,
+            AgentErrorCode.INTERRUPTED,
         )
         assertEquals(8, allErrors.distinct().size)
         val cyrillic = Regex("[\\u0400-\\u04FF]")
@@ -250,12 +261,12 @@ class Wave5A0LanguagesAndCacheTest {
             VoiceLanguage.EN, VoiceLanguage.ES, VoiceLanguage.PL, VoiceLanguage.RO,
             VoiceLanguage.UZ, VoiceLanguage.AR, VoiceLanguage.DE, VoiceLanguage.TR,
         )
-        for (raw in allErrors) {
-            assertEquals(raw, VoiceOverlayText.localizeKnownError(VoiceLanguage.RU, raw))
+        for (code in allErrors) {
+            val ru = VoiceOverlayText.agentError(code, VoiceLanguage.RU)
             for (lang in VoiceLanguage.entries.filter { it != VoiceLanguage.RU }) {
-                val localized = VoiceOverlayText.localizeKnownError(lang, raw)
-                assertTrue("$lang blank for $raw", localized.isNotBlank())
-                assertNotEquals("$lang still RU for $raw", raw, localized)
+                val localized = VoiceOverlayText.agentError(code, lang)
+                assertTrue("$lang blank for $code", localized.isNotBlank())
+                assertNotEquals("$lang still RU for $code", ru, localized)
                 if (lang in latinAndArabic) {
                     assertFalse("$lang Cyrillic leaked: $localized", cyrillic.containsMatchIn(localized))
                 }

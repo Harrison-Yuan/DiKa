@@ -26,6 +26,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,7 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.dika.app.R
-import com.dika.app.cluster.DEFAULT_VOICE_KEYCODE
+import com.dika.voice.input.DEFAULT_VOICE_KEYCODE
 import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceArea
 import com.dika.app.keypage.KeySlot
@@ -55,10 +56,10 @@ import com.dika.app.ui.setup.SetupStatusBanner
 import com.dika.app.ui.setup.VoiceChooser
 import com.dika.app.ui.setup.VoiceLanguageGrid
 import com.dika.app.ui.theme.BydTheme
-import com.dika.app.voice.AsrModelSpec
-import com.dika.app.voice.GigaAmModelManager
-import com.dika.app.voice.VoiceLanguage
-import com.dika.app.voice.WakeWords
+import com.dika.voice.asr.AsrModelSpec
+import com.dika.voice.asr.AsrModelManager
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.input.WakeWords
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -223,7 +224,7 @@ private fun LanguageNeedCard(
     text: String,
     buttonLabel: String,
     progress: Int?,
-    phase: GigaAmModelManager.Phase?,
+    phase: AsrModelManager.Phase?,
     errorText: String?,
     onAction: () -> Unit,
 ) {
@@ -263,7 +264,7 @@ private fun LanguageNeedCard(
                             .clip(RoundedCornerShape(3.dp)),
                     )
                     val phaseRes = when (phase) {
-                        GigaAmModelManager.Phase.UNPACK -> R.string.settings_voice_model_unpacking
+                        AsrModelManager.Phase.UNPACK -> R.string.settings_voice_model_unpacking
                         else -> R.string.settings_voice_model_downloading
                     }
                     Text(
@@ -299,6 +300,8 @@ internal fun AssistantVoicePage(
 ) {
     val colors = BydTheme.colors
     var minimaxKeyOpen by remember { mutableStateOf(false) }
+    // Re-scan the car's local voice packs whenever the page opens.
+    LaunchedEffect(Unit) { viewModel.refreshVoiceModels() }
 
     AssistantBackRow(onBack = onBack)
     SectionHeader(text = stringResource(R.string.setup_step_voice))
@@ -630,7 +633,7 @@ internal fun AssistantMoreContent(
     }
     if (asrSpec != null) {
         SectionHeader(text = stringResource(R.string.settings_asr_gigaam_title))
-        GigaAmModelCard(spec = asrSpec, state = state, viewModel = viewModel)
+        AsrModelCard(spec = asrSpec, state = state, viewModel = viewModel)
         AsrUpgradeCard(state = state, viewModel = viewModel)
     }
 
@@ -679,7 +682,7 @@ internal fun AssistantMoreContent(
 }
 
 @Composable
-private fun GigaAmModelCard(spec: AsrModelSpec, state: SettingsUiState, viewModel: SettingsViewModel) {
+private fun AsrModelCard(spec: AsrModelSpec, state: SettingsUiState, viewModel: SettingsViewModel) {
     val colors = BydTheme.colors
     val ready = spec.id in state.asrReady
     val progress = state.asrDownloadProgress[spec.id] ?: -1
@@ -696,7 +699,7 @@ private fun GigaAmModelCard(spec: AsrModelSpec, state: SettingsUiState, viewMode
         Column(modifier = Modifier.padding(horizontal = 12.dp)) {
             if (progress >= 0) {
                 val phaseLabel = when (phase) {
-                    GigaAmModelManager.Phase.UNPACK -> R.string.settings_voice_model_unpacking
+                    AsrModelManager.Phase.UNPACK -> R.string.settings_voice_model_unpacking
                     else -> R.string.settings_voice_model_downloading
                 }
                 Text(
@@ -773,7 +776,7 @@ private fun AsrUpgradeCard(state: SettingsUiState, viewModel: SettingsViewModel)
         Column(modifier = Modifier.padding(horizontal = 12.dp)) {
             if (progress >= 0) {
                 val phaseLabel = when (phase) {
-                    GigaAmModelManager.Phase.UNPACK -> R.string.settings_voice_model_unpacking
+                    AsrModelManager.Phase.UNPACK -> R.string.settings_voice_model_unpacking
                     else -> R.string.settings_voice_model_downloading
                 }
                 Text(

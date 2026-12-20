@@ -1,6 +1,7 @@
 package com.dika.app.agent
 
 import com.dika.app.diagnostics.Trace
+import com.dika.app.diagnostics.TraceAgentTelemetry
 import com.dika.app.diagnostics.TraceArea
 import com.dika.app.diagnostics.TraceRecorder
 import io.mockk.coEvery
@@ -18,6 +19,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.agent.AgentReply
+import com.dika.voice.agent.AgentToolCall
+import com.dika.voice.agent.AgentMessage
+import com.dika.voice.agent.AgentToolErrorCode
+import com.dika.voice.agent.AgentBackend
 
 /** The agent's part of the trace: the ask, every tool call with its fixed error code, and the
  *  server calls a tool makes, each linked to what caused it. */
@@ -37,7 +44,7 @@ class AgentTraceEventsTest {
     }
 
     private fun orchestrator(tools: AgentTools) =
-        AgentOrchestrator(ScriptedBackend(), tools).also { it.nowMs = { 1_000_000L } }
+        AgentOrchestrator(ScriptedBackend(), tools, telemetry = TraceAgentTelemetry).also { it.nowMs = { 1_000_000L } }
 
     private fun realTools() = agentTools().also { it.gpsFixProvider = { AgentTools.GpsFix(54.0, 27.0, ageMs = 5_000L, live = true) } }
 
@@ -81,7 +88,7 @@ class AgentTraceEventsTest {
         coEvery { tools.schemas() } returns JSONArray().put(toolSchema("where_am_i"))
         coEvery { tools.execute(any(), any()) } returns """{"ok":true}"""
 
-        AgentOrchestrator(backend, tools).also { it.nowMs = { 1_000_000L } }.ask("кто ты")
+        AgentOrchestrator(backend, tools, telemetry = TraceAgentTelemetry).also { it.nowMs = { 1_000_000L } }.ask("кто ты")
 
         assertEquals(
             listOf(

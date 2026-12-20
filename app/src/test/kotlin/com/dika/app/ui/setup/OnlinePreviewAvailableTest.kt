@@ -1,7 +1,7 @@
 package com.dika.app.ui.setup
 
-import com.dika.app.voice.VoiceLanguage
-import com.dika.app.voice.online.OnlineVoiceCatalog
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.tts.online.OnlineVoiceCatalog
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

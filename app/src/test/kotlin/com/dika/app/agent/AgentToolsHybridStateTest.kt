@@ -24,6 +24,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
+import com.dika.voice.agent.AgentToolCall
 
 /** get_vehicle_state on a DM-i: the car's own tank and ranges; on an EV the answer is as before. */
 class AgentToolsHybridStateTest {

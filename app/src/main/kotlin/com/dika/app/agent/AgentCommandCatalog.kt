@@ -1,6 +1,7 @@
 package com.dika.app.agent
 
 import java.util.Locale
+import com.dika.voice.nlu.VoiceCatalog
 
 /**
  * Readable command-id catalog for the vehicle_control agent tool. The LLM only

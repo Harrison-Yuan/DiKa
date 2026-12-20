@@ -5,10 +5,10 @@ import androidx.test.core.app.ApplicationProvider
 import com.dika.app.data.vehicle.HelperClient
 import com.dika.app.data.vehicle.NativeAssistant
 import com.dika.app.di.VoiceModule
-import com.dika.app.voice.AsrLoadGuard
-import com.dika.app.voice.GigaAmModelManager
-import com.dika.app.voice.SherpaTtsEngine
-import com.dika.app.voice.TtsModelManager
+import com.dika.voice.models.ModelLoadGuard
+import com.dika.voice.asr.AsrModelManager
+import com.dika.voice.tts.SherpaTtsEngine
+import com.dika.voice.tts.TtsModelManager
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -31,8 +31,8 @@ import org.robolectric.shadows.ShadowLog
 class LegacyHeadUnitBranchesTest {
 
     private fun productionAsr() = VoiceModule.provideContinuousAsr(
-        mockk<GigaAmModelManager>(relaxed = true).also { every { it.isReady() } returns true },
-        AsrLoadGuard(ApplicationProvider.getApplicationContext<android.content.Context>()),
+        mockk<AsrModelManager>(relaxed = true).also { every { it.isReady() } returns true },
+        ModelLoadGuard(ApplicationProvider.getApplicationContext<android.content.Context>()),
     )
 
     private fun trackRoute(): String {

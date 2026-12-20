@@ -1,5 +1,7 @@
 package com.dika.app.agent
 
+import com.dika.voice.agent.AgentTelemetry
+
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
@@ -45,11 +47,11 @@ import com.dika.app.ui.theme.DayNightSource
 import com.dika.app.ui.theme.ThemeMode
 import com.dika.app.ui.theme.ThemeModeController
 import com.dika.app.util.AppStrings
-import com.dika.app.voice.AgentIdentity
-import com.dika.app.voice.AgentPersona
-import com.dika.app.voice.DriverPreferenceResolver
+import com.dika.voice.agent.AgentIdentity
+import com.dika.voice.agent.AgentPersona
+import com.dika.voice.nlu.DriverPreferenceResolver
 import com.dika.app.voice.VoiceGate
-import com.dika.app.voice.VoiceLanguage
+import com.dika.voice.core.VoiceLanguage
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -104,6 +106,14 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Named
+import com.dika.voice.agent.DriverMemory
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.agent.AgentReply
+import com.dika.voice.agent.AgentToolCall
+import com.dika.voice.agent.AgentMessage
+import com.dika.voice.agent.DayMemory
+import com.dika.voice.agent.AgentBackend
+import com.dika.voice.core.AgentOutcome
 
 /**
  * Codex Round 2 follow-up RED tests covering all 16 polish/safety/UX findings.
@@ -633,8 +643,8 @@ class CodexR2PolishTest {
         )
 
         val detached = orch.askDetached("утренний статус")
-        assertTrue("askDetached must complete with Answer('Всё ок'), got $detached", detached is AgentResult.Answer)
-        assertEquals("Всё ок", (detached as AgentResult.Answer).text)
+        assertTrue("askDetached must complete with Answer('Всё ок'), got $detached", detached is AgentOutcome.Answer)
+        assertEquals("Всё ок", (detached as AgentOutcome.Answer).text)
     }
 
     // ── 12. R1-30: Surrogate-safe emoji truncation during tool compaction ────
@@ -687,7 +697,7 @@ class CodexR2PolishTest {
             "主驾座椅加热1档",
             DriverPreferenceResolver.applyToOfflineCommand(
                 "主驾座椅加热1档",
-                memory,
+                memory.slot(DriverMemory.Slot.CLIMATE_PREF), memory.slot(DriverMemory.Slot.SEAT_PREF),
                 transcript = "Enciende la calefacción del asiento al mínimo",
             ),
         )
@@ -695,7 +705,7 @@ class CodexR2PolishTest {
             "主驾座椅加热1档",
             DriverPreferenceResolver.applyToOfflineCommand(
                 "主驾座椅加热1档",
-                memory,
+                memory.slot(DriverMemory.Slot.CLIMATE_PREF), memory.slot(DriverMemory.Slot.SEAT_PREF),
                 transcript = "calefaccion asiento al minimo",
             ),
         )
@@ -703,7 +713,7 @@ class CodexR2PolishTest {
             "主驾座椅加热1档",
             DriverPreferenceResolver.applyToOfflineCommand(
                 "主驾座椅加热1档",
-                memory,
+                memory.slot(DriverMemory.Slot.CLIMATE_PREF), memory.slot(DriverMemory.Slot.SEAT_PREF),
                 transcript = "включи подогрев сиденья на минимум",
             ),
         )
@@ -761,7 +771,8 @@ class CodexR2PolishTest {
                 "CarPassportStore did not populate places/rules/model",
                 waitUntil(2_000L) {
                     val p = store.current()
-                    p.contains("квартира Анны") && p.contains("секрет") && p.contains("Leopard 3")
+                    p.contains("квартира Анны") && p.contains("секрет") && p.contains("Leopard 3") &&
+                        p.contains("BYN")
                 },
             )
 
@@ -952,11 +963,13 @@ class CodexR2PolishTest {
             "carPassport" to fullPassport,
             "carPassportDetached" to detachedPassport,
             "liveVehicleTag" to { null },
+            "isHybrid" to { false },
         )
         val args = primary.parameterAnnotations.mapIndexed { idx, annotations ->
             val named = annotations.filterIsInstance<Named>().firstOrNull()?.value
             fixedArgs.getOrNull(idx)
                 ?: (if (idx == detachedIdx) detachedPassport else named?.let(namedArgs::get))
+                ?: AgentTelemetry.NONE.takeIf { primary.parameterTypes[idx] == AgentTelemetry::class.java }
                 ?: error("Unexpected AgentOrchestrator constructor parameter at $idx")
         }.toTypedArray()
         return (primary.newInstance(*args) as AgentOrchestrator).also { it.nowMs = { NOW_MS } }

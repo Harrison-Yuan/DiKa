@@ -36,6 +36,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import com.dika.voice.agent.AgentToolCall
 
 /**
  * Wave 5A-0 RED tests: critical safety gates (front trunk, rear trunk, set_screen while moving,

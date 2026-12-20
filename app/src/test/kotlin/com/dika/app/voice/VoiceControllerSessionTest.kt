@@ -1,9 +1,17 @@
 package com.dika.app.voice
 
+import com.dika.voice.session.SessionAssets
+import com.dika.voice.core.VoiceState
+import com.dika.voice.session.VoiceJournalEntry
+import com.dika.voice.session.VoiceJournal
+import com.dika.voice.session.VoiceController
+
+import com.dika.voice.input.MediaDuck
+
 import android.content.Context
-import com.dika.app.agent.AgentOrchestrator
-import com.dika.app.agent.AgentResult
-import com.dika.app.agent.AgentToolOutcome
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.core.AgentOutcome
+import com.dika.voice.core.ToolOutcome
 import com.dika.app.data.automation.ActionDispatcher
 import com.dika.app.data.automation.AutomationEngine
 import com.dika.app.data.automation.DispatchResult
@@ -44,6 +52,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import com.dika.voice.input.AudioCapture
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.asr.ContinuousAsr
+import com.dika.voice.asr.ContinuousAsrEvent
+import com.dika.voice.nlu.VoiceRefusal
+import com.dika.voice.tts.TtsEngine
+import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.agent.AgentIdentity
+import com.dika.voice.agent.AgentPersona
 
 /**
  * Wave B: PTT-toggled continuous session (onPttPressed / startContinuousSession /
@@ -163,7 +180,7 @@ class VoiceControllerSessionTest {
         continuousAsr: ContinuousAsr,
         dispatcher: ActionDispatcher,
         agentOrchestrator: AgentOrchestrator = mockk<AgentOrchestrator>().also {
-            coEvery { it.ask(any(), any(), any()) } returns AgentResult.Disabled
+            coEvery { it.ask(any(), any(), any()) } returns AgentOutcome.Disabled
             coEvery { it.noteAction(any()) } returns Unit
             // Default: no pending agent question (individual tests override AFTER construction).
             coEvery { it.expectsFollowUp() } returns false
@@ -172,12 +189,16 @@ class VoiceControllerSessionTest {
         audioCapture: AudioCapture = mockk<AudioCapture>(relaxed = true).also {
             every { it.captureSession(any(), any<(ShortArray) -> Any?>()) } returns flow { /* fake ignores pcm content */ }
         },
+        mediaDuck: MediaDuck = mockk<MediaDuck>(relaxed = true).also {
+            every { it.duckMusic() } returns 20
+        },
         journal: VoiceJournal = VoiceJournal(),
         earcon: VoiceEarcon = mockk(relaxed = true),
         context: Context = mockk<Context>(relaxed = true),
         agentIdentity: () -> AgentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR) },
         closeAfterCommand: Boolean = false,
         ttsEnabled: Boolean = false,
+        assets: SessionAssets = SessionAssets.NONE,
     ): VoiceController {
         val gate = mockk<VoiceGate>()
         every { gate.isEnabled() } returns true
@@ -189,20 +210,19 @@ class VoiceControllerSessionTest {
         val automationResolver = mockk<VoiceAutomationResolver>()
         coEvery { automationResolver.match(any()) } returns null
 
-        return VoiceController(audioCapture, dispatcher, earcon, gate,
+        return testVoiceController(audioCapture, mediaDuck, dispatcher, earcon, gate,
             automationEngine, automationResolver, agentOrchestrator, context,
             ttsEngine, journal, continuousAsr, agentIdentity = agentIdentity,
-            selectedTtsVoice = { TtsVoiceCatalog.byId("aishell3-m") },
-            appStrings = appStringsOver(context))
+            appStrings = appStringsOver(context), assets = assets)
     }
 
     // A voice whose archive moved on (Dmitri, tts-voices-v2) is fetched again when the driver
     // starts a session: the network is most likely up by then, and the old voice keeps speaking.
     @Test fun `ptt session start asks for outdated voice archives to update`() {
         val fakeAsr = FakeContinuousAsr(ready = true)
-        val controller = makeController(fakeAsr, mockk(relaxed = true))
         val downloads = mockk<VoiceModelDownloads>(relaxed = true)
-        controller.injectVoiceModelDownloads(downloads)
+        val controller = makeController(fakeAsr, mockk(relaxed = true),
+            assets = AppSessionAssets(dagger.Lazy { downloads }, dagger.Lazy { mockk(relaxed = true) }))
 
         controller.onPttPressed()
         awaitTrue { controller.listening.value }
@@ -212,9 +232,9 @@ class VoiceControllerSessionTest {
 
     @Test fun `ptt session start stops any pending voice sample`() {
         val fakeAsr = FakeContinuousAsr(ready = true)
-        val controller = makeController(fakeAsr, mockk(relaxed = true))
         val samples = mockk<VoiceSamples>(relaxed = true)
-        controller.injectVoiceSamples(samples)
+        val controller = makeController(fakeAsr, mockk(relaxed = true),
+            assets = AppSessionAssets(dagger.Lazy { mockk(relaxed = true) }, dagger.Lazy { samples }))
 
         controller.onPttPressed()
         awaitTrue { controller.listening.value }
@@ -276,7 +296,7 @@ class VoiceControllerSessionTest {
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("закрой окна"))
         awaitTrue { controller.droppedWhileBusyForTest() == 1 }
 
-        assertEquals(VoiceUiState.Thinking, controller.state.value)
+        assertEquals(VoiceState.Thinking, controller.state.value)
         assertTrue(journal.entries.value.isEmpty())
         verify(exactly = 0) { earcon.ok() }
         verify(exactly = 0) { earcon.fail() }
@@ -336,7 +356,7 @@ class VoiceControllerSessionTest {
             askStarted.complete(Unit)
             try {
                 releaseAsk.await()
-                AgentResult.Answer("Поздний ответ")
+                AgentOutcome.Answer("Поздний ответ")
             } catch (ce: CancellationException) {
                 askCancelled.complete(Unit)
                 throw ce
@@ -372,7 +392,7 @@ class VoiceControllerSessionTest {
         assertTrue(journal.entries.value.none { it.refusal == "barge_in" })
 
         releaseAsk.complete(Unit)
-        awaitTrue { controller.state.value == VoiceUiState.AgentAnswer("Поздний ответ") && controller.routingJobForTest() == null }
+        awaitTrue { controller.state.value == VoiceState.AgentAnswer("Поздний ответ") && controller.routingJobForTest() == null }
         assertEquals(1, journal.entries.value.size)
         val entry = journal.entries.value.single()
         assertEquals(VoiceJournalEntry.Route.AGENT, entry.route)
@@ -391,7 +411,7 @@ class VoiceControllerSessionTest {
             askStarted.complete(Unit)
             try {
                 releaseAsk.await()
-                AgentResult.Answer("Готово")
+                AgentOutcome.Answer("Готово")
             } catch (ce: CancellationException) {
                 askCancelled.complete(Unit)
                 throw ce
@@ -433,7 +453,7 @@ class VoiceControllerSessionTest {
             askStarted.complete(Unit)
             try {
                 releaseAsk.await()
-                AgentResult.Answer("Готово")
+                AgentOutcome.Answer("Готово")
             } catch (ce: CancellationException) {
                 askCancelled.complete(Unit)
                 throw ce
@@ -553,7 +573,7 @@ class VoiceControllerSessionTest {
         val fakeAsr = FakeContinuousAsr(ready = true)
         val dispatcher = mockk<ActionDispatcher>(relaxed = true)
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Answer("Уточните, пожалуйста")
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Answer("Уточните, пожалуйста")
         coEvery { agentOrchestrator.noteAction(any()) } returns Unit
         coEvery { agentOrchestrator.expectsFollowUp() } returns false
         val controller = makeController(fakeAsr, dispatcher, agentOrchestrator = agentOrchestrator)
@@ -564,7 +584,7 @@ class VoiceControllerSessionTest {
 
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("навигатор"))
 
-        awaitTrue { controller.state.value == VoiceUiState.AgentAnswer("Уточните, пожалуйста") }
+        awaitTrue { controller.state.value == VoiceState.AgentAnswer("Уточните, пожалуйста") }
         assertTrue(controller.listening.value)
     }
 
@@ -593,11 +613,10 @@ class VoiceControllerSessionTest {
         coEvery { agentOrchestrator.noteAction(any()) } returns Unit
         coEvery { agentOrchestrator.expectsFollowUp() } returns false
 
-        val controller = VoiceController(audioCapture, dispatcher, earcon, gate,
+        val controller = testVoiceController(audioCapture, mockk<MediaDuck>(relaxed = true), dispatcher, earcon, gate,
             automationEngine, automationResolver, agentOrchestrator, mockk<Context>(relaxed = true),
             quietTtsEngine(), VoiceJournal(), fakeAsr,
             agentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR) },
-            selectedTtsVoice = { TtsVoiceCatalog.byId("aishell3-m") },
             appStrings = appStringsOver(mockk<Context>(relaxed = true)))
 
         controller.onPttPressed()
@@ -800,7 +819,7 @@ class VoiceControllerSessionTest {
         audioCapture.stubFrames(rawFrames)
 
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Answer("Готово")
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Answer("Готово")
         coEvery { agentOrchestrator.noteAction(any()) } returns Unit
         coEvery { agentOrchestrator.expectsFollowUp() } returns false
 
@@ -814,11 +833,10 @@ class VoiceControllerSessionTest {
         val automationResolver = mockk<VoiceAutomationResolver>()
         coEvery { automationResolver.match(any()) } returns null
 
-        val controller = VoiceController(audioCapture, dispatcher, earcon, gate,
+        val controller = testVoiceController(audioCapture, mockk<MediaDuck>(relaxed = true), dispatcher, earcon, gate,
             automationEngine, automationResolver, agentOrchestrator, mockk<Context>(relaxed = true),
             ttsEngine, VoiceJournal(), fakeAsr,
             agentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR) },
-            selectedTtsVoice = { TtsVoiceCatalog.byId("aishell3-m") },
             appStrings = appStringsOver(mockk<Context>(relaxed = true)))
         // The call-time stamp, then one read per captured frame.
         controller.clock = frameClock(1_000L, 1_100L, 1_500L)
@@ -858,7 +876,7 @@ class VoiceControllerSessionTest {
         audioCapture.stubFrames(rawFrames)
 
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Answer("Готово")
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Answer("Готово")
         coEvery { agentOrchestrator.noteAction(any()) } returns Unit
         coEvery { agentOrchestrator.expectsFollowUp() } returns false
 
@@ -872,11 +890,10 @@ class VoiceControllerSessionTest {
         val automationResolver = mockk<VoiceAutomationResolver>()
         coEvery { automationResolver.match(any()) } returns null
 
-        val controller = VoiceController(audioCapture, dispatcher, earcon, gate,
+        val controller = testVoiceController(audioCapture, mockk<MediaDuck>(relaxed = true), dispatcher, earcon, gate,
             automationEngine, automationResolver, agentOrchestrator, mockk<Context>(relaxed = true),
             ttsEngine, VoiceJournal(), fakeAsr,
             agentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR) },
-            selectedTtsVoice = { TtsVoiceCatalog.byId("aishell3-m") },
             appStrings = appStringsOver(mockk<Context>(relaxed = true)))
 
         controller.onPttPressed()
@@ -1100,7 +1117,7 @@ class VoiceControllerSessionTest {
         awaitTrue { controller.listening.value }
     }
 
-    // (b) GigaAM model not ready (not downloaded, or deleted) while no session is active -- PTT
+    // (b) Offline ASR model not ready (not downloaded, or deleted) while no session is active -- PTT
     // reports the degraded "model not ready" outcome without starting a session: state goes to
     // NotUnderstood, the journal records an ERROR entry, and the overlay/spoken announce is the
     // voice_error_model_missing resource string (#87).
@@ -1114,7 +1131,7 @@ class VoiceControllerSessionTest {
 
         controller.onPttPressed()
 
-        assertEquals(VoiceUiState.NotUnderstood(""), controller.state.value)
+        assertEquals(VoiceState.NotUnderstood(""), controller.state.value)
         assertEquals(1, journal.entries.value.size)
         assertEquals(VoiceJournalEntry.Outcome.ERROR, journal.entries.value.first().outcome)
         assertFalse(controller.listening.value)
@@ -1328,13 +1345,14 @@ class VoiceControllerSessionTest {
         val fakeAsr = FakeContinuousAsr(ready = true)
         val dispatcher = mockk<ActionDispatcher>(relaxed = true)
         val audioCapture = mockk<AudioCapture>(relaxed = true)
-        every { audioCapture.duckMusic() } returns 20
+        val mediaDuck = mockk<MediaDuck>(relaxed = true)
+        every { mediaDuck.duckMusic() } returns 20
         // A never-completing frame source: the session must still be alive when the second press
         // arrives, and the collecting barrier below must not miss its window (an empty flow{}
         // flips collecting true->false before awaitTrue can observe it).
         val rawFrames = MutableSharedFlow<ShortArray>()
         audioCapture.stubFrames(rawFrames)
-        val controller = makeController(fakeAsr, dispatcher, audioCapture = audioCapture)
+        val controller = makeController(fakeAsr, dispatcher, audioCapture = audioCapture, mediaDuck = mediaDuck)
 
         controller.onPttPressed()
         awaitTrue { controller.listening.value }
@@ -1347,10 +1365,10 @@ class VoiceControllerSessionTest {
         awaitTrue { !controller.listening.value }
 
         verifyOrder {
-            audioCapture.duckMusic()       // early duck, before captureSession() is even called
+            mediaDuck.duckMusic()       // early duck, before captureSession() is even called
             audioCapture.captureSession(any(), any<(ShortArray) -> Any?>())
         }
-        verify { audioCapture.restoreMusic(20) }   // finally restored the early-duck volume
+        verify { mediaDuck.restoreMusic(20) }   // finally restored the early-duck volume
     }
 
     // --- Wave O Task 8: orb button is a hard OFF switch ---
@@ -1367,7 +1385,7 @@ class VoiceControllerSessionTest {
         coEvery { agentOrchestrator.ask(any(), any(), any()) } coAnswers {
             askStarted.complete(Unit)
             try {
-                CompletableDeferred<AgentResult>().await() // blocked until cancelled
+                CompletableDeferred<AgentOutcome>().await() // blocked until cancelled
             } catch (ce: CancellationException) {
                 askCancelled.complete(Unit)
                 throw ce
@@ -1518,7 +1536,7 @@ class VoiceControllerSessionTest {
 
         assertTrue("late sentence must not reach the orb dialog", answers.none { "поздний ответ" in it })
         assertTrue("late sentence must not resurrect AgentAnswer state",
-            controller.state.value !is VoiceUiState.AgentAnswer)
+            controller.state.value !is VoiceState.AgentAnswer)
     }
 
     /** Hard stop (e): stopRequested must not bleed into the NEXT session. A continuous hard
@@ -1622,8 +1640,8 @@ class VoiceControllerSessionTest {
         val fakeAsr = FakeContinuousAsr(ready = true)
         val dispatcher = mockk<ActionDispatcher>(relaxed = true)
         val agent = mockk<AgentOrchestrator>()
-        coEvery { agent.ask(any(), any(), any()) } returns AgentResult.Answer(
-            "Включаю", listOf(AgentToolOutcome("play_music", true)))
+        coEvery { agent.ask(any(), any(), any()) } returns AgentOutcome.Answer(
+            "Включаю", listOf(ToolOutcome("play_music", true)))
         coEvery { agent.noteAction(any()) } returns Unit
         coEvery { agent.expectsFollowUp() } returns false
         val tts = mockk<TtsEngine>(relaxed = true)
@@ -1635,7 +1653,7 @@ class VoiceControllerSessionTest {
         awaitTrue { controller.listening.value }
         awaitSubscribed(fakeAsr.events)
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("расскажи анекдот"))
-        awaitTrue { controller.state.value is VoiceUiState.AgentAnswer && controller.routingJobForTest() == null }
+        awaitTrue { controller.state.value is VoiceState.AgentAnswer && controller.routingJobForTest() == null }
 
         // While the reply is still being spoken the session must stay open...
         Thread.sleep(500)
@@ -1652,8 +1670,8 @@ class VoiceControllerSessionTest {
         val fakeAsr = FakeContinuousAsr(ready = true)
         val dispatcher = mockk<ActionDispatcher>(relaxed = true)
         val agent = mockk<AgentOrchestrator>()
-        coEvery { agent.ask(any(), any(), any()) } returns AgentResult.Answer(
-            "Включаю", listOf(AgentToolOutcome("play_music", true)))
+        coEvery { agent.ask(any(), any(), any()) } returns AgentOutcome.Answer(
+            "Включаю", listOf(ToolOutcome("play_music", true)))
         coEvery { agent.noteAction(any()) } returns Unit
         coEvery { agent.expectsFollowUp() } returns false
         val tts = mockk<TtsEngine>(relaxed = true)
@@ -1665,7 +1683,7 @@ class VoiceControllerSessionTest {
         awaitTrue { controller.listening.value }
         awaitSubscribed(fakeAsr.events)
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("включи музыку"))
-        awaitTrue { controller.state.value is VoiceUiState.AgentAnswer && controller.routingJobForTest() == null }
+        awaitTrue { controller.state.value is VoiceState.AgentAnswer && controller.routingJobForTest() == null }
 
         // The answer landed but playback has not begun: the session must NOT close.
         Thread.sleep(500)
@@ -1700,7 +1718,7 @@ class VoiceControllerSessionTest {
         awaitTrue { captured.get() != null }
         assertEquals("yandex_music", captured.get()?.kind)
         assertEquals("""{"mode":"mybeat"}""", captured.get()?.payload)
-        awaitTrue { controller.state.value is VoiceUiState.Done && controller.routingJobForTest() == null }
+        awaitTrue { controller.state.value is VoiceState.Done && controller.routingJobForTest() == null }
         // Open while "Готово" is being said, closed once it ends.
         Thread.sleep(500)
         assertTrue(controller.listening.value)
@@ -1712,8 +1730,8 @@ class VoiceControllerSessionTest {
         val fakeAsr = FakeContinuousAsr(ready = true)
         val dispatcher = mockk<ActionDispatcher>(relaxed = true)
         val agent = mockk<AgentOrchestrator>()
-        coEvery { agent.ask(any(), any(), any()) } returns AgentResult.Answer(
-            "Заряд 80%", listOf(AgentToolOutcome("get_battery", true)))
+        coEvery { agent.ask(any(), any(), any()) } returns AgentOutcome.Answer(
+            "Заряд 80%", listOf(ToolOutcome("get_battery", true)))
         coEvery { agent.noteAction(any()) } returns Unit
         coEvery { agent.expectsFollowUp() } returns false
         val controller = makeController(fakeAsr, dispatcher, agentOrchestrator = agent)
@@ -1722,7 +1740,7 @@ class VoiceControllerSessionTest {
         awaitTrue { controller.listening.value }
         awaitSubscribed(fakeAsr.events)
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("расскажи анекдот"))
-        awaitTrue { controller.state.value is VoiceUiState.AgentAnswer && controller.routingJobForTest() == null }
+        awaitTrue { controller.state.value is VoiceState.AgentAnswer && controller.routingJobForTest() == null }
 
         Thread.sleep(700)
         assertTrue(controller.listening.value)   // still listening
@@ -1735,8 +1753,8 @@ class VoiceControllerSessionTest {
         val fakeAsr = FakeContinuousAsr(ready = true)
         val dispatcher = mockk<ActionDispatcher>(relaxed = true)
         val agent = mockk<AgentOrchestrator>()
-        coEvery { agent.ask(any(), any(), any()) } returns AgentResult.Answer(
-            "Включаю", listOf(AgentToolOutcome("play_music", true)))
+        coEvery { agent.ask(any(), any(), any()) } returns AgentOutcome.Answer(
+            "Включаю", listOf(ToolOutcome("play_music", true)))
         coEvery { agent.noteAction(any()) } returns Unit
         coEvery { agent.expectsFollowUp() } returns false
         val tts = mockk<TtsEngine>(relaxed = true)
@@ -1772,9 +1790,9 @@ class VoiceControllerSessionTest {
         coEvery { it.dispatch(any<ActionDef>(), any()) } returns DispatchResult(true)
     }
 
-    private fun answeringAgent(text: String, vararg tools: AgentToolOutcome): AgentOrchestrator =
+    private fun answeringAgent(text: String, vararg tools: ToolOutcome): AgentOrchestrator =
         mockk<AgentOrchestrator>().also {
-            coEvery { it.ask(any(), any(), any()) } returns AgentResult.Answer(text, tools.toList())
+            coEvery { it.ask(any(), any(), any()) } returns AgentOutcome.Answer(text, tools.toList())
             coEvery { it.noteAction(any()) } returns Unit
             coEvery { it.expectsFollowUp() } returns false
         }
@@ -1818,7 +1836,7 @@ class VoiceControllerSessionTest {
         startSession(controller, fakeAsr)
 
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("закрой окна"))
-        awaitTrue { controller.state.value is VoiceUiState.Done && controller.routingJobForTest() == null }
+        awaitTrue { controller.state.value is VoiceState.Done && controller.routingJobForTest() == null }
         Thread.sleep(shortDwellMs)
         assertTrue(controller.listening.value)
     }
@@ -1831,7 +1849,7 @@ class VoiceControllerSessionTest {
         startSession(controller, fakeAsr)
 
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("закрой окна"))
-        awaitTrue { controller.state.value is VoiceUiState.Done }
+        awaitTrue { controller.state.value is VoiceState.Done }
         Thread.sleep(500)
         assertTrue(controller.listening.value)   // the reply has not started playing yet
         speaking.value = true
@@ -1849,7 +1867,7 @@ class VoiceControllerSessionTest {
         startSession(controller, fakeAsr)
 
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("расскажи анекдот"))
-        awaitTrue { controller.state.value is VoiceUiState.AgentAnswer }
+        awaitTrue { controller.state.value is VoiceState.AgentAnswer }
         Thread.sleep(shortDwellMs)
         assertTrue(controller.listening.value)
     }
@@ -1875,9 +1893,9 @@ class VoiceControllerSessionTest {
         startSession(controller, fakeAsr)
 
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("закрой окна"))
-        awaitTrue { controller.state.value is VoiceUiState.Blocked && controller.routingJobForTest() == null }
+        awaitTrue { controller.state.value is VoiceState.Blocked && controller.routingJobForTest() == null }
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("расскажи анекдот"))
-        awaitTrue { controller.state.value is VoiceUiState.NotUnderstood }
+        awaitTrue { controller.state.value is VoiceState.NotUnderstood }
         Thread.sleep(shortDwellMs)
         assertTrue(controller.listening.value)
     }
@@ -1901,7 +1919,7 @@ class VoiceControllerSessionTest {
         startSession(controller, fakeAsr)
 
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("закрой окна"))
-        awaitTrue { controller.state.value is VoiceUiState.Done && controller.routingJobForTest() == null }
+        awaitTrue { controller.state.value is VoiceState.Done && controller.routingJobForTest() == null }
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("закрой окна"))
         awaitTrue { secondStarted.get() }
 
@@ -1918,7 +1936,7 @@ class VoiceControllerSessionTest {
         startSession(controller, fakeAsr)
 
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("закрой окна"))
-        awaitTrue { controller.state.value is VoiceUiState.Done }
+        awaitTrue { controller.state.value is VoiceState.Done }
         awaitTrue { !controller.listening.value && closedMs.get() != 0L }
         // the text was still being read 500 ms after it appeared
         assertOpenAtLeast(500L, answeredMs, closedMs)
@@ -1932,7 +1950,7 @@ class VoiceControllerSessionTest {
         startSession(controller, fakeAsr)
 
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("закрой окна"))
-        awaitTrue { controller.state.value is VoiceUiState.Done && controller.routingJobForTest() == null }
+        awaitTrue { controller.state.value is VoiceState.Done && controller.routingJobForTest() == null }
         controller.onPttPressed()               // the driver stops this session...
         awaitReleased(controller)
         controller.onPttPressed()               // ...and starts a fresh one
@@ -1947,13 +1965,13 @@ class VoiceControllerSessionTest {
     @Test fun `end_conversation closes the session after the reply even with the toggle off`() {
         val fakeAsr = FakeContinuousAsr(ready = true)
         val controller = makeController(fakeAsr, mockk(relaxed = true),
-            agentOrchestrator = answeringAgent("До встречи, хорошей дороги!", AgentToolOutcome("end_conversation", true)))
+            agentOrchestrator = answeringAgent("До встречи, хорошей дороги!", ToolOutcome("end_conversation", true)))
         controller.dialogClearDelayMs = 50L
         val (answeredMs, closedMs) = stampAnswerAndClose(controller)
         startSession(controller, fakeAsr)
 
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("закрой агента"))
-        awaitTrue { controller.state.value is VoiceUiState.AgentAnswer }
+        awaitTrue { controller.state.value is VoiceState.AgentAnswer }
         awaitTrue { !controller.listening.value && closedMs.get() != 0L }
         // the goodbye was still being read 500 ms after it appeared
         assertOpenAtLeast(500L, answeredMs, closedMs)
@@ -1976,7 +1994,7 @@ class VoiceControllerSessionTest {
             val onSentence = thirdArg<((String) -> Unit)?>()
             onSentence?.invoke("Окна закрыты.")
             onSentence?.invoke("Хорошей дороги.")
-            AgentResult.Answer("Окна закрыты. Хорошей дороги.")
+            AgentOutcome.Answer("Окна закрыты. Хорошей дороги.")
         }
         coEvery { agent.noteAction(any()) } returns Unit
         coEvery { agent.expectsFollowUp() } returns false
@@ -1985,7 +2003,7 @@ class VoiceControllerSessionTest {
         startSession(controller, fakeAsr)
 
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("расскажи анекдот"))
-        awaitTrue { controller.state.value is VoiceUiState.AgentAnswer }
+        awaitTrue { controller.state.value is VoiceState.AgentAnswer }
         speaking.value = true    // sentence 1 plays
         Thread.sleep(200)
         speaking.value = false   // the gap: sentence 2 is still being synthesized
@@ -2002,13 +2020,13 @@ class VoiceControllerSessionTest {
     @Test fun `toggle on - an agent answer after a failed tool keeps the session listening`() {
         val fakeAsr = FakeContinuousAsr(ready = true)
         val controller = makeController(fakeAsr, mockk(relaxed = true),
-            agentOrchestrator = answeringAgent("Не получилось открыть окно.", AgentToolOutcome("vehicle_control", false)),
+            agentOrchestrator = answeringAgent("Не получилось открыть окно.", ToolOutcome("vehicle_control", false)),
             closeAfterCommand = true)
         controller.dialogClearDelayMs = 50L
         startSession(controller, fakeAsr)
 
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("расскажи анекдот"))
-        awaitTrue { controller.state.value is VoiceUiState.AgentAnswer }
+        awaitTrue { controller.state.value is VoiceState.AgentAnswer }
         Thread.sleep(shortDwellMs)
         assertTrue(controller.listening.value)
     }
@@ -2021,7 +2039,7 @@ class VoiceControllerSessionTest {
         startSession(controller, fakeAsr)
 
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("закрой агента"))
-        awaitTrue { controller.state.value is VoiceUiState.AgentAnswer }
+        awaitTrue { controller.state.value is VoiceState.AgentAnswer }
         Thread.sleep(shortDwellMs)
         assertTrue(controller.listening.value)
     }
@@ -2051,7 +2069,7 @@ class VoiceControllerSessionTest {
         fakeAsr.ready = false // model becomes not ready (or user switched to a non-RU language)
         controller.onPttPressed() // else-branch: model-not-ready path
 
-        assertEquals(VoiceUiState.NotUnderstood(""), controller.state.value)
+        assertEquals(VoiceState.NotUnderstood(""), controller.state.value)
         assertEquals(1, journal.entries.value.size)
         assertEquals(VoiceJournalEntry.Outcome.ERROR, journal.entries.value.first().outcome)
         awaitTrue { answers.contains(modelMissingMsg) }
@@ -2084,11 +2102,10 @@ class VoiceControllerSessionTest {
         val automationResolver = mockk<VoiceAutomationResolver>()
         coEvery { automationResolver.match(any()) } returns null
 
-        val controller = VoiceController(audioCapture, dispatcher, earcon, gate,
+        val controller = testVoiceController(audioCapture, mockk<MediaDuck>(relaxed = true), dispatcher, earcon, gate,
             automationEngine, automationResolver, agentOrchestrator, mockk<Context>(relaxed = true),
             ttsEngine, VoiceJournal(), fakeAsr,
             agentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR) },
-            selectedTtsVoice = { TtsVoiceCatalog.byId("aishell3-m") },
             appStrings = appStringsOver(mockk<Context>(relaxed = true)))
 
         controller.onPttPressed()
@@ -2234,7 +2251,7 @@ class VoiceControllerSessionTest {
         startSession(controller, fakeAsr)
 
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("расскажи анекдот"))
-        awaitTrue { controller.state.value is VoiceUiState.AgentAnswer }
+        awaitTrue { controller.state.value is VoiceState.AgentAnswer }
         Thread.sleep(shortDwellMs)
         assertTrue(controller.listening.value)
     }
@@ -2279,7 +2296,7 @@ class VoiceControllerSessionTest {
 
         controller.onPttPressed()
 
-        assertEquals(VoiceUiState.NotUnderstood(""), controller.state.value)
+        assertEquals(VoiceState.NotUnderstood(""), controller.state.value)
         assertEquals(1, journal.entries.value.size)
         assertEquals(VoiceJournalEntry.Outcome.ERROR, journal.entries.value.first().outcome)
         assertFalse(controller.listening.value)

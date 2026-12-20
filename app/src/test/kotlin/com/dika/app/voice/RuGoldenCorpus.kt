@@ -1,6 +1,10 @@
 package com.dika.app.voice
 
 import com.dika.app.data.vehicle.CommandTranslator
+import com.dika.voice.nlu.NluParser
+import com.dika.voice.nlu.ParseResult
+import com.dika.voice.nlu.VoiceDictionary
+import com.dika.voice.nlu.VoiceNormalizer
 
 /**
  * The Russian golden corpus (test resource voice/ru_commands_golden.tsv): utterances in

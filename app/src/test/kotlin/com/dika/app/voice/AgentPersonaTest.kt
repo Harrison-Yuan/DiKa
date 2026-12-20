@@ -5,6 +5,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
+import com.dika.voice.core.VoiceGender
+import com.dika.voice.agent.AgentIdentity
+import com.dika.voice.agent.AgentPersona
+import com.dika.voice.agent.AgentPersonaPrompt
 
 class AgentPersonaTest {
     @Test fun `fromId maps known ids and defaults to navigator`() {
@@ -62,9 +66,9 @@ class AgentPersonaTest {
     }
 
     @Test fun `prompt block carries gender line matching identity gender`() {
-        val male = AgentPersonaPrompt.block(AgentIdentity("Лео", AgentPersona.NAVIGATOR, TtsGender.MALE))
+        val male = AgentPersonaPrompt.block(AgentIdentity("Лео", AgentPersona.NAVIGATOR, VoiceGender.MALE))
         assertTrue(male.contains("\nТы говоришь о себе в мужском роде (сделал, включил)."))
-        val female = AgentPersonaPrompt.block(AgentIdentity("Лео", AgentPersona.NAVIGATOR, TtsGender.FEMALE))
+        val female = AgentPersonaPrompt.block(AgentIdentity("Лео", AgentPersona.NAVIGATOR, VoiceGender.FEMALE))
         assertTrue(female.contains("\nТы говоришь о себе в женском роде (сделала, включила)."))
     }
 
@@ -97,29 +101,29 @@ class AgentPersonaTest {
     private val canonical = listOf("Готово", "Не получилось", "Не понял", "Ошибка")
     private val masculinePast = Regex("""(?<![А-Яа-яЁё])(Выполнил|Сделал|сделал|Не расслышал|Не понял|Не разобрал|Сам)(?![А-Яа-яЁё])""")
 
-    private fun allSpoken(p: AgentPersona, g: TtsGender): Set<String> =
+    private fun allSpoken(p: AgentPersona, g: VoiceGender): Set<String> =
         canonical.flatMap { s -> (0 until 200).map { p.spokenPhrase(s, Random(it), g) } }.toSet()
 
     @Test fun `female gender never speaks a masculine past-tense form`() {
-        for (p in AgentPersona.entries) for (phrase in allSpoken(p, TtsGender.FEMALE)) {
+        for (p in AgentPersona.entries) for (phrase in allSpoken(p, VoiceGender.FEMALE)) {
             assertFalse(phrase, masculinePast.containsMatchIn(phrase))
         }
-        val snarky = allSpoken(AgentPersona.SNARKY, TtsGender.FEMALE)
+        val snarky = allSpoken(AgentPersona.SNARKY, VoiceGender.FEMALE)
         assertTrue(snarky.containsAll(listOf("Сделала. Чудо, да?", "Ну сделала, сделала.",
             "Опа, сработало. Сама в шоке.")))
-        assertTrue("Выполнила. Хорошей дороги." in allSpoken(AgentPersona.NAVIGATOR, TtsGender.FEMALE))
-        assertTrue("Не расслышала. Повтори, пожалуйста." in allSpoken(AgentPersona.NAVIGATOR, TtsGender.FEMALE))
+        assertTrue("Выполнила. Хорошей дороги." in allSpoken(AgentPersona.NAVIGATOR, VoiceGender.FEMALE))
+        assertTrue("Не расслышала. Повтори, пожалуйста." in allSpoken(AgentPersona.NAVIGATOR, VoiceGender.FEMALE))
     }
 
     @Test fun `male gender phrases are unchanged`() {
         val snarkyDone = setOf("Готово, блин.", "Сделал. Чудо, да?", "Есть. Не благодари.",
             "Ну сделал, сделал.", "Опа, сработало. Сам в шоке.")
-        val picked = (0 until 200).map { AgentPersona.SNARKY.spokenPhrase("Готово", Random(it), TtsGender.MALE) }
+        val picked = (0 until 200).map { AgentPersona.SNARKY.spokenPhrase("Готово", Random(it), VoiceGender.MALE) }
         assertEquals(snarkyDone, picked.toSet())
-        assertTrue("Выполнил. Хорошей дороги." in allSpoken(AgentPersona.NAVIGATOR, TtsGender.MALE))
-        assertTrue("Не понял, скажи иначе." in allSpoken(AgentPersona.NAVIGATOR, TtsGender.MALE))
+        assertTrue("Выполнил. Хорошей дороги." in allSpoken(AgentPersona.NAVIGATOR, VoiceGender.MALE))
+        assertTrue("Не понял, скажи иначе." in allSpoken(AgentPersona.NAVIGATOR, VoiceGender.MALE))
         assertEquals(AgentPersona.NAVIGATOR.spokenPhrase("Готово", Random(3)),
-            AgentPersona.NAVIGATOR.spokenPhrase("Готово", Random(3), TtsGender.MALE))
+            AgentPersona.NAVIGATOR.spokenPhrase("Готово", Random(3), VoiceGender.MALE))
     }
 
     @Test fun `seasonal personas include distinct prompts and gendered spoken pools`() {
@@ -131,14 +135,14 @@ class AgentPersonaTest {
         assertTrue(reindeerPrompt.contains("Добрый Олень"))
         assertTrue(
             "Врубила, всё ебашит. Скажи спасибо, что я сегодня трезвая... ну ладно, почти живая." in
-                allSpoken(AgentPersona.BAD_SANTA, TtsGender.FEMALE),
+                allSpoken(AgentPersona.BAD_SANTA, VoiceGender.FEMALE),
         )
-        assertTrue("Ой, я ушками прохлопала! Повтори, пожалуйста?" in allSpoken(AgentPersona.KIND_REINDEER, TtsGender.FEMALE))
+        assertTrue("Ой, я ушками прохлопала! Повтори, пожалуйста?" in allSpoken(AgentPersona.KIND_REINDEER, VoiceGender.FEMALE))
     }
 
     @Test fun `phrases follows gender for the precache`() {
-        assertTrue("Выполнила. Хорошей дороги." in AgentPersona.NAVIGATOR.phrases(TtsGender.FEMALE))
-        assertFalse("Выполнил. Хорошей дороги." in AgentPersona.NAVIGATOR.phrases(TtsGender.FEMALE))
+        assertTrue("Выполнила. Хорошей дороги." in AgentPersona.NAVIGATOR.phrases(VoiceGender.FEMALE))
+        assertFalse("Выполнил. Хорошей дороги." in AgentPersona.NAVIGATOR.phrases(VoiceGender.FEMALE))
         assertTrue("Выполнил. Хорошей дороги." in AgentPersona.NAVIGATOR.phrases())
     }
 }

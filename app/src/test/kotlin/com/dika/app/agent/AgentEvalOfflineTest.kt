@@ -12,6 +12,12 @@ import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.agent.AgentReply
+import com.dika.voice.agent.AgentToolCall
+import com.dika.voice.agent.AgentMessage
+import com.dika.voice.agent.AgentBackend
+import com.dika.voice.core.AgentOutcome
 
 /**
  * Wave 6, offline half: the eval set itself has to be valid before it is worth spending tokens
@@ -83,7 +89,7 @@ class AgentEvalOfflineTest {
             }
             val backend = FakeBackend(replies)
             val result = AgentOrchestrator(backend, tools).ask(case.utterance)
-            assertTrue(case.utterance, result is AgentResult.Answer)
+            assertTrue(case.utterance, result is AgentOutcome.Answer)
         }
         assertEquals(AgentEvalCases.ACT.map { it.tool }, calls)
     }
@@ -95,7 +101,7 @@ class AgentEvalOfflineTest {
         for (case in AgentEvalCases.NO_ACT) {
             val backend = FakeBackend(listOf(Result.success(AgentReply("Понял", emptyList()))))
             val result = AgentOrchestrator(backend, tools).ask(case.utterance)
-            assertEquals(case.utterance, "Понял", (result as AgentResult.Answer).text)
+            assertEquals(case.utterance, "Понял", (result as AgentOutcome.Answer).text)
         }
         // tools.execute is not stubbed at all: any call would fail the test with a mockk error.
     }
@@ -175,7 +181,7 @@ class AgentEvalOfflineTest {
             for ((index, turn) in conv.turns.withIndex()) {
                 val before = calls.size
                 val result = orchestrator.ask(turn.utterance)
-                assertTrue("${conv.name}#$index '${turn.utterance}': $result", result is AgentResult.Answer)
+                assertTrue("${conv.name}#$index '${turn.utterance}': $result", result is AgentOutcome.Answer)
                 val turnCalls = calls.subList(before, calls.size)
                 if (turn.tool == null) {
                     assertTrue("${conv.name}#$index expected words only, got ${turnCalls.map { it.name }}",

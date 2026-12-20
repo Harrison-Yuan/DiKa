@@ -40,6 +40,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.agent.AgentReply
+import com.dika.voice.agent.AgentToolCall
+import com.dika.voice.agent.AgentMessage
+import com.dika.voice.agent.AgentBackend
+import com.dika.voice.core.AgentOutcome
 
 /**
  * Regressions from the 2026-12-10 Leopard 3 live drive:
@@ -291,7 +297,7 @@ class VoiceNavigationRegressionTest {
         orch.ask("найди зарядки рядом")
         val reply = orch.ask("поехали во вторую")
 
-        assertTrue(reply is AgentResult.Answer)
+        assertTrue(reply is AgentOutcome.Answer)
         val navAction = dispatched.single { it.kind == "navigate" }
         val payload = org.json.JSONObject(navAction.payload!!)
         assertEquals(55.7620, payload.getDouble("lat"), 0.0001)

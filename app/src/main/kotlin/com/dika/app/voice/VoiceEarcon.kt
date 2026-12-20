@@ -2,17 +2,19 @@ package com.dika.app.voice
 
 import android.media.AudioManager
 import android.media.ToneGenerator
+import com.dika.voice.session.VoiceCues
+import com.dika.voice.tts.SherpaTtsEngine
 
 /** Short non-spoken confirmation/failure beeps. TTS responses are Spec 2. */
-class VoiceEarcon(private val volume: Int = 70) {
-    fun ok() = beep(ToneGenerator.TONE_PROP_ACK, 150)
-    fun start() = ok()
-    fun fail() = beep(ToneGenerator.TONE_PROP_NACK, 250)
+class VoiceEarcon(private val volume: Int = 70) : VoiceCues {
+    override fun ok() = beep(ToneGenerator.TONE_PROP_ACK, 150)
+    override fun start() = ok()
+    override fun fail() = beep(ToneGenerator.TONE_PROP_NACK, 250)
     /** Soft double-beep cue when an utterance is dropped while another turn is still running. */
-    fun busy() = beep(ToneGenerator.TONE_PROP_BEEP2, 80)
+    override fun busy() = beep(ToneGenerator.TONE_PROP_BEEP2, 80)
     /** Session-stop cue: distinct from ok() so switching the agent on and off are
      *  tellable apart by ear. */
-    fun off() = beep(ToneGenerator.TONE_PROP_BEEP, 150)
+    override fun off() = beep(ToneGenerator.TONE_PROP_BEEP, 150)
     private fun beep(tone: Int, ms: Int) {
         runCatching {
             val tg = toneGenerator()

@@ -4,7 +4,7 @@ import com.dika.app.cluster.ClusterProjectionManager
 import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.service.TrackingService
 import com.dika.app.split.SplitPair
-import com.dika.app.voice.AgentPersona
+import com.dika.voice.agent.AgentPersona
 import com.dika.app.voice.SeasonalPersonaUnlock
 
 /**

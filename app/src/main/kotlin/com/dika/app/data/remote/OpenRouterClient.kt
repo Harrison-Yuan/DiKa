@@ -1,6 +1,8 @@
 package com.dika.app.data.remote
 
 import android.util.Log
+import com.dika.voice.agent.LlmHttpException
+import com.dika.voice.agent.LlmTransport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -24,13 +26,10 @@ import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** HTTP-level failure from an OpenAI-compatible endpoint; [code] lets callers tell auth/limit/server errors apart. */
-class LlmHttpException(val code: Int) : IOException("LLM HTTP $code")
-
 @Singleton
 class OpenRouterClient @Inject constructor(
     private val httpClient: OkHttpClient
-) {
+) : LlmTransport {
     companion object {
         private const val TAG = "OpenRouterClient"
         private const val BASE_URL = "https://openrouter.ai/api/v1"
@@ -41,7 +40,7 @@ class OpenRouterClient @Inject constructor(
     }
 
     /** Warms a pooled connection to the LLM host before the turn's first request, see [HttpPrewarm]. */
-    fun prewarm(baseUrl: String) = HttpPrewarm.fire(httpClient, baseUrl)
+    override fun prewarm(baseUrl: String) = HttpPrewarm.fire(httpClient, baseUrl)
 
     /**
      * Fetches a model list from any OpenAI-compatible endpoint (not just OpenRouter).
@@ -149,13 +148,13 @@ class OpenRouterClient @Inject constructor(
      * as Result.failure — unlike [chat], the agent needs to voice the error.
      */
     @Suppress("TooGenericExceptionCaught")
-    suspend fun chatRaw(
+    override suspend fun chatRaw(
         baseUrl: String,
         apiKey: String,
         modelId: String,
         messages: JSONArray,
         tools: JSONArray?,
-        extras: JSONObject? = null,
+        extras: JSONObject?,
     ): Result<JSONObject> = withContext(Dispatchers.IO) {
         val request = try {
             val payload = buildPayload(modelId, messages, tools, stream = false, extras = extras)
@@ -213,13 +212,13 @@ class OpenRouterClient @Inject constructor(
      *  (choices[0].message equivalent), with content deltas forwarded to [onDelta] as they
      *  arrive. After the first tool_calls fragment content is no longer forwarded (a tool
      *  round must not be spoken), but it is still accumulated into the returned message. */
-    suspend fun chatStream(
+    override suspend fun chatStream(
         baseUrl: String,
         apiKey: String,
         modelId: String,
         messages: JSONArray,
         tools: JSONArray?,
-        extras: JSONObject? = null,
+        extras: JSONObject?,
         onDelta: (String) -> Unit,
     ): Result<JSONObject> = withContext(Dispatchers.IO) {
         runCatching {

@@ -5,17 +5,17 @@ import android.content.pm.PackageManager
 import android.provider.Settings
 import com.dika.app.camera.BlindSpotPreferences
 import com.dika.app.data.repository.SettingsRepository
+import com.dika.app.data.settings.voiceSettingsOf
 import com.dika.app.data.vehicle.HelperBootstrap
 import com.dika.app.data.vehicle.HelperClient
 import com.dika.app.ui.widget.WidgetController
 import com.dika.app.ui.widget.WidgetPreferences
-import com.dika.app.voice.AsrModels
-import com.dika.app.voice.TtsModelManager
-import com.dika.app.voice.TtsVoiceCatalog
-import com.dika.app.voice.VoiceLanguage
-import com.dika.app.voice.recognitionReadyFor
-import com.dika.app.voice.online.OnlineVoiceCatalog
-import com.dika.app.voice.online.TtsRouter
+import com.dika.voice.asr.AsrModels
+import com.dika.voice.tts.TtsModelManager
+import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.asr.recognitionReadyFor
+import com.dika.voice.tts.online.OnlineVoiceCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -29,18 +29,18 @@ class AndroidPostRestoreProbes(
     private val ttsModelManager: TtsModelManager,
 ) : PostRestoreProbes {
 
+    private val voiceSettings = voiceSettingsOf(context)
+
     override suspend fun toggles(): RestoredToggles {
         // Voice/TTS: the "voice" prefs mirror is what VoiceGate and the key service read.
-        val voice = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        val config = voiceSettings.read()
         return RestoredToggles(
             widget = WidgetPreferences(context).isEnabled(),
             blindSpot = BlindSpotPreferences(context).enabled,
-            voice = voice.getBoolean(
-                SettingsRepository.KEY_VOICE_ENABLED, SettingsRepository.DEFAULT_VOICE_ENABLED),
-            tts = voice.getBoolean(SettingsRepository.KEY_TTS_ENABLED, true),
-            ttsOffline = voice.getString("tts_source", TtsRouter.OFFLINE) !in ONLINE_TTS_SOURCES,
-            ttsVoiceId = voice.getString("tts_voice", TtsModelManager.DEFAULT_VOICE_ID)
-                ?: TtsModelManager.DEFAULT_VOICE_ID,
+            voice = config.voiceEnabled,
+            tts = config.ttsEnabled,
+            ttsOffline = config.onlineVoiceSource !in ONLINE_TTS_SOURCES,
+            ttsVoiceId = config.offlineVoiceId ?: TtsModelManager.DEFAULT_VOICE_ID,
             nativeAssistantDisabled =
                 settingsRepository.getString(SettingsRepository.KEY_DISABLE_NATIVE_ASSISTANT, "") == "true",
         )
@@ -52,8 +52,7 @@ class AndroidPostRestoreProbes(
         context.checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED
 
     override fun asrModelReady(): Boolean {
-        val voice = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
-        val lang = VoiceLanguage.fromCode(voice.getString(VoiceLanguage.PREF_KEY, null))
+        val lang = VoiceLanguage.fromCode(voiceSettings.read().language.value)
         return recognitionReadyFor(lang, asrModels)
     }
 

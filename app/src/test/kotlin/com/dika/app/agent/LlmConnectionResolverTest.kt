@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import com.dika.voice.agent.LlmConnection
 
 class LlmConnectionResolverTest {
 

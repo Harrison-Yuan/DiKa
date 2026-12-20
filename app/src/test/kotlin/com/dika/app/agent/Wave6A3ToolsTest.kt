@@ -56,11 +56,11 @@ import com.dika.app.helper.dtc.TpmsWire
 import com.dika.app.ui.tech.TyrePressureUnit
 import com.dika.app.ui.theme.ThemeMode
 import com.dika.app.ui.theme.ThemeModeController
-import com.dika.app.voice.AgentIdentity
-import com.dika.app.voice.AgentPersona
-import com.dika.app.voice.TtsGender
+import com.dika.voice.agent.AgentIdentity
+import com.dika.voice.agent.AgentPersona
+
 import com.dika.app.voice.VoiceGate
-import com.dika.app.voice.VoiceLanguage
+import com.dika.voice.core.VoiceLanguage
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -76,6 +76,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.dika.voice.core.VoiceGender
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.agent.AgentReply
+import com.dika.voice.agent.AgentToolCall
+import com.dika.voice.agent.AgentMessage
+import com.dika.voice.agent.AgentBackend
+import com.dika.voice.core.AgentOutcome
+import com.dika.voice.core.ToolOutcome
 
 /**
  * Wave 6A RED tests for Voice Agent A3 v5.0 tools:
@@ -164,7 +172,7 @@ class Wave6A3ToolsTest {
         return AgentOrchestrator(
             backend = backend,
             tools = toolsMock,
-            identity = { AgentIdentity("", AgentPersona.NAVIGATOR, TtsGender.MALE, VoiceLanguage.RU) },
+            identity = { AgentIdentity("", AgentPersona.NAVIGATOR, VoiceGender.MALE, VoiceLanguage.RU) },
         ).also { it.nowMs = { NOW_MS } }
     }
 
@@ -292,9 +300,9 @@ class Wave6A3ToolsTest {
         val playBackend = FakeBackend(ArrayDeque(listOf(
             Result.success(AgentReply(null, listOf(AgentToolCall("c1", "media_control", """{"action":"play"}""")))),
         )))
-        val playRes = orchestrator(playBackend, toolsMock).ask("включи музыку") as AgentResult.Answer
+        val playRes = orchestrator(playBackend, toolsMock).ask("включи музыку") as AgentOutcome.Answer
         assertEquals(1, playBackend.requests.size)
-        assertEquals(listOf(AgentToolOutcome("media_control", true)), playRes.tools)
+        assertEquals(listOf(ToolOutcome("media_control", true)), playRes.tools)
 
         coEvery { toolsMock.execute(match { it.name == "media_control" }, any()) } returns
             """{"playing":true,"title":"Группа крови","artist":"Кино"}"""
@@ -302,7 +310,7 @@ class Wave6A3ToolsTest {
             Result.success(AgentReply(null, listOf(AgentToolCall("c2", "media_control", """{"action":"now_playing"}""")))),
             Result.success(AgentReply("Сейчас играет Группа крови.", emptyList())),
         )))
-        val npRes = orchestrator(npBackend, toolsMock).ask("что играет") as AgentResult.Answer
+        val npRes = orchestrator(npBackend, toolsMock).ask("что играет") as AgentOutcome.Answer
         assertEquals(2, npBackend.requests.size)
         assertEquals("Сейчас играет Группа крови.", npRes.text)
     }

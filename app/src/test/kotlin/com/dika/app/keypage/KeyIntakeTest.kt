@@ -5,7 +5,7 @@ import com.dika.app.agent.LlmConnectionCheck
 import com.dika.app.agent.LlmConnectionResolver
 import com.dika.app.data.local.LocalePreferences
 import com.dika.app.data.local.dao.FakeSettingsDao
-import com.dika.app.data.remote.LlmHttpException
+import com.dika.voice.agent.LlmHttpException
 import com.dika.app.data.remote.OpenRouterClient
 import com.dika.app.data.repository.SettingsRepository
 import io.mockk.coEvery

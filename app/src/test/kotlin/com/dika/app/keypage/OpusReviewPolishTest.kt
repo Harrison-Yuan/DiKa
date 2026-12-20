@@ -3,7 +3,7 @@ package com.dika.app.keypage
 import android.content.Context
 import android.os.Debug
 import androidx.test.core.app.ApplicationProvider
-import com.dika.app.agent.DriverMemory
+import com.dika.voice.agent.DriverMemory
 import com.dika.app.cluster.SteeringWheelKeyService
 import com.dika.app.data.autoservice.AdbVerdict
 import com.dika.app.data.autoservice.AdbVerdictMonitor
@@ -23,7 +23,7 @@ import com.dika.app.data.setup.SetupPresetParseResult
 import com.dika.app.data.setup.SetupValue
 import com.dika.app.media.MediaSessionListenerService
 import com.dika.app.ui.settings.StatusMonitorViewModel
-import com.dika.app.voice.DriverPreferenceResolver
+import com.dika.voice.nlu.DriverPreferenceResolver
 import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just
@@ -255,7 +255,7 @@ class OpusReviewPolishTest {
             "主驾座椅加热3档",
             DriverPreferenceResolver.applyToOfflineCommand(
                 "主驾座椅加热1档",
-                memory,
+                memory.slot(DriverMemory.Slot.CLIMATE_PREF), memory.slot(DriverMemory.Slot.SEAT_PREF),
                 transcript = "включи ещё раз подогрев сиденья",
             ),
         )
@@ -264,7 +264,7 @@ class OpusReviewPolishTest {
             "主驾座椅加热3档",
             DriverPreferenceResolver.applyToOfflineCommand(
                 "主驾座椅加热1档",
-                memory,
+                memory.slot(DriverMemory.Slot.CLIMATE_PREF), memory.slot(DriverMemory.Slot.SEAT_PREF),
                 transcript = "turn on seat heat for 5 min",
             ),
         )
@@ -272,7 +272,7 @@ class OpusReviewPolishTest {
             "主驾座椅加热1档",
             DriverPreferenceResolver.applyToOfflineCommand(
                 "主驾座椅加热1档",
-                memory,
+                memory.slot(DriverMemory.Slot.CLIMATE_PREF), memory.slot(DriverMemory.Slot.SEAT_PREF),
                 transcript = "включи подогрев сиденья на минимум",
             ),
         )
@@ -280,7 +280,7 @@ class OpusReviewPolishTest {
             "主驾座椅加热1档",
             DriverPreferenceResolver.applyToOfflineCommand(
                 "主驾座椅加热1档",
-                memory,
+                memory.slot(DriverMemory.Slot.CLIMATE_PREF), memory.slot(DriverMemory.Slot.SEAT_PREF),
                 transcript = "Enciende la calefacción del asiento al mínimo",
             ),
         )

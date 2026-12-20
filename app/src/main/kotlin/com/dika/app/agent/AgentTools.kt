@@ -63,6 +63,7 @@ import com.dika.app.data.remote.InsightsManager
 import com.dika.app.data.remote.OpenRouterClient
 import com.dika.app.data.repository.PlaceRepository
 import com.dika.app.data.repository.SettingsRepository
+import com.dika.app.data.settings.voiceSettingsOf
 import com.dika.app.data.tpms.TpmsRepository
 import com.dika.app.data.trips.TripCounterResets
 import com.dika.app.data.vehicle.CommandTranslator
@@ -92,8 +93,8 @@ import com.dika.app.ui.theme.ThemeMode
 import com.dika.app.ui.theme.ThemeModeController
 import com.dika.app.voice.VoiceCommandLabels
 import com.dika.app.voice.VoiceGate
-import com.dika.app.voice.VoiceLanguage
-import com.dika.app.voice.VoiceOverlayText
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.core.VoiceOverlayText
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -117,6 +118,14 @@ import com.dika.app.split.SplitStartResult
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.roundToInt
+import com.dika.voice.agent.DriverMemory
+import com.dika.voice.agent.RememberResult
+import com.dika.voice.agent.LlmConnection
+import com.dika.voice.agent.AgentToolbox
+import com.dika.voice.agent.AgentToolCall
+import com.dika.voice.agent.DayMemory
+import com.dika.voice.agent.AgentToolErrorCode
+import com.dika.voice.agent.LlmAgentBackend
 
 /**
  * Tool registry + executor for the voice agent. Tools are the ONLY surface the
@@ -143,7 +152,9 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
     private val chargerSearchClient: ChargerSearchClient,
     private val insightsManager: InsightsManager,
     private val llmConnections: LlmConnectionResolver,
-) {
+) : AgentToolbox {
+    private val voiceSettings = voiceSettingsOf(context)
+
     // Split-screen dependencies are not in the @Inject constructor to avoid updating
     // every existing test file. Hilt injects them via method injection after construction;
     // tests that cover split_screen call injectSplit() directly.
@@ -188,8 +199,8 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         dayMemory = memory
     }
 
-    /** Callback wired by [AgentOrchestrator] to drop active conversation history on forget_fact(all=true). */
-    internal var onForgetAllHistory: (() -> Unit)? = null
+    /** Callback wired by AgentOrchestrator to drop active conversation history on forget_fact(all=true). */
+    override var onForgetAllHistory: (() -> Unit)? = null
 
     // Same method-injection reason as splitPrefs above. Null until Hilt injects it; get_vehicle_state
     // then falls back to the old dev=1006 drive_mode mapping (see driveModeName below).
@@ -442,7 +453,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
     }
 
     @Suppress("RedundantSuspendModifier") // kept suspend for caller and test compatibility
-    suspend fun schemas(includeAutomationTools: Boolean = true): JSONArray =
+    override suspend fun schemas(includeAutomationTools: Boolean): JSONArray =
         agentToolSchemas(includeAutomationTools, currentVoiceLanguage())
 
     // runCatching swallows CancellationException (it is an Exception subtype), which would turn
@@ -463,7 +474,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
 
     // The single tool-name dispatch table is easier to audit in one place.
     @Suppress("LongMethod", "CyclomaticComplexMethod")
-    suspend fun execute(call: AgentToolCall, allowAutomationTools: Boolean = true): String {
+    override suspend fun execute(call: AgentToolCall, allowAutomationTools: Boolean): String {
         val args = runCatchingCancellable { JSONObject(call.arguments.ifBlank { "{}" }) }
             .getOrElse { return badArgsError() }
         // Last-resort net: every branch already has its own runCatching guards for specific
@@ -1531,10 +1542,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
     )
 
     private fun currentVoiceLanguage(): VoiceLanguage = runCatching {
-        VoiceLanguage.fromCode(
-            context.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                .getString(VoiceLanguage.PREF_KEY, null),
-        )
+        VoiceLanguage.fromCode(voiceSettings.read().language.value)
     }.getOrDefault(VoiceLanguage.DEFAULT)
 
     private fun isZh(): Boolean = currentVoiceLanguage() == VoiceLanguage.ZH

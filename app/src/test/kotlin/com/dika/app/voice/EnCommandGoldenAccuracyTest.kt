@@ -3,6 +3,8 @@ package com.dika.app.voice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.dika.voice.nlu.VoiceLangPack
+import com.dika.voice.nlu.VoiceNormalizer
 
 /**
  * Every row of the English golden corpus: danger rows and spoken shares never open any window

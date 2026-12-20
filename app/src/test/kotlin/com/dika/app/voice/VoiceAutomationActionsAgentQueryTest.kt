@@ -1,9 +1,16 @@
 package com.dika.app.voice
+import com.dika.voice.session.VoiceController
+
+import com.dika.voice.core.VoiceLanguage
+
+import com.dika.voice.core.VoiceOverlayText
+
+import com.dika.voice.core.AgentErrorCode
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.dika.app.agent.AgentOrchestrator
-import com.dika.app.agent.AgentResult
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.core.AgentOutcome
 import com.dika.app.data.local.LocalePreferences
 import com.dika.app.util.AppStrings
 import io.mockk.coEvery
@@ -22,6 +29,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import com.dika.voice.input.MediaDuck
+import com.dika.voice.tts.TtsEngine
 
 // Robolectric: the refusal reasons come from the app strings, the Russian texts below are the real ones.
 @RunWith(RobolectricTestRunner::class)
@@ -39,6 +48,7 @@ class VoiceAutomationActionsAgentQueryTest {
     @After fun restoreLanguage() = lang("ru")
 
     // Factory duplicated from VoiceAutomationActionsSpeakTest — duplication in tests is fine.
+    @Suppress("LongParameterList")
     private fun makeActions(
         ttsEnabled: Boolean = true,
         voiceEnabled: Boolean = true,
@@ -48,7 +58,7 @@ class VoiceAutomationActionsAgentQueryTest {
             every { speaking } returns MutableStateFlow(false)
             every { speak(any()) } returns speakOk
         },
-        audioCapture: AudioCapture = mockk(relaxed = true),
+        mediaDuck: MediaDuck = mockk(relaxed = true),
         orchestrator: AgentOrchestrator = mockk(relaxed = true),
     ): Pair<VoiceAutomationActions, TtsEngine> {
         val gate = mockk<VoiceGate>()
@@ -59,7 +69,7 @@ class VoiceAutomationActionsAgentQueryTest {
         every { controller.sessionActive() } returns listening
         val actions = VoiceAutomationActions(
             ttsEngine = ttsEngine,
-            audioCapture = audioCapture,
+            mediaDuck = mediaDuck,
             gate = gate,
             agentOrchestrator = dagger.Lazy { orchestrator },
             voiceController = dagger.Lazy { controller },
@@ -74,7 +84,7 @@ class VoiceAutomationActionsAgentQueryTest {
 
     @Test fun `answer is spoken and reported as success`() = runTest {
         val orch = mockk<AgentOrchestrator>()
-        coEvery { orch.askDetached("сводка погоды") } returns AgentResult.Answer("Солнечно", emptyList())
+        coEvery { orch.askDetached("сводка погоды") } returns AgentOutcome.Answer("Солнечно", emptyList())
         val (actions, tts) = makeActions(orchestrator = orch)
         val r = actions.agentQuery("сводка погоды")
         assertTrue(r.success)
@@ -83,7 +93,7 @@ class VoiceAutomationActionsAgentQueryTest {
 
     @Test fun `agent without a key maps to failure with reason`() = runTest {
         val orch = mockk<AgentOrchestrator>()
-        coEvery { orch.askDetached(any()) } returns AgentResult.Disabled
+        coEvery { orch.askDetached(any()) } returns AgentOutcome.Disabled
         val (actions, _) = makeActions(orchestrator = orch)
         val r = actions.agentQuery("тест")
         assertFalse(r.success)
@@ -101,14 +111,17 @@ class VoiceAutomationActionsAgentQueryTest {
 
     @Test fun `agent error message is surfaced as the failure reason`() = runTest {
         val orch = mockk<AgentOrchestrator>()
-        coEvery { orch.askDetached(any()) } returns AgentResult.Error("Нет связи с сервером, скажи простую команду")
+        coEvery { orch.askDetached(any()) } returns AgentOutcome.Error(AgentErrorCode.NO_CONNECTION)
         val (actions, _) = makeActions(orchestrator = orch)
-        assertEquals("Нет связи с сервером, скажи простую команду", actions.agentQuery("тест").reason)
+        assertEquals(
+            VoiceOverlayText.agentError(AgentErrorCode.NO_CONNECTION, VoiceLanguage.fromCode(strings.languageTag)),
+            actions.agentQuery("тест").reason,
+        )
     }
 
     @Test fun `cooldown blocks a second query and lets it pass after the window`() = runTest {
         val orch = mockk<AgentOrchestrator>()
-        coEvery { orch.askDetached(any()) } returns AgentResult.Answer("ок", emptyList())
+        coEvery { orch.askDetached(any()) } returns AgentOutcome.Answer("ок", emptyList())
         val (actions, _) = makeActions(orchestrator = orch)
         var clock = 1_000_000L
         actions.nowMs = { clock }
@@ -121,7 +134,7 @@ class VoiceAutomationActionsAgentQueryTest {
 
     @Test fun `prompt is trimmed to the length cap`() = runTest {
         val orch = mockk<AgentOrchestrator>()
-        coEvery { orch.askDetached(any()) } returns AgentResult.Answer("ок", emptyList())
+        coEvery { orch.askDetached(any()) } returns AgentOutcome.Answer("ок", emptyList())
         val (actions, _) = makeActions(orchestrator = orch)
         actions.agentQuery("а".repeat(2_000))
         coVerify { orch.askDetached(match { it.length == VoiceAutomationActions.MAX_PROMPT_CHARS }) }
@@ -136,20 +149,20 @@ class VoiceAutomationActionsAgentQueryTest {
 
     // Race condition: session becomes active WHILE the agent query is in flight.
     // The agent returns an answer, but speakGuarded must detect listening=true and drop it
-    // WITHOUT calling ttsEngine.speak() or audioCapture.duckMusic().
+    // WITHOUT calling ttsEngine.speak() or mediaDuck.duckMusic().
     @Test fun `answer arrives while live session became active mid-query - speech is dropped`() = runTest {
         val listeningFlow = MutableStateFlow(false)
         val tts = mockk<TtsEngine>(relaxed = true) {
             every { speaking } returns MutableStateFlow(false)
             every { speak(any()) } returns true
         }
-        val capture = mockk<AudioCapture>(relaxed = true)
+        val capture = mockk<MediaDuck>(relaxed = true)
         val orch = mockk<AgentOrchestrator>()
         // Flip listening=true before returning the answer, simulating a session that started
         // while the LLM call was in flight.
         coEvery { orch.askDetached(any()) } coAnswers {
             listeningFlow.value = true
-            AgentResult.Answer("Ответ агента", emptyList())
+            AgentOutcome.Answer("Ответ агента", emptyList())
         }
         val gate = mockk<VoiceGate>()
         every { gate.isEnabled() } returns true
@@ -160,7 +173,7 @@ class VoiceAutomationActionsAgentQueryTest {
         every { controller.sessionActive() } answers { listeningFlow.value }
         val actions = VoiceAutomationActions(
             ttsEngine = tts,
-            audioCapture = capture,
+            mediaDuck = capture,
             gate = gate,
             agentOrchestrator = dagger.Lazy { orch },
             voiceController = dagger.Lazy { controller },
@@ -184,7 +197,7 @@ class VoiceAutomationActionsAgentQueryTest {
         val orch = mockk<AgentOrchestrator>()
         coEvery { orch.askDetached(any()) } coAnswers {
             delay(120_000L) // exceeds AGENT_QUERY_TIMEOUT_MS (60 s) under virtual time
-            AgentResult.Answer("никогда", emptyList())
+            AgentOutcome.Answer("никогда", emptyList())
         }
         val (actions, _) = makeActions(orchestrator = orch)
         var clock = 1_000_000L
@@ -206,11 +219,11 @@ class VoiceAutomationActionsAgentQueryTest {
     @Test fun `refusals follow the app language`() = runTest {
         lang("en")
         val disabled = mockk<AgentOrchestrator>()
-        coEvery { disabled.askDetached(any()) } returns AgentResult.Disabled
+        coEvery { disabled.askDetached(any()) } returns AgentOutcome.Disabled
         val slow = mockk<AgentOrchestrator>()
         coEvery { slow.askDetached(any()) } coAnswers {
             delay(120_000L)
-            AgentResult.Answer("never", emptyList())
+            AgentOutcome.Answer("never", emptyList())
         }
         val (timed, _) = makeActions(orchestrator = slow)
         timed.nowMs = { 1_000_000L }

@@ -22,6 +22,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.agent.AgentToolCall
 
 class AgentToolsHomeWorkTest {
 
@@ -134,7 +136,7 @@ class AgentToolsHomeWorkTest {
         )
         coEvery { dispatcher.dispatch(any(), any()) } returns DispatchResult(true)
 
-        val homeRoute = tools.routeHomeWork("home", go = true, language = com.dika.app.voice.VoiceLanguage.ES)
+        val homeRoute = tools.routeHomeWork("home", go = true, language = com.dika.voice.core.VoiceLanguage.ES)
         assertTrue(homeRoute.viaPlace)
         assertNull(homeRoute.error)
         coVerify { dispatcher.dispatch(match {
@@ -145,7 +147,7 @@ class AgentToolsHomeWorkTest {
         coEvery { places.getAllSnapshot() } returns listOf(
             PlaceEntity(name = "Trabajo", lat = 40.4531, lon = -3.6883, radiusM = 100),
         )
-        val workRoute = tools.routeHomeWork("work", go = false, language = com.dika.app.voice.VoiceLanguage.ES)
+        val workRoute = tools.routeHomeWork("work", go = false, language = com.dika.voice.core.VoiceLanguage.ES)
         assertTrue(workRoute.viaPlace)
         assertNull(workRoute.error)
     }
@@ -156,7 +158,7 @@ class AgentToolsHomeWorkTest {
             PlaceEntity(name = "Casa", lat = 40.4168, lon = -3.7038, radiusM = 100),
             PlaceEntity(name = "Home", lat = 51.5074, lon = -0.1278, radiusM = 100),
         )
-        val enHome = tools.routeHomeWork("home", go = true, language = com.dika.app.voice.VoiceLanguage.EN)
+        val enHome = tools.routeHomeWork("home", go = true, language = com.dika.voice.core.VoiceLanguage.EN)
         assertTrue(enHome.viaPlace)
         coVerify { dispatcher.dispatch(match {
             val p = JSONObject(it.payload!!)
@@ -166,7 +168,7 @@ class AgentToolsHomeWorkTest {
         coEvery { places.getAllSnapshot() } returns listOf(
             PlaceEntity(name = "Casa", lat = 40.4168, lon = -3.7038, radiusM = 100),
         )
-        val enFallback = tools.routeHomeWork("home", go = true, language = com.dika.app.voice.VoiceLanguage.EN)
+        val enFallback = tools.routeHomeWork("home", go = true, language = com.dika.voice.core.VoiceLanguage.EN)
         assertEquals(false, enFallback.viaPlace)
     }
 }

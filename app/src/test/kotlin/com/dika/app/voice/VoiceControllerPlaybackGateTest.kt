@@ -1,14 +1,23 @@
 package com.dika.app.voice
+import com.dika.voice.session.VoiceJournalEntry
+import com.dika.voice.session.VoiceJournal
+import com.dika.voice.session.FrameMark
+import com.dika.voice.session.VoiceController
+
+import com.dika.voice.input.MediaDuck
 
 import android.content.Context
 import com.dika.app.R
-import com.dika.app.agent.AgentOrchestrator
-import com.dika.app.agent.AgentResult
-import com.dika.app.agent.AgentToolOutcome
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.core.AgentOutcome
+import com.dika.voice.core.ToolOutcome
 import com.dika.app.data.automation.ActionDispatcher
 import com.dika.app.data.automation.AutomationEngine
 import com.dika.app.data.local.entity.ActionDef
+import com.dika.app.diagnostics.Trace
+import com.dika.app.diagnostics.TraceArea
 import com.dika.app.diagnostics.TraceRecorder
+import com.dika.voice.asr.AsrTelemetry
 import com.dika.app.util.appStringsOver
 import io.mockk.clearMocks
 import io.mockk.coEvery
@@ -33,9 +42,21 @@ import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
+import com.dika.voice.input.AudioCapture
+import com.dika.voice.input.SelfEchoFilter
+import com.dika.voice.input.MicFrame
+import com.dika.voice.asr.AsrModelManager
+import com.dika.voice.asr.SherpaAsrEngine
+import com.dika.voice.asr.RecognizerHandle
+import com.dika.voice.asr.VadHandle
+import com.dika.voice.nlu.VoiceRefusal
+import com.dika.voice.tts.TtsEngine
+import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.agent.AgentIdentity
+import com.dika.voice.agent.AgentPersona
 
 /**
- * The mic gate while the agent is speaking, through the real GigaAmAsrEngine control flow
+ * The mic gate while the agent is speaking, through the real SherpaAsrEngine control flow
  * (PCM -> VAD -> decode, one frame at a time) over fake VadHandle/RecognizerHandle. The test
  * plays the capture thread: [Rig.capture] marks a frame with the controller's capture-time
  * mark on a test clock and queues it, the session consumes the queue at its own pace. No
@@ -145,7 +166,7 @@ class VoiceControllerPlaybackGateTest {
     private fun <T> await(flow: Flow<T>, condition: (T) -> Boolean): T =
         runBlocking { withTimeout(WAIT_MS) { flow.first(condition) } }
 
-    private fun orchestrator(answer: AgentResult = AgentResult.Disabled) = mockk<AgentOrchestrator>().also {
+    private fun orchestrator(answer: AgentOutcome = AgentOutcome.Disabled) = mockk<AgentOrchestrator>().also {
         coEvery { it.ask(any(), any(), any()) } returns answer
         coEvery { it.noteAction(any()) } returns Unit
         coEvery { it.expectsFollowUp() } returns false
@@ -159,10 +180,11 @@ class VoiceControllerPlaybackGateTest {
     ): Rig {
         val vad = FakeVad()
         val recognizer = FakeRecognizer(phrases)
-        val asr = GigaAmAsrEngine(
-            mockk<GigaAmModelManager>(relaxed = true).also { every { it.isReady() } returns true },
+        val asr = SherpaAsrEngine(
+            mockk<AsrModelManager>(relaxed = true).also { every { it.isReady() } returns true },
             recognizerFactory = { recognizer },
             vadFactory = { vad },
+            telemetry = AsrTelemetry { what, fields -> Trace.event(TraceArea.VOICE, what, *fields.toTypedArray()) },
         )
         val mic = Channel<MicFrame<Any?>>(Channel.UNLIMITED)
         val mark = CompletableDeferred<(ShortArray) -> Any?>()
@@ -191,11 +213,10 @@ class VoiceControllerPlaybackGateTest {
         val earcon = mockk<VoiceEarcon>(relaxed = true)
         val dispatcher = mockk<ActionDispatcher>(relaxed = true)
         val journal = VoiceJournal()
-        val controller = VoiceController(audioCapture, dispatcher, earcon, gate,
+        val controller = testVoiceController(audioCapture, mockk<MediaDuck>(relaxed = true), dispatcher, earcon, gate,
             mockk<AutomationEngine>(relaxed = true), resolver, orchestrator, context,
             tts, journal, asr,
             agentIdentity = { AgentIdentity("Лео", AgentPersona.NAVIGATOR) },
-            selectedTtsVoice = { TtsVoiceCatalog.byId("aishell3-m") },
             appStrings = appStringsOver(context),
             echoFilter = SelfEchoFilter(now = { now }))
         controller.clock = { now }
@@ -359,7 +380,7 @@ class VoiceControllerPlaybackGateTest {
 
     @Test fun `neither a long thinking phase nor a long answer eats the driver's wait after the turn`() {
         val askStarted = CompletableDeferred<Unit>()
-        val answer = CompletableDeferred<AgentResult>()
+        val answer = CompletableDeferred<AgentOutcome>()
         val orchestrator = orchestrator()
         coEvery { orchestrator.ask(any(), any(), any()) } coAnswers {
             askStarted.complete(Unit)
@@ -372,7 +393,7 @@ class VoiceControllerPlaybackGateTest {
         val turn = r.controller.routingJobForTest()!!
         r.silence(250) // 25 s of the agent thinking
         r.sync()
-        answer.complete(AgentResult.Answer("Заряд восемьдесят процентов."))
+        answer.complete(AgentOutcome.Answer("Заряд восемьдесят процентов."))
         runBlocking { withTimeout(WAIT_MS) { turn.join() } }
 
         audible = true
@@ -431,11 +452,11 @@ class VoiceControllerPlaybackGateTest {
         var asks = 0
         coEvery { orchestrator.ask(any(), any(), any()) } coAnswers {
             if (++asks == 1) {
-                AgentResult.Answer("Включаю.", listOf(AgentToolOutcome("play_music", true)))
+                AgentOutcome.Answer("Включаю.", listOf(ToolOutcome("play_music", true)))
             } else {
                 nextAsk.complete(Unit)
                 CompletableDeferred<Unit>().await() // a slow tool round
-                AgentResult.Disabled
+                AgentOutcome.Disabled
             }
         }
         val r = rig(orchestrator, ttsEnabled = true)
@@ -462,7 +483,7 @@ class VoiceControllerPlaybackGateTest {
     // --- Capture-time echo check across slow recognition ---
 
     @Test fun `C1 one-word echo captured right after gate opens stays filtered after 3s decode`() {
-        val orchestrator = orchestrator(AgentResult.Answer("Окна закрыты"))
+        val orchestrator = orchestrator(AgentOutcome.Answer("Окна закрыты"))
         val r = rig(orchestrator, ttsEnabled = true)
 
         r.askAgent("что с окнами")
@@ -492,7 +513,7 @@ class VoiceControllerPlaybackGateTest {
     }
 
     @Test fun `C2 one-word command captured 2s after playback end is routed after 3s decode`() {
-        val orchestrator = orchestrator(AgentResult.Answer("Окна закрыты"))
+        val orchestrator = orchestrator(AgentOutcome.Answer("Окна закрыты"))
         val r = rig(orchestrator, ttsEnabled = true)
 
         r.askAgent("что с окнами")
@@ -523,7 +544,7 @@ class VoiceControllerPlaybackGateTest {
     // The capture age is taken when the echo check runs, so a slow start of the routing turn
     // (dispatch, overlay update) does not push the phrase past the single-word window.
     @Test fun `C3 one-word echo stays filtered when the routing turn starts late`() {
-        val orchestrator = orchestrator(AgentResult.Answer("Окна закрыты"))
+        val orchestrator = orchestrator(AgentOutcome.Answer("Окна закрыты"))
         val r = rig(orchestrator, ttsEnabled = true)
 
         r.askAgent("что с окнами")

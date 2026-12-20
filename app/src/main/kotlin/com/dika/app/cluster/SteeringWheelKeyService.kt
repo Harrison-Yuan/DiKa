@@ -13,7 +13,7 @@ import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import com.dika.app.data.autoservice.AdbRestorePreferencesImpl
 import com.dika.app.data.autoservice.WifiDebuggingDialogAutoAllow
-import com.dika.app.data.repository.SettingsRepository
+import com.dika.app.data.settings.voiceSettingsOf
 import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceArea
 import com.dika.app.media.KnobPlayPause
@@ -29,6 +29,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import com.dika.voice.input.DEFAULT_VOICE_KEYCODE
+import com.dika.voice.input.VoiceKeyDecision
+import com.dika.voice.input.voiceDecision
+import com.dika.voice.input.voiceCompanionsFromCsv
 
 /**
  * False for a key that types text (digits, letters, punctuation, numpad): the a11y filter also
@@ -61,6 +65,7 @@ private val TEXT_KEYS_OUTSIDE_RANGES = setOf(81, 216, 217)
 class SteeringWheelKeyService : AccessibilityService() {
 
     private var cachedEntryPoint: ClusterEntryPoint? = null
+    private val voiceSettings by lazy { voiceSettingsOf(applicationContext) }
     // Start of the companion window of the key in capturedKey (isLearnCompanion, learnWindowAnchor).
     private var learnCaptureAtMs = 0L
     // The split key's toggle runs here; the start itself runs in SplitSessionManager's own scope.
@@ -117,13 +122,7 @@ class SteeringWheelKeyService : AccessibilityService() {
         learnVerdict(event, isDown)?.let { return it }
         // Voice check: runs after learn-mode, before star decision. Returns true only when voice is
         // enabled and the configured voice key is pressed (isDown). Non-voice keys fall through.
-        val voicePrefs = applicationContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-        val voiceEnabled = voicePrefs.getBoolean(
-            SettingsRepository.KEY_VOICE_ENABLED, SettingsRepository.DEFAULT_VOICE_ENABLED)
-        val voiceKey = voicePrefs.getInt(SettingsRepository.KEY_VOICE_KEYCODE, DEFAULT_VOICE_KEYCODE)
-        val voiceCompanions = voiceCompanionsFromCsv(
-            voicePrefs.getString(SettingsRepository.KEY_VOICE_COMPANIONS, null))
-        when (voiceDecision(event.keyCode, isDown, voiceEnabled, voiceKey, voiceCompanions)) {
+        when (voiceDecisionFor(event, isDown)) {
             VoiceKeyDecision.TRIGGER -> {
                 entryPoint().voiceController().onPttPressed()
                 return traced(event, "voice")
@@ -160,6 +159,19 @@ class SteeringWheelKeyService : AccessibilityService() {
             // key keep priority over a user assignment, and the settings UI warns about occupied keys.
             StarDecision.PASS_THROUGH -> splitKeyVerdict(event, isDown) ?: steeringAutomationVerdict(event, isDown, firstDown)
         }
+    }
+
+    /** Voice-key verdict read from the typed config; kept out of onKeyEvent to bound its complexity. */
+    private fun voiceDecisionFor(event: KeyEvent, isDown: Boolean): VoiceKeyDecision {
+        val config = voiceSettings.read()
+        val voiceKey = if (config.voiceKeycode != 0) config.voiceKeycode else DEFAULT_VOICE_KEYCODE
+        return voiceDecision(
+            event.keyCode,
+            isDown,
+            config.voiceEnabled,
+            voiceKey,
+            voiceCompanionsFromCsv(config.voiceCompanionsCsv),
+        )
     }
 
     /** Automation rules bound to a steering-wheel key (double-press keys or single-press keys). */

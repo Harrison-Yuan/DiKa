@@ -1,12 +1,17 @@
 package com.dika.app.voice
+import com.dika.voice.session.VoiceController
 
 import android.content.Context
 import com.dika.app.R
-import com.dika.app.agent.AgentOrchestrator
-import com.dika.app.agent.AgentResult
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.core.AgentOutcome
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.core.VoiceOverlayText
 import com.dika.app.data.automation.DispatchResult
 import com.dika.app.ui.overlay.ListeningOverlay
 import com.dika.app.util.AppStrings
+import com.dika.voice.input.AutoVoiceDuck
+import com.dika.voice.input.MediaDuck
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -14,6 +19,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.dika.voice.tts.TtsEngine
 
 /**
  * Voice actions fired by automations ("speak" / "agent_query" kinds). Lives ABOVE both the
@@ -27,7 +33,7 @@ import javax.inject.Singleton
 @Singleton
 class VoiceAutomationActions @Inject @Suppress("LongParameterList") constructor( // Hilt-injected dependencies
     private val ttsEngine: TtsEngine,
-    private val audioCapture: AudioCapture,
+    private val mediaDuck: MediaDuck,
     private val gate: VoiceGate,
     private val agentOrchestrator: dagger.Lazy<AgentOrchestrator>,
     private val voiceController: dagger.Lazy<VoiceController>,
@@ -92,7 +98,7 @@ class VoiceAutomationActions @Inject @Suppress("LongParameterList") constructor(
             var ok = false
             var timedOut = false
             try {
-                duckLease = autoVoiceDuck.activate(audioCapture::duckMusic, audioCapture::restoreMusic)
+                duckLease = autoVoiceDuck.activate(mediaDuck::duckMusic, mediaDuck::restoreMusic)
                 ok = runCatching { ttsEngine.speak(text) }.getOrDefault(false)
                 if (ok) {
                     val completed = withTimeoutOrNull(SPEAK_TIMEOUT_MS) {
@@ -135,9 +141,12 @@ class VoiceAutomationActions @Inject @Suppress("LongParameterList") constructor(
         val result = withTimeoutOrNull(AGENT_QUERY_TIMEOUT_MS) { agentOrchestrator.get().askDetached(p) }
             ?: return DispatchResult(false, strings.get(R.string.dispatch_agent_timeout))
         return when (result) {
-            is AgentResult.Answer -> speakGuarded(result.text)
-            AgentResult.Disabled -> DispatchResult(false, strings.get(R.string.dispatch_agent_off))
-            is AgentResult.Error -> DispatchResult(false, result.message)
+            is AgentOutcome.Answer -> speakGuarded(result.text)
+            AgentOutcome.Disabled -> DispatchResult(false, strings.get(R.string.dispatch_agent_off))
+            is AgentOutcome.Error -> DispatchResult(
+                false,
+                VoiceOverlayText.agentError(result.code, VoiceLanguage.fromCode(strings.languageTag)),
+            )
         }
     }
 

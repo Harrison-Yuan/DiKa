@@ -1,10 +1,10 @@
 package com.dika.app.keypage
 
 import android.util.Log
-import com.dika.app.agent.LlmConnection
+import com.dika.voice.agent.LlmConnection
 import com.dika.app.agent.LlmConnectionCheck
 import com.dika.app.agent.LlmConnectionResolver
-import com.dika.app.data.remote.LlmHttpException
+import com.dika.voice.agent.LlmHttpException
 import com.dika.app.data.repository.SettingsRepository
 import kotlinx.coroutines.CancellationException
 import javax.inject.Inject

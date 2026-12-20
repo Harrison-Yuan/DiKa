@@ -9,7 +9,7 @@ import com.dika.app.data.autoservice.AdbRestorePreferencesImpl
 import com.dika.app.data.local.database.AppDatabase
 import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.util.AppStrings
-import com.dika.app.voice.AutoVoiceDuck
+import com.dika.voice.input.AutoVoiceDuck
 import com.dika.app.hud.HudController
 import com.dika.app.split.SplitPreferencesImpl
 import io.mockk.every

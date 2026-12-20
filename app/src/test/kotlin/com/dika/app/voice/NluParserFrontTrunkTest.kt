@@ -8,6 +8,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.dika.voice.nlu.NluParser
+import com.dika.voice.nlu.ParseResult
 
 /** Offline «открой / закрой передний багажник»: the front commands, held by the speed gate. */
 class NluParserFrontTrunkTest {

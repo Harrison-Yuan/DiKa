@@ -9,8 +9,8 @@ import android.media.MediaFormat
 import android.util.Log
 import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceArea
-import com.dika.app.voice.online.OnlineVoiceCatalog
-import com.dika.app.voice.online.TtsRouter
+import com.dika.voice.tts.online.OnlineVoiceCatalog
+import com.dika.voice.tts.online.TtsRouter
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -19,6 +19,9 @@ import java.nio.ShortBuffer
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.tts.TtsEngine
+import com.dika.voice.tts.TtsVoiceCatalog
 
 /** Plays pre-recorded voice preview samples packaged in APK assets. */
 interface VoiceSamples {

@@ -6,9 +6,10 @@ import com.dika.app.data.vehicle.HelperClient
 import com.dika.app.data.vehicle.VehicleApi
 import com.dika.app.split.SplitSessionManager
 import com.dika.app.util.AppStrings
-import com.dika.app.voice.AudioCapture
+import com.dika.voice.input.MediaDuck
 import com.dika.app.voice.VoiceAutomationActions
 import io.mockk.mockk
+import com.dika.voice.input.AudioCapture
 
 /**
  * Builds [ActionDispatcher] for tests: every collaborator defaults to a relaxed mock,
@@ -23,10 +24,10 @@ fun testDispatcher(
     context: Context = mockk(relaxed = true),
     voiceActions: VoiceAutomationActions = mockk(relaxed = true),
     clusterVoiceControl: ClusterVoiceControl = mockk(relaxed = true),
-    audioCapture: AudioCapture = mockk(relaxed = true),
+    mediaDuck: MediaDuck = mockk(relaxed = true),
     splitSessionManager: SplitSessionManager = mockk(relaxed = true),
     appStrings: AppStrings = mockk(relaxed = true),
 ) = ActionDispatcher(
     vehicleApi, helper, context, dagger.Lazy { voiceActions }, clusterVoiceControl,
-    audioCapture, splitSessionManager, appStrings,
+    mediaDuck, splitSessionManager, appStrings,
 )

@@ -1,5 +1,9 @@
 package com.dika.app.voice
 
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.nlu.NluParser
+import com.dika.voice.nlu.VoiceLangPack
+import com.dika.voice.nlu.VoiceNormalizer
 /**
  * The English golden corpus (test resource voice/en_commands_golden.tsv): natural English driver
  * utterances paired with the same command vocabulary as [RuGoldenCorpus]. Pure.

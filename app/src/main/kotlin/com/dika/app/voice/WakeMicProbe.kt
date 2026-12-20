@@ -2,6 +2,7 @@ package com.dika.app.voice
 
 import android.content.Context
 import com.dika.app.diagnostics.BootScribe
+import com.dika.voice.input.frameRms
 import kotlin.math.roundToInt
 
 /**

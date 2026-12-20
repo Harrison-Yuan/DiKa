@@ -85,7 +85,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
     @ApplicationContext private val context: Context,
     private val voiceActions: dagger.Lazy<com.dika.app.voice.VoiceAutomationActions>,
     private val clusterVoiceControl: ClusterVoiceControl,
-    private val audioCapture: com.dika.app.voice.AudioCapture,
+    private val mediaDuck: com.dika.voice.input.MediaDuck,
     private val splitSessionManager: SplitSessionManager,
     private val appStrings: AppStrings,
 ) {
@@ -1241,13 +1241,13 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         // During a voice-session duck the stream sits at the near-zero duck level: "+N"/"-N"
         // must step from the volume the user actually perceives (the pending restore value),
         // and the result must survive the session's teardown restore (volume revert bug).
-        val current = audioCapture.pendingRestoreVolume()
+        val current = mediaDuck.pendingRestoreVolume()
             ?: am.getStreamVolume(AudioManager.STREAM_MUSIC)
         return when (val op = resolveVolumeOp(payload, current, max)) {
             is VolumeOp.SetTo -> {
                 // Set + restore-target registration must be one atomic step against the
-                // session teardown - AudioCapture.applyExplicitVolume holds the duck lock.
-                audioCapture.applyExplicitVolume(op.level)
+                // session teardown - MediaDuck.applyExplicitVolume holds the duck lock.
+                mediaDuck.applyExplicitVolume(op.level)
                 DispatchResult(true)
             }
             VolumeOp.Mute -> {

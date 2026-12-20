@@ -14,6 +14,7 @@ import com.dika.app.ui.theme.ThemeModeController
 import com.dika.app.helper.push.fidRecorderStatusLines
 import com.dika.app.domain.cost.CostCalculator
 import com.dika.app.data.repository.SettingsRepository
+import com.dika.app.data.settings.voiceSettingsOf
 import com.dika.app.service.TrackingService
 import com.dika.app.util.CrashLog
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -24,15 +25,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import com.dika.app.service.BootReceiver
-import com.dika.app.cluster.DEFAULT_VOICE_KEYCODE
-import com.dika.app.cluster.voiceCompanionsFromCsv
-import com.dika.app.cluster.voiceCompanionsToCsv
-import com.dika.app.voice.VoiceJournal
-import com.dika.app.voice.VoiceJournalDump
-import com.dika.app.voice.TtsGender
-import com.dika.app.voice.TtsModelManager
-import com.dika.app.voice.online.OnlineVoiceCatalog
-import com.dika.app.voice.online.TtsRouter
+import com.dika.voice.input.DEFAULT_VOICE_KEYCODE
+import com.dika.voice.input.voiceCompanionsFromCsv
+import com.dika.voice.input.voiceCompanionsToCsv
+import com.dika.voice.session.VoiceJournal
+import com.dika.voice.session.VoiceJournalDump
+
+import com.dika.voice.tts.TtsModelManager
+import com.dika.voice.tts.online.OnlineVoiceCatalog
 import java.io.File
 import java.io.FileWriter
 import java.text.SimpleDateFormat
@@ -40,6 +40,13 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.models.ModelGuardRecovery
+import com.dika.voice.models.ModelLoadGuard
+import com.dika.voice.asr.AsrModelManager
+import com.dika.voice.asr.AsrModelSpec
+import com.dika.voice.asr.AsrModels
+import com.dika.voice.core.VoiceGender
 
 /** Writes the diagnostic dump header that opens every log recording ([SettingsViewModel.startLogRecording]). */
 class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( // Hilt-injected dependencies
@@ -73,12 +80,13 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
     private val vehicleWriteLogDao: com.dika.app.data.local.dao.VehicleWriteLogDao,
     private val vehicleKindMonitor: com.dika.app.data.nativestack.VehicleKindMonitor,
     // Null in tests that build the writer by hand: the ASR model line is then skipped.
-    private val asrLoadGuard: com.dika.app.voice.AsrLoadGuard? = null,
-    private val gigaAmModelManager: com.dika.app.voice.GigaAmModelManager? = null,
-    private val asrModels: com.dika.app.voice.AsrModels? = null,
+    private val asrLoadGuard: com.dika.voice.models.ModelLoadGuard? = null,
+    private val gigaAmModelManager: com.dika.voice.asr.AsrModelManager? = null,
+    private val asrModels: com.dika.voice.asr.AsrModels? = null,
     // Null in tests that build the writer by hand: the 549 method-window line is then skipped.
     private val windowMethod: com.dika.app.data.vehicle.WindowMethodChannel? = null,
 ) {
+    private val voiceSettings = voiceSettingsOf(appContext)
 
     companion object {
         /** Voice sessions printed in the dump's agent section (newest first). */
@@ -498,13 +506,13 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
             }
             // Voice speed wave: which TTS source speaks the replies (online latency depends on it).
             try {
-                val voicePrefs = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                val source = voicePrefs.getString("tts_source", TtsRouter.OFFLINE) ?: TtsRouter.OFFLINE
-                val voice = voicePrefs.getString("tts_voice", TtsModelManager.DEFAULT_VOICE_ID)
-                val gender = voicePrefs.getString("agent_gender", "m")
+                val config = voiceSettings.read()
+                val source = config.onlineVoiceSource
+                val voice = config.offlineVoiceId ?: TtsModelManager.DEFAULT_VOICE_ID
+                val gender = if (config.gender == com.dika.voice.core.VoiceGender.FEMALE) "f" else "m"
                 val onlineVoicePart = if (source in OnlineVoiceCatalog.SELECTABLE_SOURCES) {
-                    val ttsGender = if (gender == "f") TtsGender.FEMALE else TtsGender.MALE
-                    val stored = voicePrefs.getString(OnlineVoiceCatalog.prefKey(source, ttsGender), null)
+                    val ttsGender = if (gender == "f") VoiceGender.FEMALE else VoiceGender.MALE
+                    val stored = voiceSettings.onlineVoiceId(OnlineVoiceCatalog.prefKey(source, ttsGender))
                     " online_voice=${OnlineVoiceCatalog.resolve(source, ttsGender, stored).id}"
                 } else ""
                 appendLine("tts: source=$source offline_voice=$voice gender=$gender$onlineVoicePart")
@@ -520,14 +528,11 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
             // known-good hashes exist, and what the last tripped guard did with the files.
             if (asrLoadGuard != null && gigaAmModelManager != null) {
                 try {
-                    val voicePrefs = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                    val voiceLang = com.dika.app.voice.VoiceLanguage.fromCode(
-                        voicePrefs.getString(com.dika.app.voice.VoiceLanguage.PREF_KEY, null),
-                    )
+                    val voiceLang = com.dika.voice.core.VoiceLanguage.fromCode(voiceSettings.read().language.value)
                     val spec = if (asrModels != null) {
                         asrModels.runnableSpec(voiceLang)
                     } else {
-                        com.dika.app.voice.AsrModelSpec.forLanguage(voiceLang)
+                        com.dika.voice.asr.AsrModelSpec.forLanguage(voiceLang)
                     }
                     val activeManager = spec?.let { asrModels?.manager(it) } ?: gigaAmModelManager
                     val vadManager = asrModels?.vadManager() ?: gigaAmModelManager
@@ -535,13 +540,13 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                     val vadReady = vadManager.isVadReady()
                     val ready = if (spec == null) vadReady else activeManager.isReady()
                     appendLine("voice_asr: lang=${voiceLang.code} spec=${spec?.id ?: "cloud"} model_ready=$modelReady vad_ready=$vadReady")
-                    fun counts(m: Map<String, Int>) = "recognizer=${m[com.dika.app.voice.AsrLoadGuard.ARTIFACT_RECOGNIZER] ?: 0}" +
-                        "/vad=${m[com.dika.app.voice.AsrLoadGuard.ARTIFACT_VAD] ?: 0}"
+                    fun counts(m: Map<String, Int>) = "recognizer=${m[com.dika.voice.models.ModelLoadGuard.ARTIFACT_RECOGNIZER] ?: 0}" +
+                        "/vad=${m[com.dika.voice.models.ModelLoadGuard.ARTIFACT_VAD] ?: 0}"
                     appendLine("asr_model: ready=$ready tripped=${asrLoadGuard.isTripped()} " +
                         "inherited=${counts(asrLoadGuard.inheritedCounts())} stored=${counts(asrLoadGuard.storedCounts())} " +
                         "hashes: ${activeManager.manifestState()}")
-                    appendLine(com.dika.app.voice.AsrGuardRecovery.dumpLine(appContext.getSharedPreferences(
-                        com.dika.app.voice.AsrGuardRecovery.PREFS_NAME, Context.MODE_PRIVATE)))
+                    appendLine(ModelGuardRecovery.dumpLine(appContext.getSharedPreferences(
+                        ModelGuardRecovery.PREFS_NAME, Context.MODE_PRIVATE)))
                 } catch (e: Exception) {
                     appendLine("(failed to gather asr model state: ${e.message})")
                 }
@@ -607,8 +612,8 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                 appendLine("pre_duck_volume: " + if (preDuck >= 0) "$preDuck" else "(none)")
                 // #353: the firmware voice duck state; the amp type tells which cars needed it.
                 val ampType = com.dika.app.util.readSystemProperty("sys.ext.amp.type") ?: "(none)"
-                val autoVoiceMarker = voicePrefs.getBoolean(com.dika.app.voice.AutoVoiceDuck.KEY_MARKER, false)
-                val autoVoiceLast = voicePrefs.getString(com.dika.app.voice.AutoVoiceDuck.KEY_LAST, null) ?: "(none)"
+                val autoVoiceMarker = voicePrefs.getBoolean(com.dika.voice.input.AutoVoiceDuck.KEY_MARKER, false)
+                val autoVoiceLast = voicePrefs.getString(com.dika.voice.input.AutoVoiceDuck.KEY_LAST, null) ?: "(none)"
                 appendLine("auto_voice: ext_amp_type=$ampType marker=${if (autoVoiceMarker) "set" else "none"} last=$autoVoiceLast")
             } catch (e: Exception) { appendLine("(failed to gather audio state: ${e.message})") }
 
@@ -874,13 +879,11 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                     com.dika.app.data.autoservice.AdbRestorePreferencesImpl.PREFS_NAME, Context.MODE_PRIVATE,
                 ).getString(com.dika.app.data.autoservice.WifiDebuggingDialogAutoAllow.KEY_LAST_OUTCOME, null)
                 appendLine("a11y_auto_allow_last: ${autoAllowLast ?: "(none)"}")
-                val voicePrefs = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-                val voiceCompanions = voiceCompanionsFromCsv(
-                    voicePrefs.getString(SettingsRepository.KEY_VOICE_COMPANIONS, null))
+                val config = voiceSettings.read()
+                val voiceCompanions = voiceCompanionsFromCsv(config.voiceCompanionsCsv)
                 appendLine(
-                    "voice_ptt: enabled=${voicePrefs.getBoolean(
-                        SettingsRepository.KEY_VOICE_ENABLED, SettingsRepository.DEFAULT_VOICE_ENABLED)} " +
-                        "keycode=${voicePrefs.getInt("voice_keycode", DEFAULT_VOICE_KEYCODE)} " +
+                    "voice_ptt: enabled=${config.voiceEnabled} " +
+                        "keycode=${config.voiceKeycode.takeIf { it != 0 } ?: DEFAULT_VOICE_KEYCODE} " +
                         "companions=${voiceCompanionsToCsv(voiceCompanions).ifEmpty { "-" }}"
                 )
                 val clusterPrefs = appContext.getSharedPreferences(

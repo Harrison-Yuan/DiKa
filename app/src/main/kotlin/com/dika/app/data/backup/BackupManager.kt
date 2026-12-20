@@ -6,7 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.os.Environment
 import android.util.Log
 import com.dika.app.R
-import com.dika.app.agent.DayMemory
+import com.dika.voice.agent.DayMemory
 import com.dika.app.camera.BlindSpotPreferences
 import com.dika.app.cluster.ClusterFrameUi7
 import com.dika.app.cluster.ClusterJournal
@@ -19,8 +19,8 @@ import com.dika.app.hud.HudController
 import com.dika.app.service.A11yRecoveryGate
 import com.dika.app.split.SplitPreferencesImpl
 import com.dika.app.util.AppStrings
-import com.dika.app.voice.AudioCapture
-import com.dika.app.voice.AutoVoiceDuck
+import com.dika.voice.input.AutoVoiceDuck
+import com.dika.voice.input.MediaDuck
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -151,7 +151,7 @@ class BackupManager(
             // AMap only and nothing reads the key any more, so restoring an archive from a build that
             // offered Yandex/2GIS/Waze must not put that dead choice back on the unit.
             "voice" to setOf(
-                AudioCapture.KEY_PRE_DUCK_VOLUME,
+                MediaDuck.KEY_PRE_DUCK_VOLUME,
                 AutoVoiceDuck.KEY_MARKER,
                 AutoVoiceDuck.KEY_LAST,
                 DayMemory.KEY_EXCHANGES,

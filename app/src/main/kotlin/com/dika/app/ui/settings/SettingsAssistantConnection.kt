@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.dika.app.R
 import com.dika.app.agent.CheckStatus
-import com.dika.app.agent.LlmAgentBackend
+import com.dika.voice.agent.LlmAgentBackend
 import com.dika.app.agent.LlmConnectionResolver
 import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceArea

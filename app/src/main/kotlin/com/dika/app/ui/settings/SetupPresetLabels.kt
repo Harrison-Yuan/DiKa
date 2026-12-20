@@ -12,8 +12,8 @@ import com.dika.app.data.setup.SetupWarning
 import com.dika.app.hud.HudController
 import com.dika.app.ui.widget.WidgetVisibilityMode
 import com.dika.app.util.APP_LANGUAGES
-import com.dika.app.voice.AgentPersona
-import com.dika.app.voice.VoiceLanguage
+import com.dika.voice.agent.AgentPersona
+import com.dika.voice.core.VoiceLanguage
 import java.util.Locale
 import kotlin.math.roundToInt
 

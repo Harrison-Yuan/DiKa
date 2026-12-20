@@ -1,8 +1,10 @@
 package com.dika.app.cluster
 
 import android.content.Context
-import com.dika.app.data.repository.SettingsRepository
+import com.dika.app.data.settings.voiceSettingsOf
 import com.dika.app.split.SplitPreferencesImpl
+import com.dika.voice.input.DEFAULT_VOICE_KEYCODE
+import com.dika.voice.input.voiceCompanionsFromCsv
 
 /** A DiKa feature that takes a steering key before the automation rules see it. */
 enum class SteeringKeyOwner { VOICE, KNOB, PROJECTION, SPLIT }
@@ -47,15 +49,14 @@ fun splitKeyChooserOwner(keyCode: Int, o: SteeringKeyOwners): SteeringKeyOwner? 
 /** Reads the owners from the features' prefs (cluster, "voice", "dika_split"). */
 fun readSteeringKeyOwners(context: Context): SteeringKeyOwners {
     val clusterPrefs = context.getSharedPreferences(ClusterProjectionManager.PREFS_NAME, Context.MODE_PRIVATE)
-    val voicePrefs = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
+    val config = voiceSettingsOf(context).read()
     val split = SplitPreferencesImpl(context)
     return SteeringKeyOwners(
         projectionEnabled = clusterPrefs.getBoolean(ClusterProjectionManager.KEY_MIRROR_ENABLED, false),
         projectionKey = clusterPrefs.getInt(ClusterProjectionManager.KEY_TRIGGER_KEYCODE, DEFAULT_TRIGGER_KEYCODE),
-        voiceEnabled = voicePrefs.getBoolean(
-            SettingsRepository.KEY_VOICE_ENABLED, SettingsRepository.DEFAULT_VOICE_ENABLED),
-        voiceKey = voicePrefs.getInt(SettingsRepository.KEY_VOICE_KEYCODE, DEFAULT_VOICE_KEYCODE),
-        voiceCompanions = voiceCompanionsFromCsv(voicePrefs.getString(SettingsRepository.KEY_VOICE_COMPANIONS, null)),
+        voiceEnabled = config.voiceEnabled,
+        voiceKey = config.voiceKeycode.takeIf { it != 0 } ?: DEFAULT_VOICE_KEYCODE,
+        voiceCompanions = voiceCompanionsFromCsv(config.voiceCompanionsCsv),
         knobEnabled = clusterPrefs.getBoolean(ClusterProjectionManager.KEY_KNOB_PLAY_PAUSE, false),
         splitEnabled = split.isFeatureEnabled(),
         splitKey = split.getSteeringKeyCode(),

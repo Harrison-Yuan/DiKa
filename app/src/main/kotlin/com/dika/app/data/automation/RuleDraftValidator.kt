@@ -3,8 +3,8 @@ package com.dika.app.data.automation
 import com.dika.app.data.local.entity.ActionDef
 import com.dika.app.data.local.entity.RuleEntity
 import com.dika.app.data.local.entity.TriggerDef
-import com.dika.app.voice.VoicePhrase
-import com.dika.app.voice.VoiceTriggerValidation
+import com.dika.voice.nlu.VoicePhrase
+import com.dika.voice.nlu.VoiceTriggerValidation
 import org.json.JSONObject
 
 /** Reason an action draft failed validation, with the 1-based index of the offending action. */

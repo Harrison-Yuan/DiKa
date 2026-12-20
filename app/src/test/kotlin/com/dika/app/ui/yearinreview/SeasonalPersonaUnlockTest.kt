@@ -20,7 +20,7 @@ import com.dika.app.domain.yearinreview.YearRole
 import com.dika.app.keypage.CarLanAddressSource
 import com.dika.app.ui.theme.DarkHolidayUnlockColors
 import com.dika.app.ui.theme.LightHolidayUnlockColors
-import com.dika.app.voice.AgentPersona
+import com.dika.voice.agent.AgentPersona
 import com.dika.app.voice.SeasonalPersonaUnlock
 import io.mockk.coEvery
 import io.mockk.every

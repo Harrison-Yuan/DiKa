@@ -22,6 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
 import java.net.SocketTimeoutException
+import com.dika.voice.agent.AgentToolCall
 
 /**
  * Field log 28.09: "what's the weather" failed and the log said nothing about why. A failed

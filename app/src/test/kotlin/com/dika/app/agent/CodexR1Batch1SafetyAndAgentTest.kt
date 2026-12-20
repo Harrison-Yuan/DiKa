@@ -26,12 +26,12 @@ import com.dika.app.domain.battery.BatteryState
 import com.dika.app.domain.battery.BatteryStateRepository
 import com.dika.app.domain.calculator.RangeCalculator
 import com.dika.app.util.AppStrings
-import com.dika.app.voice.AgentIdentity
-import com.dika.app.voice.AgentPersona
-import com.dika.app.voice.DriverPreferenceResolver
-import com.dika.app.voice.TtsGender
+import com.dika.voice.agent.AgentIdentity
+import com.dika.voice.agent.AgentPersona
+import com.dika.voice.nlu.DriverPreferenceResolver
+
 import com.dika.app.voice.VoiceGate
-import com.dika.app.voice.VoiceLanguage
+import com.dika.voice.core.VoiceLanguage
 import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -54,6 +54,14 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.util.Calendar
+import com.dika.voice.agent.DriverMemory
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.agent.AgentReply
+import com.dika.voice.agent.AgentToolCall
+import com.dika.voice.agent.AgentMessage
+import com.dika.voice.agent.DayMemory
+import com.dika.voice.agent.AgentBackend
+import com.dika.voice.core.AgentOutcome
 
 /**
  * Codex Round 1 Batch 1 RED tests:
@@ -267,8 +275,8 @@ class CodexR1Batch1SafetyAndAgentTest {
             ).also { it.nowMs = { NOW_MS } }
 
             val res = orch.ask(if (lang == VoiceLanguage.EN) "forget everything" else "забудь всё")
-            assertTrue("expected Answer for $lang, got $res", res is AgentResult.Answer)
-            val answer = (res as AgentResult.Answer).text
+            assertTrue("expected Answer for $lang, got $res", res is AgentOutcome.Answer)
+            val answer = (res as AgentOutcome.Answer).text
             assertTrue("$lang answer blank", answer.isNotBlank())
             if (lang == VoiceLanguage.EN) {
                 assertFalse("EN answer leaked Cyrillic: $answer", answer.hasCyrillic())
@@ -369,19 +377,19 @@ class CodexR1Batch1SafetyAndAgentTest {
         }
         assertEquals(
             "主驾座椅加热3档",
-            DriverPreferenceResolver.applyToOfflineCommand("主驾座椅加热1档", memory, transcript = "включи подогрев сиденья"),
+            DriverPreferenceResolver.applyToOfflineCommand("主驾座椅加热1档", memory.slot(DriverMemory.Slot.CLIMATE_PREF), memory.slot(DriverMemory.Slot.SEAT_PREF), transcript = "включи подогрев сиденья"),
         )
         assertEquals(
             "主驾座椅加热1档",
-            DriverPreferenceResolver.applyToOfflineCommand("主驾座椅加热1档", memory, transcript = "включи подогрев сиденья на 1"),
+            DriverPreferenceResolver.applyToOfflineCommand("主驾座椅加热1档", memory.slot(DriverMemory.Slot.CLIMATE_PREF), memory.slot(DriverMemory.Slot.SEAT_PREF), transcript = "включи подогрев сиденья на 1"),
         )
         assertEquals(
             "主驾座椅加热1档",
-            DriverPreferenceResolver.applyToOfflineCommand("主驾座椅加热1档", memory, transcript = "подогрев сиденья первый уровень"),
+            DriverPreferenceResolver.applyToOfflineCommand("主驾座椅加热1档", memory.slot(DriverMemory.Slot.CLIMATE_PREF), memory.slot(DriverMemory.Slot.SEAT_PREF), transcript = "подогрев сиденья первый уровень"),
         )
         assertEquals(
             "主驾座椅加热1档",
-            DriverPreferenceResolver.applyToOfflineCommand("主驾座椅加热1档", memory, transcript = "seat heat level 1"),
+            DriverPreferenceResolver.applyToOfflineCommand("主驾座椅加热1档", memory.slot(DriverMemory.Slot.CLIMATE_PREF), memory.slot(DriverMemory.Slot.SEAT_PREF), transcript = "seat heat level 1"),
         )
     }
 

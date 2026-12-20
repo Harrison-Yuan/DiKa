@@ -1,8 +1,14 @@
 package com.dika.app.ui.debug
 
+import com.dika.voice.core.VoiceOverlayText
+
+import com.dika.voice.core.VoiceLanguage
+
+import com.dika.voice.core.AgentErrorCode
+
 import com.dika.app.R
-import com.dika.app.agent.AgentOrchestrator
-import com.dika.app.agent.AgentResult
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.core.AgentOutcome
 import com.dika.app.util.AppStrings
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -32,6 +38,7 @@ class AgentChatViewModelTest {
     private val orchestrator = mockk<AgentOrchestrator>()
 
     private val appStrings: AppStrings = mockk {
+        every { languageTag } returns "ru"
         every { get(any(), *anyVararg()) } answers {
             val id = firstArg<Int>()
             val rest = args.drop(1).flatMap { if (it is Array<*>) it.toList() else listOf(it) }
@@ -50,7 +57,7 @@ class AgentChatViewModelTest {
     private fun vm() = AgentChatViewModel(orchestrator, appStrings)
 
     @Test fun `answer produces user and agent lines, busy false at the end`() = runTest(dispatcher) {
-        coEvery { orchestrator.ask("电池电量多少") } returns AgentResult.Answer("80%")
+        coEvery { orchestrator.ask("电池电量多少") } returns AgentOutcome.Answer("80%")
         val viewModel = vm()
 
         viewModel.send("电池电量多少")
@@ -64,7 +71,7 @@ class AgentChatViewModelTest {
     }
 
     @Test fun `busy is true immediately after send, false after advanceUntilIdle`() = runTest(dispatcher) {
-        coEvery { orchestrator.ask(any()) } returns AgentResult.Answer("80%")
+        coEvery { orchestrator.ask(any()) } returns AgentOutcome.Answer("80%")
         val viewModel = vm()
 
         viewModel.send("电池电量多少")
@@ -75,7 +82,7 @@ class AgentChatViewModelTest {
     }
 
     @Test fun `Disabled maps to the missing-key hint line`() = runTest(dispatcher) {
-        coEvery { orchestrator.ask(any()) } returns AgentResult.Disabled
+        coEvery { orchestrator.ask(any()) } returns AgentOutcome.Disabled
         val viewModel = vm()
 
         viewModel.send("你好")
@@ -85,13 +92,16 @@ class AgentChatViewModelTest {
     }
 
     @Test fun `Error maps to the error message resource`() = runTest(dispatcher) {
-        coEvery { orchestrator.ask(any()) } returns AgentResult.Error("нет сети")
+        coEvery { orchestrator.ask(any()) } returns AgentOutcome.Error(AgentErrorCode.NO_CONNECTION)
         val viewModel = vm()
 
         viewModel.send("你好")
         advanceUntilIdle()
 
-        assertEquals("${ERROR_PREFIX}нет сети", viewModel.uiState.value.lines.last().text)
+        assertEquals(
+            "${ERROR_PREFIX}${VoiceOverlayText.agentError(AgentErrorCode.NO_CONNECTION, VoiceLanguage.RU)}",
+            viewModel.uiState.value.lines.last().text,
+        )
     }
 
     @Test fun `blank input is ignored, orchestrator never called`() = runTest(dispatcher) {
@@ -105,7 +115,7 @@ class AgentChatViewModelTest {
     }
 
     @Test fun `send while busy is ignored until the first completes`() = runTest(dispatcher) {
-        coEvery { orchestrator.ask("第一个") } returns AgentResult.Answer("回答1")
+        coEvery { orchestrator.ask("第一个") } returns AgentOutcome.Answer("回答1")
         val viewModel = vm()
 
         viewModel.send("第一个")

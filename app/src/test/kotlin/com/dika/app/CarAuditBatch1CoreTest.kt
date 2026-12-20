@@ -10,7 +10,7 @@ import android.database.MatrixCursor
 import android.database.sqlite.SQLiteException
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
-import com.dika.app.agent.AgentToolCall
+import com.dika.voice.agent.AgentToolCall
 import com.dika.app.agent.AgentTools
 import com.dika.app.agent.agentTools
 import com.dika.app.data.car.DashboardBackgroundStore

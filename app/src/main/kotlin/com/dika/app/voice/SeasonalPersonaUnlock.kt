@@ -1,6 +1,7 @@
 package com.dika.app.voice
 
 import android.content.Context
+import com.dika.voice.agent.AgentPersona
 
 /**
  * Manages the holiday surprise unlock for temporary seasonal assistant personas
@@ -10,7 +11,6 @@ import android.content.Context
 object SeasonalPersonaUnlock {
 
     private const val VOICE_PREFS = "voice"
-    private const val KEY_AGENT_PERSONA = "agent_persona"
     const val KEY_SEASONAL_PERSONAS_UNLOCKED = "seasonal_personas_unlocked_2026"
     const val KEY_SEASONAL_CELEBRATION_SHOWN = "seasonal_celebration_shown_2026"
 
@@ -57,13 +57,13 @@ object SeasonalPersonaUnlock {
 
     /** Activates [persona] immediately in SharedPreferences("voice") and marks seasonal roles unlocked if needed. */
     fun setActivePersona(context: Context, persona: AgentPersona) {
-        val prefs = context.getSharedPreferences(VOICE_PREFS, Context.MODE_PRIVATE)
-        prefs.edit().apply {
-            putString(KEY_AGENT_PERSONA, persona.id)
-            if (persona in SEASONAL_PERSONAS) {
-                putBoolean(KEY_SEASONAL_PERSONAS_UNLOCKED, true)
-            }
-        }.apply()
+        com.dika.app.data.settings.voiceSettingsOf(context).setPersonaId(persona.id)
+        if (persona in SEASONAL_PERSONAS) {
+            context.getSharedPreferences(VOICE_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_SEASONAL_PERSONAS_UNLOCKED, true)
+                .apply()
+        }
     }
 
     /**

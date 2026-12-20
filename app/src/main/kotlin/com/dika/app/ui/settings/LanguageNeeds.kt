@@ -2,11 +2,11 @@
 
 package com.dika.app.ui.settings
 
-import com.dika.app.voice.AsrModelSpec
-import com.dika.app.voice.TtsVoiceCatalog
-import com.dika.app.voice.VoiceLanguage
-import com.dika.app.voice.online.OnlineVoiceCatalog
-import com.dika.app.voice.online.TtsRouter
+import com.dika.voice.asr.AsrModelSpec
+import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.tts.online.OnlineVoiceCatalog
+import com.dika.voice.tts.online.TtsRouter
 
 /** What is still missing on disk or in settings for the selected assistant language to work. */
 enum class LanguageNeed {

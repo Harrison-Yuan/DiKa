@@ -26,6 +26,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.dika.app.data.local.LocalePreferences
 import com.dika.app.data.local.resolveUiLanguage
+import com.dika.app.data.settings.voiceSettingsOf
 import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.service.TrackingService
 import com.dika.app.service.UpdateChecker
@@ -155,8 +156,7 @@ class MainActivity : AppCompatActivity() {
         // The assistant is on from the first launch, so the microphone is the one thing that actually
         // blocks it. Asking here rather than waiting for the readiness panel's fix button is the
         // difference between "install it and press the wheel key" and "install it and go hunting".
-        if (getSharedPreferences("voice", MODE_PRIVATE).getBoolean(
-                SettingsRepository.KEY_VOICE_ENABLED, SettingsRepository.DEFAULT_VOICE_ENABLED) &&
+        if (voiceSettingsOf(this).read().voiceEnabled &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {

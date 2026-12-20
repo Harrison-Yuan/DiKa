@@ -1,8 +1,19 @@
 package com.dika.app.voice
+import com.dika.voice.session.AgentNameMatcher
+import com.dika.voice.core.VoiceState
+import com.dika.voice.session.VoiceJournalEntry
+import com.dika.voice.session.VoiceJournal
+import com.dika.voice.session.VoiceController
+
+import com.dika.voice.core.VoiceOverlayText
+
+import com.dika.voice.core.AgentErrorCode
+
+import com.dika.voice.input.MediaDuck
 
 import android.content.Context
-import com.dika.app.agent.AgentOrchestrator
-import com.dika.app.agent.AgentResult
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.core.AgentOutcome
 import com.dika.app.data.automation.ActionDispatcher
 import com.dika.app.data.automation.AutomationEngine
 import com.dika.app.data.automation.DispatchResult
@@ -23,6 +34,17 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import com.dika.voice.input.AudioCapture
+import com.dika.voice.input.SelfEchoFilter
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.asr.ContinuousAsr
+import com.dika.voice.asr.ContinuousAsrEvent
+import com.dika.voice.nlu.VoiceRefusal
+import com.dika.voice.tts.TtsEngine
+import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.agent.AgentIdentity
+import com.dika.voice.agent.AgentPersona
+import com.dika.voice.core.ToolOutcome
 
 /**
  * Coverage for the LLM-agent fallback wired into VoiceController's continuous-session
@@ -118,16 +140,15 @@ class VoiceControllerAgentFallbackTest {
         // Default: no pending agent question (individual tests override AFTER construction).
         coEvery { agentOrchestrator.expectsFollowUp() } returns false
 
-        return VoiceController(audioCapture, dispatcher, earcon, gate,
+        return testVoiceController(audioCapture, mockk<MediaDuck>(relaxed = true), dispatcher, earcon, gate,
             automationEngine, automationResolver, agentOrchestrator, mockk<Context>(relaxed = true), ttsEngine, journal, continuousAsr,
             agentIdentity = agentIdentity,
-            selectedTtsVoice = { TtsVoiceCatalog.byId("aishell3-m") },
             appStrings = appStringsOver(mockk<Context>(relaxed = true)))
     }
 
     @Test fun `agent Answer becomes AgentAnswer state, earcon ok, orchestrator called once`() {
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Answer("Заряд 80%")
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Answer("Заряд 80%")
 
         val fakeAsr = FakeContinuousAsr()
         val journal = VoiceJournal()
@@ -142,7 +163,7 @@ class VoiceControllerAgentFallbackTest {
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("навигатор"))
         awaitRouted(controller, journal)
 
-        assertEquals(VoiceUiState.AgentAnswer("Заряд 80%"), controller.state.value)
+        assertEquals(VoiceState.AgentAnswer("Заряд 80%"), controller.state.value)
         coVerify(exactly = 1) { agentOrchestrator.ask("навигатор", any(), any()) }
         assertEquals(1, presentedCount.get())
         assertEquals("Заряд 80%", presentedText.get())
@@ -150,7 +171,7 @@ class VoiceControllerAgentFallbackTest {
 
     @Test fun `agent Disabled degrades to pre-agent NotUnderstood`() {
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Disabled
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Disabled
 
         val fakeAsr = FakeContinuousAsr()
         val journal = VoiceJournal()
@@ -161,12 +182,12 @@ class VoiceControllerAgentFallbackTest {
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("навигатор"))
         awaitRouted(controller, journal)
 
-        assertEquals(VoiceUiState.NotUnderstood("навигатор"), controller.state.value)
+        assertEquals(VoiceState.NotUnderstood("навигатор"), controller.state.value)
     }
 
     @Test fun `agent Error maps to Blocked with the agent message`() {
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Error("нет сети")
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Error(AgentErrorCode.NO_CONNECTION)
 
         val fakeAsr = FakeContinuousAsr()
         val journal = VoiceJournal()
@@ -178,12 +199,12 @@ class VoiceControllerAgentFallbackTest {
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("навигатор"))
         awaitRouted(controller, journal)
 
-        assertEquals(VoiceUiState.Blocked("нет сети"), controller.state.value)
+        assertEquals(VoiceState.Blocked(VoiceOverlayText.agentError(AgentErrorCode.NO_CONNECTION, VoiceLanguage.RU)), controller.state.value)
     }
 
     @Test fun `recognized final never reaches the agent fallback`() {
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Answer("не должно вызваться")
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Answer("не должно вызваться")
 
         val dispatcher = mockk<ActionDispatcher>(relaxed = true)
         coEvery { dispatcher.dispatch(any<ActionDef>(), any()) } returns DispatchResult(true)
@@ -214,7 +235,7 @@ class VoiceControllerAgentFallbackTest {
 
     @Test fun `agent answer is spoken when tts enabled`() {
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Answer("ответ")
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Answer("ответ")
         val ttsEngine = quietTtsEngine()
 
         val fakeAsr = FakeContinuousAsr()
@@ -238,7 +259,7 @@ class VoiceControllerAgentFallbackTest {
 
     @Test fun `agent answer is not spoken when tts disabled`() {
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Answer("ответ")
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Answer("ответ")
         val ttsEngine = quietTtsEngine()
 
         val fakeAsr = FakeContinuousAsr()
@@ -264,7 +285,7 @@ class VoiceControllerAgentFallbackTest {
 
     @Test fun `agent Answer records an AGENT-OK journal entry, orb dialog shown exactly once`() {
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Answer("Заряд 80%")
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Answer("Заряд 80%")
         val journal = VoiceJournal()
 
         val fakeAsr = FakeContinuousAsr()
@@ -291,11 +312,11 @@ class VoiceControllerAgentFallbackTest {
      *  diagnostic dump can show what the agent actually did, not just that it replied. */
     @Test fun `agent Answer journal entry carries tool outcomes and the answer text`() {
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Answer(
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Answer(
             "Окна закрыты",
             listOf(
-                com.dika.app.agent.AgentToolOutcome("get_vehicle_state", true),
-                com.dika.app.agent.AgentToolOutcome("vehicle_control", false),
+                ToolOutcome("get_vehicle_state", true),
+                ToolOutcome("vehicle_control", false),
             ),
         )
         val journal = VoiceJournal()
@@ -318,7 +339,7 @@ class VoiceControllerAgentFallbackTest {
 
     @Test fun `agent Error records an AGENT-ERROR journal entry with the agent message as reason`() {
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Error("нет сети")
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Error(AgentErrorCode.NO_CONNECTION)
         val journal = VoiceJournal()
 
         val fakeAsr = FakeContinuousAsr()
@@ -334,12 +355,12 @@ class VoiceControllerAgentFallbackTest {
         val entry = journal.entries.value.first()
         assertEquals(VoiceJournalEntry.Route.AGENT, entry.route)
         assertEquals(VoiceJournalEntry.Outcome.ERROR, entry.outcome)
-        assertEquals("нет сети", entry.reason)
+        assertEquals(VoiceOverlayText.agentError(AgentErrorCode.NO_CONNECTION, VoiceLanguage.RU), entry.reason)
     }
 
     @Test fun `agent Disabled shows the not-understood orb dialog exactly once`() {
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Disabled
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Disabled
 
         val fakeAsr = FakeContinuousAsr()
         val journal = VoiceJournal()
@@ -360,7 +381,7 @@ class VoiceControllerAgentFallbackTest {
 
     @Test fun `agent Error shows the block orb dialog with the agent message exactly once`() {
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Error("нет сети")
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Error(AgentErrorCode.NO_CONNECTION)
 
         val fakeAsr = FakeContinuousAsr()
         val journal = VoiceJournal()
@@ -376,7 +397,10 @@ class VoiceControllerAgentFallbackTest {
         awaitRouted(controller, journal)
 
         assertEquals(1, answerCount.get())
-        assertEquals("Услышал: «навигатор». Отказ: нет сети", answerText.get())
+        assertEquals(
+            "Услышал: «навигатор». Отказ: ${VoiceOverlayText.agentError(AgentErrorCode.NO_CONNECTION, VoiceLanguage.RU)}",
+            answerText.get(),
+        )
     }
 
     // NOTE: "blank final transcript shows the not-understood orb dialog exactly once" and
@@ -387,7 +411,7 @@ class VoiceControllerAgentFallbackTest {
 
     @Test fun `starting a session stops ongoing tts`() {
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Disabled
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Disabled
         val ttsEngine = quietTtsEngine()
 
         val controller = makeController(
@@ -409,7 +433,7 @@ class VoiceControllerAgentFallbackTest {
         // NOT dispatch; it is the answer to the question.
         val controller = makeController(agentOrchestrator = agentOrchestrator, journal = journal, dispatcher = dispatcher, continuousAsr = fakeAsr)
         coEvery { agentOrchestrator.expectsFollowUp() } returns true
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Answer("Готово")
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Answer("Готово")
 
         controller.onPttPressed()
         awaitTrue { controller.listening.value }
@@ -433,7 +457,7 @@ class VoiceControllerAgentFallbackTest {
             val onSentence = thirdArg<((String) -> Unit)?>()
             onSentence?.invoke("Первое.")
             onSentence?.invoke("Второе.")
-            AgentResult.Answer("Первое. Второе.", emptyList())
+            AgentOutcome.Answer("Первое. Второе.", emptyList())
         }
 
         val fakeAsr = FakeContinuousAsr()
@@ -458,7 +482,7 @@ class VoiceControllerAgentFallbackTest {
         val agentOrchestrator = mockk<AgentOrchestrator>()
         val ttsEngine = quietTtsEngine()
         every { ttsEngine.startQueue() } returns null
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Answer("Ответ.")
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Answer("Ответ.")
 
         val fakeAsr = FakeContinuousAsr()
         val journal = VoiceJournal()
@@ -483,7 +507,7 @@ class VoiceControllerAgentFallbackTest {
             val onSentence = thirdArg<((String) -> Unit)?>()
             onSentence?.invoke("Первое.")
             onSentence?.invoke("Второе.")
-            AgentResult.Answer("Первое. Второе.", emptyList())
+            AgentOutcome.Answer("Первое. Второе.", emptyList())
         }
 
         val fakeAsr = FakeContinuousAsr()
@@ -509,7 +533,7 @@ class VoiceControllerAgentFallbackTest {
         coEvery { agentOrchestrator.ask(any(), any(), any()) } coAnswers {
             val onSentence = thirdArg<((String) -> Unit)?>()
             onSentence?.invoke("Первое.")
-            AgentResult.Answer("Первое. Второе.", emptyList())
+            AgentOutcome.Answer("Первое. Второе.", emptyList())
         }
 
         val fakeAsr = FakeContinuousAsr()
@@ -539,7 +563,7 @@ class VoiceControllerAgentFallbackTest {
         coEvery { agentOrchestrator.ask(any(), any(), any()) } coAnswers {
             secondArg<((String) -> Unit)?>()?.invoke("Сейчас посмотрю.")
             thirdArg<((String) -> Unit)?>()?.invoke("Нашёл.")
-            AgentResult.Answer("Нашёл.", emptyList())
+            AgentOutcome.Answer("Нашёл.", emptyList())
         }
 
         val fakeAsr = FakeContinuousAsr()
@@ -577,7 +601,7 @@ class VoiceControllerAgentFallbackTest {
         coEvery { agentOrchestrator.ask(any(), any(), any()) } coAnswers {
             secondArg<((String) -> Unit)?>()?.invoke("Сейчас посмотрю.")
             thirdArg<((String) -> Unit)?>()?.invoke("Нашёл.")
-            AgentResult.Answer("Нашёл.", emptyList())
+            AgentOutcome.Answer("Нашёл.", emptyList())
         }
 
         val fakeAsr = FakeContinuousAsr()
@@ -608,7 +632,7 @@ class VoiceControllerAgentFallbackTest {
         coEvery { agentOrchestrator.ask(any(), any(), any()) } coAnswers {
             fillerCallback.set(secondArg<((String) -> Unit)?>())
             thirdArg<((String) -> Unit)?>()?.invoke("Нашёл.")
-            AgentResult.Answer("Нашёл.", emptyList())
+            AgentOutcome.Answer("Нашёл.", emptyList())
         }
 
         val fakeAsr = FakeContinuousAsr()
@@ -676,7 +700,7 @@ class VoiceControllerAgentFallbackTest {
     // so the dwell scales with its length instead of the fixed six seconds.
     @Test fun `a long unspoken answer stays on screen past the fixed dwell`() {
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Answer(longAnswer)
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Answer(longAnswer)
         coEvery { agentOrchestrator.noteAction(any()) } returns Unit
 
         val fakeAsr = FakeContinuousAsr()
@@ -702,7 +726,7 @@ class VoiceControllerAgentFallbackTest {
     // listened to it, there is nothing left to read.
     @Test fun `a spoken answer keeps the fixed dwell`() {
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Answer(longAnswer)
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Answer(longAnswer)
         coEvery { agentOrchestrator.noteAction(any()) } returns Unit
         val ttsEngine = quietTtsEngine()
         every { ttsEngine.startQueue() } returns null
@@ -728,7 +752,7 @@ class VoiceControllerAgentFallbackTest {
 
     @Test fun `DE identity speaks DE notUnderstood when agent is disabled`() {
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Disabled
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Disabled
         val ttsEngine = quietTtsEngine()
         val spoken = io.mockk.slot<String>()
         every { ttsEngine.speak(capture(spoken)) } returns true
@@ -755,7 +779,7 @@ class VoiceControllerAgentFallbackTest {
 
     @Test fun `DE identity speaks DE failed when agent returns Error`() {
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Error("network")
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Error(AgentErrorCode.NO_CONNECTION)
         val ttsEngine = quietTtsEngine()
         val spoken = io.mockk.slot<String>()
         every { ttsEngine.speak(capture(spoken)) } returns true
@@ -791,7 +815,7 @@ class VoiceControllerAgentFallbackTest {
         // Disabled path
         run {
             val agentOrchestrator = mockk<AgentOrchestrator>()
-            coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Disabled
+            coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Disabled
             val ttsEngine = quietTtsEngine()
             val spoken = io.mockk.slot<String>()
             every { ttsEngine.speak(capture(spoken)) } returns true
@@ -815,7 +839,7 @@ class VoiceControllerAgentFallbackTest {
         // Error path
         run {
             val agentOrchestrator = mockk<AgentOrchestrator>()
-            coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Error("нет сети")
+            coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Error(AgentErrorCode.NO_CONNECTION)
             val ttsEngine = quietTtsEngine()
             val spoken = io.mockk.slot<String>()
             every { ttsEngine.speak(capture(spoken)) } returns true

@@ -16,11 +16,11 @@ import com.dika.app.data.vehicle.HelperClient
 import com.dika.app.domain.battery.BatteryState
 import com.dika.app.domain.battery.BatteryStateRepository
 import com.dika.app.domain.calculator.RangeCalculator
-import com.dika.app.voice.AgentIdentity
-import com.dika.app.voice.AgentPersona
-import com.dika.app.voice.TtsGender
+import com.dika.voice.agent.AgentIdentity
+import com.dika.voice.agent.AgentPersona
+
 import com.dika.app.voice.VoiceGate
-import com.dika.app.voice.VoiceLanguage
+import com.dika.voice.core.VoiceLanguage
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -34,6 +34,16 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.dika.voice.core.VoiceGender
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.agent.AgentReply
+import com.dika.voice.agent.LlmConnection
+import com.dika.voice.agent.AgentToolCall
+import com.dika.voice.agent.AgentMessage
+import com.dika.voice.agent.AgentBackend
+import com.dika.voice.agent.LlmAgentBackend
+import com.dika.voice.core.AgentOutcome
+import com.dika.voice.core.ToolOutcome
 
 /**
  * Wave 5B RED tests: structured vehicle_control + RearSeatHeat, lazy automation builder guide,
@@ -115,7 +125,7 @@ class Wave5BSchemaAndPassportTest {
         return AgentOrchestrator(
             backend = backend,
             tools = toolsMock,
-            identity = { AgentIdentity("", AgentPersona.NAVIGATOR, TtsGender.MALE, VoiceLanguage.RU) },
+            identity = { AgentIdentity("", AgentPersona.NAVIGATOR, VoiceGender.MALE, VoiceLanguage.RU) },
             carPassport = carPassport,
             liveVehicleTag = liveVehicleTag,
         ).also { it.nowMs = { 1_000_000L } }
@@ -390,9 +400,9 @@ class Wave5BSchemaAndPassportTest {
         val backend = FakeBackend(ArrayDeque(listOf(
             Result.success(AgentReply(null, listOf(AgentToolCall("c1", "headunit_control", """{"action":"home"}""")))),
         )))
-        val res = orchestrator(backend, toolsMock).ask("домой") as AgentResult.Answer
+        val res = orchestrator(backend, toolsMock).ask("домой") as AgentOutcome.Answer
         assertEquals(1, backend.requests.size)
-        assertEquals(listOf(AgentToolOutcome("headunit_control", true)), res.tools)
+        assertEquals(listOf(ToolOutcome("headunit_control", true)), res.tools)
     }
 
     @Test

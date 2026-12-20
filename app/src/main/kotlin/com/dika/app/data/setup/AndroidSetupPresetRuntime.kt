@@ -13,7 +13,6 @@ import com.dika.app.cluster.DEFAULT_SCALE_PCT
 import com.dika.app.cluster.MAX_PROJECTION_PCT
 import com.dika.app.cluster.NAVI_PACKAGE
 import com.dika.app.data.autoservice.AdbRestoreManager
-import com.dika.app.data.automation.RouteNavigatorUris
 import com.dika.app.data.local.LocalePreferences
 import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.data.repository.parseNumericSetting
@@ -30,20 +29,21 @@ import com.dika.app.ui.widget.WidgetController
 import com.dika.app.ui.widget.WidgetPreferences
 import com.dika.app.ui.widget.WidgetVisibilityMode
 import com.dika.app.util.applyAppLanguage as applyRuntimeAppLanguage
-import com.dika.app.voice.AgentPersona
-import com.dika.app.voice.TtsEngine
-import com.dika.app.voice.TtsGender
-import com.dika.app.voice.TtsModelManager
-import com.dika.app.voice.TtsVoice
-import com.dika.app.voice.TtsVoiceCatalog
-import com.dika.app.voice.VoiceLanguage
-import com.dika.app.voice.online.OnlineVoiceCatalog
-import com.dika.app.voice.online.TtsRouter
-import com.dika.app.voice.online.effectiveTtsSource
+import com.dika.voice.agent.AgentPersona
+import com.dika.voice.tts.TtsEngine
+
+import com.dika.voice.tts.TtsModelManager
+import com.dika.voice.tts.TtsVoice
+import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.tts.online.OnlineVoiceCatalog
+import com.dika.voice.tts.online.TtsRouter
+import com.dika.voice.tts.online.effectiveTtsSource
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.dika.voice.core.VoiceGender
 
 /**
  * Android production implementation of [SetupPresetRuntime], bridging preset snapshot/preview/apply
@@ -61,6 +61,7 @@ class AndroidSetupPresetRuntime(
     private val helperClient: HelperClient,
     private val helperBootstrap: HelperBootstrap,
     private val ttsEngine: TtsEngine,
+    private val voiceSettings: com.dika.voice.core.VoiceSettingsRepository,
     private val widgetPreferences: WidgetPreferences = WidgetPreferences(context.applicationContext),
     private val blindSpotPreferences: BlindSpotPreferences = BlindSpotPreferences(context.applicationContext),
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
@@ -76,8 +77,6 @@ class AndroidSetupPresetRuntime(
         get() = appContext.getSharedPreferences(ClusterProjectionManager.PREFS_NAME, Context.MODE_PRIVATE)
     private val blindSpotRawPrefs: SharedPreferences
         get() = appContext.getSharedPreferences(BlindSpotPreferences.PREFS_NAME, Context.MODE_PRIVATE)
-    private val voicePrefs: SharedPreferences
-        get() = appContext.getSharedPreferences(RouteNavigatorUris.PREFS_NAME, Context.MODE_PRIVATE)
 
     // Populated during readSnapshot() so non-suspend readEnvironment() reflects Room accurately.
     @Volatile private var cachedHasOpenRouterKey: Boolean = false
@@ -94,20 +93,19 @@ class AndroidSetupPresetRuntime(
     }
 
     override fun readEnvironment(): SetupEnvironment {
-        val voice = voicePrefs
+        val config = voiceSettings.read()
         val hasOpenRouterKey = cachedHasOpenRouterKey
-        val currentLang = VoiceLanguage.fromCode(voice.getString(VoiceLanguage.PREF_KEY, null))
-        val gender = if (voice.getString(SetupPresetApplier.KEY_AGENT_GENDER, DEFAULT_GENDER) == "f") {
-            TtsGender.FEMALE
+        val currentLang = VoiceLanguage.fromCode(config.language.value)
+        val gender = if (config.gender == com.dika.voice.core.VoiceGender.FEMALE) {
+            VoiceGender.FEMALE
         } else {
-            TtsGender.MALE
+            VoiceGender.MALE
         }
         // An install that never picked a voice is shown with one that speaks its language and gender.
-        val currentVoiceId = voice.getString(KEY_TTS_VOICE, null)
+        val currentVoiceId = config.offlineVoiceId
             ?: TtsVoiceCatalog.byGender(gender, currentLang).firstOrNull()?.id
             ?: TtsVoiceCatalog.defaultFor(currentLang).id
-        val rawSource = voice.getString(KEY_TTS_SOURCE, TtsRouter.OFFLINE) ?: TtsRouter.OFFLINE
-        val currentSource = if (rawSource == LEGACY_OPENAI_SOURCE) TtsRouter.OFFLINE else rawSource
+        val currentSource = config.onlineVoiceSource
         val readyVoices = readyTtsVoicesProvider?.invoke() ?: scanReadyTtsVoices(appContext)
 
         return SetupEnvironment(
@@ -294,14 +292,16 @@ class AndroidSetupPresetRuntime(
     }
 
     override fun writeVoicePrefs(mutations: Map<String, Any>) {
-        writeSharedPrefs(voicePrefs, mutations)
+        for ((key, value) in mutations) {
+            voiceSettings.putRaw(key, value)
+        }
     }
 
     override suspend fun applyVoiceLanguage(code: String) = withContext(mainDispatcher) {
         if (onVoiceLanguageChanged != null) {
             onVoiceLanguageChanged.invoke(code)
         } else {
-            voicePrefs.edit().putString(VoiceLanguage.PREF_KEY, code).apply()
+            voiceSettings.setLanguage(code)
         }
     }
 
@@ -309,7 +309,9 @@ class AndroidSetupPresetRuntime(
         if (onAgentGenderChanged != null) {
             onAgentGenderChanged.invoke(gender)
         } else {
-            voicePrefs.edit().putString(SetupPresetApplier.KEY_AGENT_GENDER, gender).apply()
+            voiceSettings.setGender(
+                if (gender == "f") com.dika.voice.core.VoiceGender.FEMALE else com.dika.voice.core.VoiceGender.MALE,
+            )
         }
     }
 
@@ -426,30 +428,24 @@ class AndroidSetupPresetRuntime(
     }
 
     private suspend fun readSystemAndAssistantSnapshot(out: MutableMap<SetupField, SetupValue>) {
-        val voice = voicePrefs
+        val config = voiceSettings.read()
         out[SetupField.SYSTEM_KNOB_PLAY_PAUSE] = SetupValue.Bool(
             clusterPrefs.getBoolean(ClusterProjectionManager.KEY_KNOB_PLAY_PAUSE, false),
         )
         out[SetupField.SYSTEM_ADB_RESTORE_ENABLED] = SetupValue.Bool(adbRestoreManager.isEnabled())
         out[SetupField.ASSISTANT_VOICE_LANGUAGE] = SetupValue.Str(
-            VoiceLanguage.fromCode(voice.getString(VoiceLanguage.PREF_KEY, null)).code,
+            VoiceLanguage.fromCode(config.language.value).code,
         )
         out[SetupField.ASSISTANT_AGENT_GENDER] = SetupValue.Str(
-            if (voice.getString(SetupPresetApplier.KEY_AGENT_GENDER, DEFAULT_GENDER) == "f") "f" else DEFAULT_GENDER,
+            if (config.gender == com.dika.voice.core.VoiceGender.FEMALE) "f" else DEFAULT_GENDER,
         )
         out[SetupField.ASSISTANT_AGENT_PERSONA] = SetupValue.Str(
-            AgentPersona.fromId(voice.getString(SetupPresetApplier.KEY_AGENT_PERSONA, null)).id,
+            AgentPersona.fromId(config.personaId).id,
         )
-        out[SetupField.ASSISTANT_CLOSE_AFTER_COMMAND] = SetupValue.Bool(
-            voice.getBoolean(SetupPresetApplier.KEY_CLOSE_AFTER_COMMAND, false),
-        )
+        out[SetupField.ASSISTANT_CLOSE_AFTER_COMMAND] = SetupValue.Bool(config.closeAfterCommand)
         out[SetupField.ASSISTANT_TTS_ENABLED] = SetupValue.Bool(settingsRepository.isTtsEnabled())
-        out[SetupField.ASSISTANT_TTS_RATE] = SetupValue.FloatVal(
-            voice.getFloat(SetupPresetApplier.KEY_TTS_RATE, DEFAULT_TTS_RATE),
-        )
-        out[SetupField.ASSISTANT_TTS_LIVELINESS] = SetupValue.IntVal(
-            voice.getInt(SetupPresetApplier.KEY_TTS_LIVELINESS, DEFAULT_TTS_LIVELINESS),
-        )
+        out[SetupField.ASSISTANT_TTS_RATE] = SetupValue.FloatVal(config.speechRate)
+        out[SetupField.ASSISTANT_TTS_LIVELINESS] = SetupValue.IntVal(config.liveliness)
     }
 
     // --- Helpers ---
@@ -471,7 +467,7 @@ class AndroidSetupPresetRuntime(
     @Suppress("LongParameterList") // pure projection of current voice state against target language
     private fun willSwitchVoiceForLanguage(
         target: VoiceLanguage,
-        gender: TtsGender,
+        gender: VoiceGender,
         currentVoiceId: String,
         currentSource: String,
         readyVoices: Set<String>,
@@ -492,18 +488,13 @@ class AndroidSetupPresetRuntime(
     /** Same on-disk layout check as TtsModelManager.isReady without requiring an OkHttpClient. */
     private fun scanReadyTtsVoices(context: Context): Set<String> = TtsVoiceCatalog.ALL
         .filter { voice ->
-            TtsModelManager.hasVoiceLayout(File(context.filesDir, "tts/${voice.modelDirId}"), voice.engine)
+            TtsModelManager.hasVoiceLayout(File(context.filesDir, "tts/${voice.modelDirId}"))
         }
         .map { it.id }
         .toSet()
 
     companion object {
         private const val DEFAULT_GENDER = "m"
-        private const val DEFAULT_TTS_RATE = 1.0f
-        private const val DEFAULT_TTS_LIVELINESS = 33
-        private const val KEY_TTS_VOICE = "tts_voice"
-        private const val KEY_TTS_SOURCE = "tts_source"
-        private const val LEGACY_OPENAI_SOURCE = "openai"
         private const val WIDGET_REASON = "setup_preset"
         private const val ADB_RESTORE_TRIGGER = "preset"
 
@@ -511,7 +502,7 @@ class AndroidSetupPresetRuntime(
         @Suppress("LongParameterList") // pure voice reconciliation policy across language, gender, and readiness
         internal fun resolveVoiceForLanguage(
             target: VoiceLanguage,
-            gender: TtsGender,
+            gender: VoiceGender,
             currentVoice: TtsVoice,
             currentSource: String,
             readyVoices: Set<String>,

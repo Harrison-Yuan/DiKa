@@ -37,16 +37,18 @@ import com.dika.app.R
 import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceArea
 import com.dika.app.ui.theme.BydTheme
-import com.dika.app.voice.TtsGender
-import com.dika.app.voice.TtsVoiceCatalog
-import com.dika.app.voice.VoiceLanguage
-import com.dika.app.voice.online.OnlineVoiceCatalog
-import com.dika.app.voice.online.TtsRouter
+
+import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.tts.displayLanguages
+import com.dika.voice.tts.online.OnlineVoiceCatalog
+import com.dika.voice.tts.online.TtsRouter
+import com.dika.voice.core.VoiceGender
 
 private const val MINIMAX_SOURCE = "minimax"
 
 /** TTS source tiles available for [language] and [gender], in VoiceChooser display order. */
-fun ttsSourcesFor(language: VoiceLanguage, gender: TtsGender): List<String> = buildList {
+fun ttsSourcesFor(language: VoiceLanguage, gender: VoiceGender): List<String> = buildList {
     if (TtsVoiceCatalog.byGender(gender, language).isNotEmpty()) {
         add(TtsRouter.OFFLINE)
     }
@@ -111,18 +113,19 @@ fun VoiceChooser(
 ) {
     val colors = BydTheme.colors
     val isFemale = agentGender == "f"
-    val currentGender = if (isFemale) TtsGender.FEMALE else TtsGender.MALE
+    val currentGender = if (isFemale) VoiceGender.FEMALE else VoiceGender.MALE
     val availableSources = ttsSourcesFor(voiceLanguage, currentGender)
-    val offlineVoices = TtsVoiceCatalog.byGender(currentGender, voiceLanguage)
-    val showOfflineCol = TtsRouter.OFFLINE in availableSources
+    // 556: the offline column is the full language-pack list — packs installed on the car first
+    // (read from disk via readyVoices), then the rest of the catalog so a missing pack can still be
+    // downloaded. Not filtered by the assistant language or speaker gender any more.
+    val localVoices = TtsVoiceCatalog.ALL.filter { it.id in readyVoices }
+    val remoteVoices = TtsVoiceCatalog.ALL.filter { it.id !in readyVoices }
+    val offlineVoices = localVoices + remoteVoices
+    val showOfflineCol = offlineVoices.isNotEmpty()
     val showGemini = OnlineVoiceCatalog.GEMINI in availableSources
     val showSeed = OnlineVoiceCatalog.SEED in availableSources
     val showMinimax = MINIMAX_SOURCE in availableSources
     val showOnlineCol = showOnline && (showGemini || showSeed || showMinimax)
-    val genderWord = stringResource(
-        if (isFemale) R.string.setup_voice_gender_word_female
-        else R.string.setup_voice_gender_word_male,
-    )
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -152,9 +155,18 @@ fun VoiceChooser(
                         val ready = voice.id in readyVoices
                         val progress = downloadProgress[voice.id]
                         val failed = voice.id in downloadFailed
+                        val voiceGenderWord = stringResource(
+                            if (voice.gender == VoiceGender.FEMALE) R.string.setup_voice_gender_word_female
+                            else R.string.setup_voice_gender_word_male,
+                        )
                         SetupOptionCard(
                             title = stringResource(voice.labelRes),
-                            description = stringResource(R.string.setup_voice_local_meta, genderWord, voice.sizeMb),
+                            description = stringResource(
+                                R.string.setup_voice_local_meta_lang,
+                                voice.displayLanguages(),
+                                voiceGenderWord,
+                                voice.sizeMb,
+                            ),
                             selected = selectedSource == TtsRouter.OFFLINE && selectedVoiceId == voice.id,
                             centerVertically = true,
                             onClick = {
@@ -343,7 +355,7 @@ fun VoiceChooser(
 @Composable
 private fun OnlineVoiceList(
     source: String,
-    gender: TtsGender,
+    gender: VoiceGender,
     language: VoiceLanguage,
     onlineVoiceSelection: Map<String, String>,
     previewEnabled: Boolean,

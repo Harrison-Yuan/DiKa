@@ -1,8 +1,14 @@
 package com.dika.app.voice
+import com.dika.voice.core.VoiceState
+import com.dika.voice.session.VoiceJournalEntry
+import com.dika.voice.session.VoiceJournal
+import com.dika.voice.session.VoiceController
+
+import com.dika.voice.input.MediaDuck
 
 import android.content.Context
-import com.dika.app.agent.AgentOrchestrator
-import com.dika.app.agent.AgentResult
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.core.AgentOutcome
 import com.dika.app.data.automation.ActionDispatcher
 import com.dika.app.data.automation.AutomationEngine
 import com.dika.app.data.automation.DispatchResult
@@ -26,6 +32,15 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import com.dika.voice.input.AudioCapture
+import com.dika.voice.asr.ContinuousAsr
+import com.dika.voice.asr.ContinuousAsrEvent
+import com.dika.voice.nlu.NluParser
+import com.dika.voice.nlu.VoiceRefusal
+import com.dika.voice.tts.TtsEngine
+import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.agent.AgentIdentity
+import com.dika.voice.agent.AgentPersona
 
 /**
  * Safety regression tests for VoiceGate integration in VoiceController.
@@ -146,14 +161,13 @@ class VoiceControllerSafetyTest {
         coEvery { automationResolver.match(any()) } returns null
 
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Disabled
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Disabled
         // Default: no pending agent question (individual tests override AFTER construction).
         coEvery { agentOrchestrator.expectsFollowUp() } returns false
 
-        return VoiceController(audioCapture, dispatcher, earcon, gate,
+        return testVoiceController(audioCapture, mockk<MediaDuck>(relaxed = true), dispatcher, earcon, gate,
             automationEngine, automationResolver, agentOrchestrator, blockReasonContext(),
             ttsEngine, journal, continuousAsr, agentIdentity = agentIdentity,
-            selectedTtsVoice = { TtsVoiceCatalog.byId("aishell3-m") },
             appStrings = appStringsOver(blockReasonContext()))
     }
 
@@ -180,15 +194,14 @@ class VoiceControllerSafetyTest {
         coEvery { automationResolver.match(any()) } returns VoiceAutomationMatch(matchedRuleId, "rule$matchedRuleId")
 
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Disabled
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Disabled
         // Default: no pending agent question (individual tests override AFTER construction).
         coEvery { agentOrchestrator.expectsFollowUp() } returns false
 
-        return VoiceController(audioCapture, dispatcher, earcon, gate,
+        return testVoiceController(audioCapture, mockk<MediaDuck>(relaxed = true), dispatcher, earcon, gate,
             automationEngine, automationResolver, agentOrchestrator, blockReasonContext(),
             quietTtsEngine(), journal, continuousAsr,
             agentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR) },
-            selectedTtsVoice = { TtsVoiceCatalog.byId("aishell3-m") },
             appStrings = appStringsOver(blockReasonContext()))
     }
 
@@ -277,7 +290,7 @@ class VoiceControllerSafetyTest {
         awaitRouted(controller, journal)
 
         coVerify(exactly = 0) { dispatcher.dispatch(any(), any()) }
-        assertEquals(VoiceUiState.Blocked("Скорость неизвестна"), controller.state.value)
+        assertEquals(VoiceState.Blocked("Скорость неизвестна"), controller.state.value)
     }
 
     /**
@@ -298,7 +311,7 @@ class VoiceControllerSafetyTest {
         awaitRouted(controller, journal)
 
         coVerify(exactly = 0) { dispatcher.dispatch(any(), any()) }
-        assertEquals(VoiceUiState.Blocked("Скорость неизвестна"), controller.state.value)
+        assertEquals(VoiceState.Blocked("Скорость неизвестна"), controller.state.value)
     }
 
     /**
@@ -402,11 +415,11 @@ class VoiceControllerSafetyTest {
         controller.idleResetDelayMs = 50L
 
         controller.onPttPressed()
-        assertEquals(VoiceUiState.NotUnderstood(""), controller.state.value)
+        assertEquals(VoiceState.NotUnderstood(""), controller.state.value)
 
         // ~50ms later the scheduled reset fires.
-        awaitTrue { controller.state.value == VoiceUiState.Idle }
-        assertEquals(VoiceUiState.Idle, controller.state.value)
+        awaitTrue { controller.state.value == VoiceState.Idle }
+        assertEquals(VoiceState.Idle, controller.state.value)
     }
 
     @Test fun `louder dispatches media_volume plus one`() {
@@ -489,11 +502,10 @@ class VoiceControllerSafetyTest {
         // done-pool — this is what "non-canonical" means here (see the two pool-based tests above).
         val context = mockk<Context>(relaxed = true)
         every { context.getString(R.string.voice_error_model_missing) } returns modelMissingMsg
-        val controller = VoiceController(audioCapture, dispatcher, earcon, gate,
+        val controller = testVoiceController(audioCapture, mockk<MediaDuck>(relaxed = true), dispatcher, earcon, gate,
             automationEngine, automationResolver, agentOrchestrator, context,
             ttsEngine, VoiceJournal(), FakeContinuousAsr(ready = false),
             agentIdentity = { AgentIdentity("", AgentPersona.ENGINEER) },
-            selectedTtsVoice = { TtsVoiceCatalog.byId("aishell3-m") },
             appStrings = appStringsOver(context))
 
         controller.onPttPressed()
@@ -580,18 +592,17 @@ class VoiceControllerSafetyTest {
         coEvery { automationResolver.match(any()) } returns null
 
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Disabled
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Disabled
         coEvery { agentOrchestrator.expectsFollowUp() } returns false
         // Simulates a busy AgentOrchestrator mutex (e.g. a concurrent ask() holding the lock) —
         // if VoiceController awaited this call, the whole voice session would stall behind it.
         coEvery { agentOrchestrator.noteAction(any()) } coAnswers { kotlinx.coroutines.delay(60_000) }
 
         val fakeAsr = FakeContinuousAsr(ready = true)
-        val controller = VoiceController(audioCapture, dispatcher, earcon, gate,
+        val controller = testVoiceController(audioCapture, mockk<MediaDuck>(relaxed = true), dispatcher, earcon, gate,
             automationEngine, automationResolver, agentOrchestrator, blockReasonContext(),
             quietTtsEngine(), journal, fakeAsr,
             agentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR) },
-            selectedTtsVoice = { TtsVoiceCatalog.byId("aishell3-m") },
             appStrings = appStringsOver(blockReasonContext()))
         val presented = AtomicReference<String?>(null)
         controller.showAnswerHook = { text -> presented.set(text) }
@@ -643,16 +654,15 @@ class VoiceControllerSafetyTest {
         coEvery { automationResolver.match(any()) } returns VoiceAutomationMatch(42L, "rule42")
 
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Disabled
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Disabled
         coEvery { agentOrchestrator.expectsFollowUp() } returns false
         coEvery { agentOrchestrator.noteAction(any()) } returns Unit
 
         val fakeAsr = FakeContinuousAsr(ready = true)
-        val controller = VoiceController(audioCapture, dispatcher, earcon, gate,
+        val controller = testVoiceController(audioCapture, mockk<MediaDuck>(relaxed = true), dispatcher, earcon, gate,
             automationEngine, automationResolver, agentOrchestrator, blockReasonContext(),
             quietTtsEngine(), journal, fakeAsr,
             agentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR) },
-            selectedTtsVoice = { TtsVoiceCatalog.byId("aishell3-m") },
             appStrings = appStringsOver(blockReasonContext()))
 
         controller.onPttPressed()
@@ -713,15 +723,14 @@ class VoiceControllerSafetyTest {
         coEvery { automationResolver.match(any()) } returns VoiceAutomationMatch(7L, "rule7")
 
         val agentOrchestrator = mockk<AgentOrchestrator>()
-        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentResult.Disabled
+        coEvery { agentOrchestrator.ask(any(), any(), any()) } returns AgentOutcome.Disabled
         coEvery { agentOrchestrator.expectsFollowUp() } returns false
 
         val fakeAsr = FakeContinuousAsr(ready = true)
-        val controller = VoiceController(audioCapture, dispatcher, earcon, gate,
+        val controller = testVoiceController(audioCapture, mockk<MediaDuck>(relaxed = true), dispatcher, earcon, gate,
             automationEngine, automationResolver, agentOrchestrator, blockReasonContext(),
             quietTtsEngine(), journal, fakeAsr,
             agentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR) },
-            selectedTtsVoice = { TtsVoiceCatalog.byId("aishell3-m") },
             appStrings = appStringsOver(blockReasonContext()))
 
         controller.onPttPressed()
@@ -734,7 +743,7 @@ class VoiceControllerSafetyTest {
         assertEquals(VoiceJournalEntry.Route.AUTOMATION, entry.route)
         assertEquals(VoiceRefusal.RULE_NOT_FOUND, entry.refusal)
         assertEquals(VoiceJournalEntry.Outcome.NOT_UNDERSTOOD, entry.outcome)
-        assertEquals(VoiceUiState.NotUnderstood("навигатор"), controller.state.value)
+        assertEquals(VoiceState.NotUnderstood("навигатор"), controller.state.value)
     }
 
     @Test fun `relative warmer with null acTemp shows the block orb dialog exactly once`() {
@@ -770,11 +779,10 @@ class VoiceControllerSafetyTest {
 
         val context = mockk<Context>(relaxed = true)
         every { context.getString(R.string.voice_error_model_missing) } returns modelMissingMsg
-        val controller = VoiceController(audioCapture, dispatcher, earcon, gate,
+        val controller = testVoiceController(audioCapture, mockk<MediaDuck>(relaxed = true), dispatcher, earcon, gate,
             automationEngine, automationResolver, agentOrchestrator, context,
             quietTtsEngine(), VoiceJournal(), FakeContinuousAsr(ready = false),
             agentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR) },
-            selectedTtsVoice = { TtsVoiceCatalog.byId("aishell3-m") },
             appStrings = appStringsOver(context))
         val feedbackCount = AtomicInteger(0)
         val presented = AtomicReference<String?>(null)

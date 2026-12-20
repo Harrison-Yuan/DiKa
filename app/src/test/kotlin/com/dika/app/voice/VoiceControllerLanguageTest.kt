@@ -1,10 +1,19 @@
 package com.dika.app.voice
 
+import com.dika.voice.session.SessionNavigation
+import com.dika.voice.session.VoiceJournalEntry
+import com.dika.voice.session.VoiceJournal
+import com.dika.voice.session.VoiceController
+
+import com.dika.voice.core.AgentErrorCode
+
+import com.dika.voice.input.MediaDuck
+
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import com.dika.app.agent.AgentOrchestrator
-import com.dika.app.agent.AgentResult
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.core.AgentOutcome
 import com.dika.app.agent.AgentTools
 import com.dika.app.data.automation.ActionDispatcher
 import com.dika.app.data.automation.AutomationEngine
@@ -27,6 +36,16 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.fail
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicReference
+import com.dika.voice.input.AudioCapture
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.asr.ContinuousAsr
+import com.dika.voice.asr.ContinuousAsrEvent
+import com.dika.voice.nlu.VoiceRefusal
+import com.dika.voice.tts.TtsEngine
+import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.agent.AgentIdentity
+import com.dika.voice.agent.AgentPersona
+import com.dika.voice.core.VoiceOverlayText
 
 /**
  * Language routing in [VoiceController]: English parses offline commands and answers read
@@ -66,7 +85,8 @@ class VoiceControllerLanguageTest {
         snapshot: DiParsData?,
         language: VoiceLanguage = VoiceLanguage.RU,
         rangeKm: Double? = null,
-        agentResult: AgentResult = AgentResult.Disabled,
+        agentResult: AgentOutcome = AgentOutcome.Disabled,
+        agentTools: AgentTools? = null,
     ): Rig {
         val gate = mockk<VoiceGate> {
             every { isEnabled() } returns true
@@ -91,12 +111,12 @@ class VoiceControllerLanguageTest {
         coEvery { dispatcher.dispatch(any<ActionDef>(), any()) } returns DispatchResult(true)
         val asr = FakeContinuousAsr()
         val journal = VoiceJournal()
-        val controller = VoiceController(
-            audioCapture, dispatcher, mockk(relaxed = true), gate,
+        val controller = testVoiceController(
+            audioCapture, mockk<MediaDuck>(relaxed = true), dispatcher, mockk(relaxed = true), gate,
             mockk<AutomationEngine>(relaxed = true), resolver, agent, ctx, tts, journal, asr,
             agentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR, language = language) },
-            selectedTtsVoice = { TtsVoiceCatalog.byId("aishell3-m") },
             appStrings = appStringsOver(ctx),
+            navigation = agentTools?.let { AppSessionNavigation({ it }, ctx) } ?: SessionNavigation.NONE,
         )
         return Rig(controller, asr, agent, dispatcher, tts, journal, ctx).also { r ->
             controller.showAnswerHook = { r.shown.set(it) }
@@ -137,7 +157,7 @@ class VoiceControllerLanguageTest {
     }
 
     @Test fun `online only language sends russian phrase to agent without dispatching`() {
-        val r = rig(diParsData(soc = 72), language = VoiceLanguage.DE, agentResult = AgentResult.Answer("Verstanden."))
+        val r = rig(diParsData(soc = 72), language = VoiceLanguage.DE, agentResult = AgentOutcome.Answer("Verstanden."))
         val entry = r.say("закрой люк")
 
         assertEquals(VoiceJournalEntry.Route.AGENT, entry.route)
@@ -147,14 +167,13 @@ class VoiceControllerLanguageTest {
     }
 
     private fun navRig(language: VoiceLanguage, navigatorInstalled: Boolean): Pair<Rig, AgentTools> {
-        val r = rig(diParsData(soc = 72), language = language)
+        val agentTools = mockk<AgentTools>(relaxed = true)
+        every { agentTools.chosenNavigatorPackages() } returns listOf("ru.yandex.yandexnavi")
+        val r = rig(diParsData(soc = 72), language = language, agentTools = agentTools)
         val pm = mockk<PackageManager>(relaxed = true)
         every { r.context.packageManager } returns pm
         every { pm.getLaunchIntentForPackage("ru.yandex.yandexnavi") } returns
             if (navigatorInstalled) mockk<Intent>() else null
-        val agentTools = mockk<AgentTools>(relaxed = true)
-        every { agentTools.chosenNavigatorPackages() } returns listOf("ru.yandex.yandexnavi")
-        r.controller.injectAgentTools(agentTools)
         return r to agentTools
     }
 
@@ -234,7 +253,7 @@ class VoiceControllerLanguageTest {
         val r = rig(
             diParsData(soc = 72),
             language = VoiceLanguage.DE,
-            agentResult = AgentResult.Error(AgentOrchestrator.NOT_CONFIGURED_TEXT),
+            agentResult = AgentOutcome.Error(AgentErrorCode.NOT_CONFIGURED),
         )
         r.say("hallo")
         awaitTrue {

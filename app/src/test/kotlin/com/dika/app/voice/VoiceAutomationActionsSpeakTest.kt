@@ -1,8 +1,9 @@
 package com.dika.app.voice
+import com.dika.voice.session.VoiceController
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.dika.app.agent.AgentOrchestrator
+import com.dika.voice.agent.AgentOrchestrator
 import com.dika.app.data.automation.DispatchResult
 import com.dika.app.data.local.LocalePreferences
 import com.dika.app.util.AppStrings
@@ -21,6 +22,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import com.dika.voice.input.MediaDuck
+import com.dika.voice.tts.TtsEngine
 
 // Robolectric: the refusal reasons come from the app strings, the Russian texts below are the real ones.
 @RunWith(RobolectricTestRunner::class)
@@ -37,6 +40,7 @@ class VoiceAutomationActionsSpeakTest {
 
     @After fun restoreLanguage() = lang("ru")
 
+    @Suppress("LongParameterList")
     private fun makeActions(
         ttsEnabled: Boolean = true,
         voiceEnabled: Boolean = true,
@@ -46,7 +50,7 @@ class VoiceAutomationActionsSpeakTest {
             every { speaking } returns MutableStateFlow(false)
             every { speak(any()) } returns speakOk
         },
-        audioCapture: AudioCapture = mockk(relaxed = true),
+        mediaDuck: MediaDuck = mockk(relaxed = true),
         orchestrator: AgentOrchestrator = mockk(relaxed = true),
     ): Pair<VoiceAutomationActions, TtsEngine> {
         val gate = mockk<VoiceGate>()
@@ -57,7 +61,7 @@ class VoiceAutomationActionsSpeakTest {
         every { controller.sessionActive() } returns listening
         val actions = VoiceAutomationActions(
             ttsEngine = ttsEngine,
-            audioCapture = audioCapture,
+            mediaDuck = mediaDuck,
             gate = gate,
             agentOrchestrator = dagger.Lazy { orchestrator },
             voiceController = dagger.Lazy { controller },
@@ -78,9 +82,9 @@ class VoiceAutomationActionsSpeakTest {
     }
 
     @Test fun `ducks music and restores it after speech`() = runTest {
-        val capture = mockk<AudioCapture>(relaxed = true)
+        val capture = mockk<MediaDuck>(relaxed = true)
         io.mockk.every { capture.duckMusic() } returns 20
-        val (actions, _) = makeActions(audioCapture = capture)
+        val (actions, _) = makeActions(mediaDuck = capture)
         actions.speak("тест")
         io.mockk.verifyOrder {
             capture.duckMusic()
@@ -126,7 +130,7 @@ class VoiceAutomationActionsSpeakTest {
         }
         val actions = VoiceAutomationActions(
             ttsEngine = tts,
-            audioCapture = mockk(relaxed = true),
+            mediaDuck = mockk(relaxed = true),
             gate = gate,
             agentOrchestrator = dagger.Lazy { mockk(relaxed = true) },
             voiceController = dagger.Lazy { controller },
@@ -149,9 +153,9 @@ class VoiceAutomationActionsSpeakTest {
     }
 
     @Test fun `tts refusing to start reports failure but still restores music`() = runTest {
-        val capture = mockk<AudioCapture>(relaxed = true)
+        val capture = mockk<MediaDuck>(relaxed = true)
         io.mockk.every { capture.duckMusic() } returns 12
-        val (actions, _) = makeActions(speakOk = false, audioCapture = capture)
+        val (actions, _) = makeActions(speakOk = false, mediaDuck = capture)
         val r = actions.speak("тест")
         assertFalse(r.success)
         assertEquals("озвучка не запустилась", r.reason)
@@ -175,7 +179,7 @@ class VoiceAutomationActionsSpeakTest {
     }
 
     @Test fun `music duck is restored on cancellation mid-drain`() = runTest {
-        val capture = mockk<AudioCapture>(relaxed = true)
+        val capture = mockk<MediaDuck>(relaxed = true)
         io.mockk.every { capture.duckMusic() } returns 15
         // speaking = true: start-wait (first { it }) completes immediately;
         // drain (first { !it }) suspends forever -- coroutine hangs there until cancelled.
@@ -183,7 +187,7 @@ class VoiceAutomationActionsSpeakTest {
             every { speaking } returns MutableStateFlow(true)
             every { speak(any()) } returns true
         }
-        val (actions, _) = makeActions(ttsEngine = tts, audioCapture = capture)
+        val (actions, _) = makeActions(ttsEngine = tts, mediaDuck = capture)
         val job = launch { actions.speak("тест") }
         testScheduler.runCurrent()    // start coroutine, run until suspended in drain
         job.cancelAndJoin()           // cancel while suspended; finally must fire

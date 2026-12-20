@@ -57,6 +57,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import com.dika.voice.agent.DriverMemory
+import com.dika.voice.agent.DayMemory
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -187,8 +189,8 @@ class SettingsViewModelPresetTest {
             ),
             dumpWriter = mockk(relaxed = true),
             splitPreferences = mockk(relaxed = true),
-            driverMemory = com.dika.app.agent.DriverMemory(ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)),
-            dayMemory = com.dika.app.agent.DayMemory(ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)),
+            driverMemory = com.dika.voice.agent.DriverMemory(ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)),
+            dayMemory = com.dika.voice.agent.DayMemory(ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)),
             ruleDao = mockk(relaxed = true),
             tariffPeriodDao = mockk(relaxed = true),
             costCalculator = mockk(relaxed = true),
@@ -197,6 +199,7 @@ class SettingsViewModelPresetTest {
             appStrings = appStrings,
             vehicleKindMonitor = mockk<VehicleKindMonitor>(relaxed = true),
             llmConnectionCheck = LlmConnectionCheck(llmConnectionResolver, openRouterClient, settingsRepo),
+            voiceSettings = com.dika.app.data.settings.voiceSettingsRepositoryOf(ctx),
         )
     }
 

@@ -2,8 +2,8 @@ package com.dika.app.split
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.dika.app.cluster.voiceCompanionsFromCsv
-import com.dika.app.cluster.voiceCompanionsToCsv
+import com.dika.voice.input.voiceCompanionsFromCsv
+import com.dika.voice.input.voiceCompanionsToCsv
 
 /** Which side of the screen holds the narrow (one-third) pane. */
 enum class SplitSide { LEFT, RIGHT }

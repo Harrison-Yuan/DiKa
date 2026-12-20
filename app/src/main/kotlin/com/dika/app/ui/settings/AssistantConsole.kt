@@ -30,8 +30,8 @@ import androidx.compose.ui.unit.sp
 import androidx.annotation.StringRes
 import com.dika.app.R
 import com.dika.app.ui.theme.BydTheme
-import com.dika.app.voice.VoiceJournalEntry
-import com.dika.app.voice.VoiceUiState
+import com.dika.voice.session.VoiceJournalEntry
+import com.dika.voice.core.VoiceState
 
 /**
  * The readiness block of the assistant console: one line saying whether the voice loop works, and
@@ -209,7 +209,7 @@ private fun gateTexts(item: ReadinessItem): GateTexts = when (item) {
  */
 @Composable
 internal fun RecentRoundCard(
-    live: VoiceUiState,
+    live: VoiceState,
     lastRound: VoiceJournalEntry?,
     onTeach: (String) -> Unit,
     onOpenJournal: () -> Unit,
@@ -217,8 +217,8 @@ internal fun RecentRoundCard(
 ) {
     val colors = BydTheme.colors
     val liveLabel = when (live) {
-        VoiceUiState.Listening -> stringResource(R.string.voice_listening)
-        VoiceUiState.Thinking -> stringResource(R.string.voice_thinking)
+        VoiceState.Listening -> stringResource(R.string.voice_listening)
+        VoiceState.Thinking -> stringResource(R.string.voice_thinking)
         else -> null
     }
     Card(

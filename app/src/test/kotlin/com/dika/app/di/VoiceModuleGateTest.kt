@@ -2,6 +2,7 @@ package com.dika.app.di
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.dika.app.data.settings.voiceSettingsRepositoryOf
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.Assert.assertFalse
@@ -11,13 +12,16 @@ class VoiceModuleGateTest {
 
     /** Empty prefs file: every read returns the default the caller passes. */
     private fun emptyPrefsContext(): Context {
-        val prefs = mockk<SharedPreferences> {
+        val prefs = mockk<SharedPreferences>(relaxed = true) {
             every { getBoolean(any(), any()) } answers { secondArg() }
         }
-        return mockk { every { getSharedPreferences("voice", Context.MODE_PRIVATE) } returns prefs }
+        return mockk(relaxed = true) {
+            every { getSharedPreferences("voice", Context.MODE_PRIVATE) } returns prefs
+        }
     }
 
     @Test fun `close after command is off on a fresh install`() {
-        assertFalse(VoiceModule.provideVoiceGate(emptyPrefsContext()).closeAfterCommand())
+        val repo = voiceSettingsRepositoryOf(emptyPrefsContext())
+        assertFalse(VoiceModule.provideVoiceGate(repo).closeAfterCommand())
     }
 }

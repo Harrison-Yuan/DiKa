@@ -28,7 +28,7 @@ jobs:
       # прогона нет, там тесты обязательны.
       - name: Unit tests
         if: github.event_name == 'pull_request'
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+        run: ./gradlew :app:testDebugUnitTest :voice-core:test :voice-models:testDebugUnitTest :voice-input:testDebugUnitTest :voice-asr:testDebugUnitTest :voice-nlu:testDebugUnitTest :voice-tts:testDebugUnitTest :agent:testDebugUnitTest :voice-session:testDebugUnitTest --stacktrace
 
       - name: Android Lint
         run: ./gradlew :app:lintDebug --stacktrace

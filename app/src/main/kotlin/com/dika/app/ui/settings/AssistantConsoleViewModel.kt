@@ -12,11 +12,11 @@ import com.dika.app.data.autoservice.AdbVerdictMonitor
 import com.dika.app.data.vehicle.HelperBootstrap
 import com.dika.app.data.vehicle.HelperClient
 import com.dika.app.data.vehicle.NativeAssistant
-import com.dika.app.voice.VoiceController
-import com.dika.app.voice.VoiceJournal
-import com.dika.app.voice.VoiceJournalEntry
-import com.dika.app.voice.VoiceLanguage
-import com.dika.app.voice.VoiceUiState
+import com.dika.voice.session.VoiceController
+import com.dika.voice.session.VoiceJournal
+import com.dika.voice.session.VoiceJournalEntry
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.core.VoiceState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -113,7 +113,7 @@ class AssistantConsoleViewModel @Inject constructor(
      * cares whether a session is open. The console is the screen that does want the flash, so a
      * driver sees "refused" or "blocked" instead of inferring it from a beep.
      */
-    val voiceState: StateFlow<VoiceUiState> = voiceController.state
+    val voiceState: StateFlow<VoiceState> = voiceController.state
 
     /** The last completed round, which outlives the flashing [voiceState]. */
     val lastRound: StateFlow<VoiceJournalEntry?> = journal.entries

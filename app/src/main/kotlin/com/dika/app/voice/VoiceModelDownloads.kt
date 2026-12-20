@@ -13,6 +13,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.asr.AsrModelManager
+import com.dika.voice.asr.AsrModelSpec
+import com.dika.voice.asr.AsrModels
+import com.dika.voice.asr.ContinuousAsr
+import com.dika.voice.tts.TtsModelManager
+import com.dika.voice.tts.TtsVoiceCatalog
 
 /**
  * App-wide holder for offline voice (TTS) and speech-recognition (GigaAM) model downloads.
@@ -23,15 +30,15 @@ import javax.inject.Singleton
 @Singleton
 class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
     private val tts: TtsModelManager,
-    private val gigaAm: GigaAmModelManager,
+    private val gigaAm: AsrModelManager,
     private val continuousAsr: ContinuousAsr,
     private val scope: CoroutineScope,
-    private val asrManager: (AsrModelSpec) -> GigaAmModelManager = { gigaAm },
+    private val asrManager: (AsrModelSpec) -> AsrModelManager = { gigaAm },
 ) {
     @Inject
     constructor(
         tts: TtsModelManager,
-        gigaAm: GigaAmModelManager,
+        gigaAm: AsrModelManager,
         asrModels: AsrModels,
         continuousAsr: ContinuousAsr,
     ) : this(
@@ -52,18 +59,18 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
         val vadFailure: Throwable? = null,
         val asrReady: Set<String> = emptySet(),
         val asrProgress: Map<String, Int> = emptyMap(),
-        val asrPhase: Map<String, GigaAmModelManager.Phase> = emptyMap(),
+        val asrPhase: Map<String, AsrModelManager.Phase> = emptyMap(),
         val asrFailure: Map<String, Throwable> = emptyMap(),
     ) {
         internal fun withAsrStart(specId: String): State = copy(
             asrProgress = asrProgress + (specId to 0),
-            asrPhase = asrPhase + (specId to GigaAmModelManager.Phase.DOWNLOAD),
+            asrPhase = asrPhase + (specId to AsrModelManager.Phase.DOWNLOAD),
             asrFailure = asrFailure - specId,
         )
 
         internal fun withAsrProgress(
             specId: String,
-            phase: GigaAmModelManager.Phase,
+            phase: AsrModelManager.Phase,
             pct: Int,
         ): State = if (specId !in asrProgress) this else copy(
             asrProgress = asrProgress + (specId to pct),
@@ -121,8 +128,8 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
     }
 
     /**
-     * Downloads the model for [voiceId]. Voices sharing a modelDirId (the two aishell3 speakers,
-     * mark/sofia) share a single download job and become ready together.
+     * Downloads the model for [voiceId]. Voices sharing a modelDirId (the two aishell3 speakers)
+     * share a single download job and become ready together.
      */
     fun downloadTts(voiceId: String) {
         val voice = TtsVoiceCatalog.byId(voiceId)

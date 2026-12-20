@@ -16,7 +16,7 @@ import com.dika.app.keypage.LogDownloadEndReason
 import com.dika.app.keypage.LogDownloadMode
 import com.dika.app.keypage.LogDownloadServer
 import com.dika.app.util.appLocalizedContext
-import com.dika.app.voice.AgentPersona
+import com.dika.voice.agent.AgentPersona
 import com.dika.app.voice.SeasonalPersonaUnlock
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext

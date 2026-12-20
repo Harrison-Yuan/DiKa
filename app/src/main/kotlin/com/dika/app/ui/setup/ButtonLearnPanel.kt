@@ -33,7 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dika.app.R
-import com.dika.app.cluster.DEFAULT_VOICE_KEYCODE
+import com.dika.voice.input.DEFAULT_VOICE_KEYCODE
 import com.dika.app.cluster.isFirmwareMediaTrackKey
 import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceArea

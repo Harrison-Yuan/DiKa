@@ -1,8 +1,14 @@
 package com.dika.app.voice
+import com.dika.voice.core.VoiceState
+import com.dika.voice.session.VoiceJournalEntry
+import com.dika.voice.session.VoiceJournal
+import com.dika.voice.session.VoiceController
+
+import com.dika.voice.input.MediaDuck
 
 import android.content.Context
-import com.dika.app.agent.AgentOrchestrator
-import com.dika.app.agent.AgentResult
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.core.AgentOutcome
 import com.dika.app.data.automation.ActionDispatcher
 import com.dika.app.data.automation.AutomationEngine
 import com.dika.app.data.local.entity.ActionDef
@@ -23,6 +29,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicReference
+import com.dika.voice.input.AudioCapture
+import com.dika.voice.asr.ContinuousAsr
+import com.dika.voice.asr.ContinuousAsrEvent
+import com.dika.voice.nlu.VoiceRefusal
+import com.dika.voice.tts.TtsEngine
+import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.agent.AgentIdentity
+import com.dika.voice.agent.AgentPersona
 
 /**
  * Read questions of the built-in dictionary («какой заряд», «температура снаружи»): answered
@@ -61,7 +75,7 @@ class VoiceControllerAskTest {
     private fun rig(
         snapshot: DiParsData?,
         rangeKm: Double? = null,
-        agentResult: AgentResult = AgentResult.Disabled,
+        agentResult: AgentOutcome = AgentOutcome.Disabled,
         ageMs: Long? = FRESH_MS,
     ): Rig {
         val gate = mockk<VoiceGate> {
@@ -83,11 +97,10 @@ class VoiceControllerAskTest {
         val dispatcher = mockk<ActionDispatcher>(relaxed = true)
         val asr = FakeContinuousAsr()
         val journal = VoiceJournal()
-        val controller = VoiceController(
-            audioCapture, dispatcher, mockk(relaxed = true), gate,
+        val controller = testVoiceController(
+            audioCapture, mockk<MediaDuck>(relaxed = true), dispatcher, mockk(relaxed = true), gate,
             mockk<AutomationEngine>(relaxed = true), resolver, agent, ctx, tts, journal, asr,
             agentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR) },
-            selectedTtsVoice = { TtsVoiceCatalog.byId("aishell3-m") },
             appStrings = appStringsOver(ctx),
         )
         return Rig(controller, asr, agent, dispatcher, tts, journal).also { r ->
@@ -114,7 +127,7 @@ class VoiceControllerAskTest {
         assertEquals("Заряд 65 процентов.", entry.answer)
         awaitTrue { r.shown.get() == "Заряд 65 процентов." }
         verify { r.tts.speak("Заряд 65 процентов.") }
-        assertEquals(VoiceUiState.Done("какой заряд"), r.controller.state.value)
+        assertEquals(VoiceState.Done("какой заряд"), r.controller.state.value)
         coVerify(exactly = 0) { r.agent.ask(any(), any(), any()) }
         coVerify(exactly = 0) { r.dispatcher.dispatch(any<ActionDef>(), any()) }
     }
@@ -138,7 +151,7 @@ class VoiceControllerAskTest {
     }
 
     @Test fun `an unknown value goes to the agent with the phrase as said`() {
-        val r = rig(diParsData(soc = 65), agentResult = AgentResult.Answer("В салоне около двадцати."))
+        val r = rig(diParsData(soc = 65), agentResult = AgentOutcome.Answer("В салоне около двадцати."))
         val entry = r.say("температура в салоне")
 
         coVerify(exactly = 1) { r.agent.ask("температура в салоне", any(), any()) }
@@ -147,7 +160,7 @@ class VoiceControllerAskTest {
     }
 
     @Test fun `no snapshot at all goes to the agent`() {
-        val r = rig(null, agentResult = AgentResult.Answer("Нет связи с машиной."))
+        val r = rig(null, agentResult = AgentOutcome.Answer("Нет связи с машиной."))
         r.say("какой заряд")
 
         coVerify(exactly = 1) { r.agent.ask("какой заряд", any(), any()) }
@@ -158,7 +171,7 @@ class VoiceControllerAskTest {
     }
 
     @Test fun `a snapshot of unknown age goes to the agent`() {
-        val r = rig(diParsData(soc = 65), rangeKm = 214.4, agentResult = AgentResult.Answer("Около двухсот."), ageMs = null)
+        val r = rig(diParsData(soc = 65), rangeKm = 214.4, agentResult = AgentOutcome.Answer("Около двухсот."), ageMs = null)
         val entry = r.say("какой запас хода")
 
         coVerify(exactly = 1) { r.agent.ask("какой запас хода", any(), any()) }
@@ -166,7 +179,7 @@ class VoiceControllerAskTest {
     }
 
     @Test fun `a snapshot older than 30 s goes to the agent`() {
-        val r = rig(diParsData(soc = 65), agentResult = AgentResult.Answer("Около шестидесяти."), ageMs = 30_001L)
+        val r = rig(diParsData(soc = 65), agentResult = AgentOutcome.Answer("Около шестидесяти."), ageMs = 30_001L)
         val entry = r.say("какой заряд")
 
         coVerify(exactly = 1) { r.agent.ask("какой заряд", any(), any()) }
@@ -183,13 +196,13 @@ class VoiceControllerAskTest {
     }
 
     @Test fun `an unknown value with the agent off is не понял`() {
-        val r = rig(diParsData(), agentResult = AgentResult.Disabled)
+        val r = rig(diParsData(), agentResult = AgentOutcome.Disabled)
         val entry = r.say("какой запас хода")
 
         assertEquals(VoiceJournalEntry.Route.REFUSED, entry.route)
         assertEquals(VoiceJournalEntry.Outcome.NOT_UNDERSTOOD, entry.outcome)
         assertEquals(VoiceRefusal.VALUE_UNKNOWN, entry.refusal)
-        assertEquals(VoiceUiState.NotUnderstood("какой запас хода"), r.controller.state.value)
+        assertEquals(VoiceState.NotUnderstood("какой запас хода"), r.controller.state.value)
     }
 
     private companion object {

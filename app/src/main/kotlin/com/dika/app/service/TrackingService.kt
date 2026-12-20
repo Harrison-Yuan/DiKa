@@ -78,6 +78,16 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Named
 import org.json.JSONObject
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.asr.AsrModelSpec
+import com.dika.voice.asr.asrGuardFiles
+import com.dika.voice.asr.asrVadGuardFiles
+import com.dika.voice.models.ModelGuardRecovery
+import com.dika.voice.models.ModelLoadGuard
+import com.dika.voice.asr.AsrModels
+import com.dika.voice.asr.ContinuousAsr
+import com.dika.voice.asr.OpenRouterSttClient
+import com.dika.voice.nlu.NluParser
 
 @AndroidEntryPoint
 class TrackingService : Service(), LocationListener {
@@ -115,17 +125,18 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var fidCatalogManager: FidCatalogManager
     @Inject lateinit var helperClient: com.dika.app.data.vehicle.HelperClient
     @Inject lateinit var motorPresence: com.dika.app.data.nativestack.MotorPresence
-    @Inject lateinit var continuousAsr: com.dika.app.voice.ContinuousAsr
-    @Inject lateinit var asrLoadGuard: com.dika.app.voice.AsrLoadGuard
-    @Inject lateinit var asrModels: com.dika.app.voice.AsrModels
+    @Inject lateinit var continuousAsr: com.dika.voice.asr.ContinuousAsr
+    @Inject lateinit var asrLoadGuard: com.dika.voice.models.ModelLoadGuard
+    @Inject lateinit var asrModels: com.dika.voice.asr.AsrModels
     @Inject lateinit var voiceModelDownloads: com.dika.app.voice.VoiceModelDownloads
-    @Inject lateinit var openRouterSttClient: com.dika.app.voice.online.OpenRouterSttClient
+    @Inject lateinit var openRouterSttClient: com.dika.voice.asr.OpenRouterSttClient
     @Inject lateinit var voiceGate: com.dika.app.voice.VoiceGate
-    @Named("ttsLoadGuard") @Inject lateinit var ttsLoadGuard: com.dika.app.voice.AsrLoadGuard
-    @Inject lateinit var ttsModelManager: com.dika.app.voice.TtsModelManager
-    @Inject lateinit var ttsEngine: com.dika.app.voice.TtsEngine
-    @Inject lateinit var audioCapture: com.dika.app.voice.AudioCapture
-    @Inject lateinit var autoVoiceDuck: com.dika.app.voice.AutoVoiceDuck
+    @Inject lateinit var voiceSettings: com.dika.voice.core.VoiceSettingsRepository
+    @Named("ttsLoadGuard") @Inject lateinit var ttsLoadGuard: com.dika.voice.models.ModelLoadGuard
+    @Inject lateinit var ttsModelManager: com.dika.voice.tts.TtsModelManager
+    @Inject lateinit var ttsEngine: com.dika.voice.tts.TtsEngine
+    @Inject lateinit var mediaDuck: com.dika.voice.input.MediaDuck
+    @Inject lateinit var autoVoiceDuck: com.dika.voice.input.AutoVoiceDuck
     @Inject lateinit var hudController: com.dika.app.hud.HudController
     @Inject lateinit var fidPushChannel: com.dika.app.data.push.FidPushChannel
     @Inject lateinit var blindSpotController: com.dika.app.camera.BlindSpotController
@@ -612,8 +623,7 @@ class TrackingService : Service(), LocationListener {
                 settingsRepository.getString(
                     SettingsRepository.KEY_DISABLE_NATIVE_ASSISTANT, "")
             }.getOrDefault("?")
-            val wakePref = getSharedPreferences("voice", Context.MODE_PRIVATE).getBoolean(
-                SettingsRepository.KEY_WAKE_WORD_ENABLED, SettingsRepository.DEFAULT_WAKE_WORD_ENABLED)
+            val wakePref = voiceSettings.current().wakeWordEnabled
             val windowLine = runCatching { windowMethod.statusLine() }.getOrDefault("?")
             val micLine = runCatching { wakeWord.micProbeLine() }.getOrDefault("mic_probe ?")
             com.dika.app.diagnostics.BootScribe.wakeSnapshot(
@@ -749,7 +759,7 @@ class TrackingService : Service(), LocationListener {
 
         // Recover media volume left stuck at the duck level by a process death mid
         // voice session (restore state used to live only in process memory).
-        runCatching { audioCapture.restoreStuckDuck() }
+        runCatching { mediaDuck.restoreStuckDuck() }
 
         // Refresh cached last-trip-avg so the widget's parking-mode big-number is
         // ready before the first DiPars tick lands.
@@ -846,10 +856,7 @@ class TrackingService : Service(), LocationListener {
         // never enabled voice.
         serviceScope.launch(Dispatchers.IO) {
             runCatching {
-                val voiceLang = com.dika.app.voice.VoiceLanguage.fromCode(
-                    getSharedPreferences("voice", Context.MODE_PRIVATE)
-                        .getString(com.dika.app.voice.VoiceLanguage.PREF_KEY, null),
-                )
+                val voiceLang = com.dika.voice.core.VoiceLanguage.fromCode(voiceSettings.current().language.value)
                 val spec = asrModels.runnableSpec(voiceLang)
                 val selectedManager = spec?.let { asrModels.manager(it) }
                 val vadManager = asrModels.vadManager()
@@ -860,30 +867,30 @@ class TrackingService : Service(), LocationListener {
                 // A tripped guard means the last ASR model loads did not finish: a corrupt .onnx
                 // aborting the process from native code (SIGABRT, no Java exception), or just a
                 // process kill mid-load. The files are checked against their known-good hashes
-                // and deleted only when that check says they are bad (AsrGuardRecovery).
-                var outcome = com.dika.app.voice.AsrGuardRecovery.Outcome.NOT_TRIPPED
+                // and deleted only when that check says they are bad (ModelGuardRecovery).
+                var outcome = ModelGuardRecovery.Outcome.NOT_TRIPPED
                 if (asrLoadGuard.isTripped()) {
                     val journal = getSharedPreferences(
-                        com.dika.app.voice.AsrGuardRecovery.PREFS_NAME, Context.MODE_PRIVATE,
+                        ModelGuardRecovery.PREFS_NAME, Context.MODE_PRIVATE,
                     )
                     val recoverySpec = if (asrLoadGuard.isRecognizerTripped()) {
                         asrLoadGuard.lastRecognizerSpecId()
-                            ?.let(com.dika.app.voice.AsrModelSpec::byId) ?: spec
+                            ?.let(com.dika.voice.asr.AsrModelSpec::byId) ?: spec
                     } else {
                         null
                     }
                     val recoveryManager = recoverySpec?.let { asrModels.manager(it) }
                     val recovery = if (recoveryManager != null) {
-                        com.dika.app.voice.AsrGuardRecovery(asrLoadGuard, recoveryManager, journal)
+                        ModelGuardRecovery(asrLoadGuard, asrGuardFiles(recoveryManager), journal)
                     } else {
-                        com.dika.app.voice.AsrGuardRecovery.vadOnly(asrLoadGuard, vadManager, journal)
+                        ModelGuardRecovery(asrLoadGuard, asrVadGuardFiles(vadManager), journal)
                     }
                     outcome = recovery.run()
                     Log.w(TAG, "ASR load guard tripped: $outcome (spec=${recoverySpec?.id ?: "vad"})")
                     Trace.event(TraceArea.VOICE, "asr-guard", "outcome" to outcome.name.lowercase())
                 }
                 val keptMark = (selectedManager?.unverifiedKeptBefore() == true) || vadManager.vadUnverifiedKeptBefore()
-                if (!com.dika.app.voice.AsrGuardRecovery.warmUpAtStart(outcome, keptMark)) {
+                if (!ModelGuardRecovery.warmUpAtStart(outcome, keptMark)) {
                     Log.i(TAG, "ASR pre-warm skipped: outcome=$outcome kept_mark=$keptMark, loads on the first voice press")
                     return@runCatching
                 }
@@ -892,11 +899,11 @@ class TrackingService : Service(), LocationListener {
                 // exactly what killed those boots. Pre-warm only after the model hashes say INTACT;
                 // unverified models then load on the first voice press, where a failure is a
                 // reported empty answer instead of a dead app. A recovery run already verified.
-                if (outcome == com.dika.app.voice.AsrGuardRecovery.Outcome.NOT_TRIPPED) {
+                if (outcome == ModelGuardRecovery.Outcome.NOT_TRIPPED) {
                     val recognizerIntact = selectedManager == null ||
-                        selectedManager.verifyIntegrity() == com.dika.app.voice.GigaAmModelManager.Integrity.INTACT
+                        selectedManager.verifyIntegrity() == com.dika.voice.models.ModelIntegrity.INTACT
                     val vadIntact = vadManager.verifyVadIntegrity() ==
-                        com.dika.app.voice.GigaAmModelManager.Integrity.INTACT
+                        com.dika.voice.models.ModelIntegrity.INTACT
                     if (!recognizerIntact || !vadIntact) {
                         Log.i(TAG, "ASR pre-warm deferred: integrity unverified " +
                             "(recognizer=$recognizerIntact vad=$vadIntact), loads on the first voice press")
@@ -913,7 +920,7 @@ class TrackingService : Service(), LocationListener {
                     BootScribe.noteStage(this@TrackingService, BootScribe.Stage.ASR_WARM)
                     try {
                         continuousAsr.warmUp()
-                        com.dika.app.voice.NluParser.warmUp(voiceLang)
+                        com.dika.voice.nlu.NluParser.warmUp(voiceLang)
                     } finally {
                         BootScribe.noteStage(this@TrackingService, BootScribe.Stage.ASR_READY)
                     }
@@ -925,18 +932,16 @@ class TrackingService : Service(), LocationListener {
                     // 556: never wipe a good voice just because the car killed the process mid-load.
                     // Same hashes-before-delete recovery as the recognizer; only a real mismatch
                     // deletes the archive, an unverifiable install is kept once and then judged.
-                    val voicePrefs = getSharedPreferences("voice", Context.MODE_PRIVATE)
-                    val voiceId = voicePrefs.getString("tts_voice", null)
-                        ?: com.dika.app.voice.TtsVoiceCatalog.defaultFor(
-                            com.dika.app.voice.VoiceLanguage.fromCode(
-                                voicePrefs.getString(com.dika.app.voice.VoiceLanguage.PREF_KEY, null),
-                            ),
+                    val config = voiceSettings.current()
+                    val voiceId = config.offlineVoiceId
+                        ?: com.dika.voice.tts.TtsVoiceCatalog.defaultFor(
+                            com.dika.voice.core.VoiceLanguage.fromCode(config.language.value),
                         ).id
-                    val voice = com.dika.app.voice.TtsVoiceCatalog.byId(voiceId)
-                    val outcome = com.dika.app.voice.AsrGuardRecovery(
+                    val voice = com.dika.voice.tts.TtsVoiceCatalog.byId(voiceId)
+                    val outcome = ModelGuardRecovery(
                         ttsLoadGuard,
                         ttsModelManager.guardFiles(voice),
-                        getSharedPreferences("tts_guard_recovery", Context.MODE_PRIVATE),
+                        getSharedPreferences(ModelGuardRecovery.TTS_PREFS_NAME, Context.MODE_PRIVATE),
                     ).run()
                     Log.w(TAG, "TTS load guard tripped: $outcome (voice=${voice.id})")
                     Trace.event(TraceArea.VOICE, "tts-guard", "outcome" to outcome.name.lowercase())
@@ -1216,7 +1221,7 @@ class TrackingService : Service(), LocationListener {
         ) {
             return
         }
-        getSharedPreferences("voice", Context.MODE_PRIVATE).edit().putBoolean(key, true).apply()
+        voiceSettings.setNativeAssistantDisabled(true)
         settingsRepository.setString(key, "true")
         Log.i(TAG, "native assistant: adopted the system DISABLED_USER state as the driver's choice")
         Trace.event(TraceArea.APP, "native-assistant-adopted", "packages" to "com.byd.autovoice")
@@ -2405,8 +2410,7 @@ class TrackingService : Service(), LocationListener {
         // itself); without this, enabling Voice alone never re-binds the service (Finding 3).
         // The fallback must be the Room default: on a fresh install the mirror key is absent, the
         // assistant is on, and a `false` here would leave the service unbound so PTT never fires.
-        val voiceEnabled = getSharedPreferences("voice", Context.MODE_PRIVATE)
-            .getBoolean(SettingsRepository.KEY_VOICE_ENABLED, SettingsRepository.DEFAULT_VOICE_ENABLED)
+        val voiceEnabled = voiceSettings.current().voiceEnabled
         // The volume-knob play/pause interception lives in the same a11y filter: without the
         // service bound the knob falls back to the firmware's audio-source switch.
         val knobEnabled = prefs.getBoolean(ClusterProjectionManager.KEY_KNOB_PLAY_PAUSE, false)

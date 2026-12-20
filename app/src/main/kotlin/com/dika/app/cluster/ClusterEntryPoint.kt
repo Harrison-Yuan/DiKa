@@ -8,7 +8,7 @@ import com.dika.app.data.vehicle.HelperClient
 import com.dika.app.hud.HudCheck
 import com.dika.app.hud.HudController
 import com.dika.app.split.SplitPreferences
-import com.dika.app.voice.VoiceController
+import com.dika.voice.session.VoiceController
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent

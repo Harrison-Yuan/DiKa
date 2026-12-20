@@ -1167,10 +1167,6 @@
     <string name="settings_tts_subtitle">智能体出声回答，无需联网。</string>
     <string name="settings_tts_download_failed">语音包下载失败</string>
     <string name="settings_voice_volume_hint">回复音量由系统 Voice 声道控制：方向盘音量按键或车辆的声音设置</string>
-    <string name="settings_tts_voice_mark">马克</string>
-    <string name="settings_tts_voice_sofia">索菲娅</string>
-    <string name="settings_tts_voice_aishell3_f">小艾</string>
-    <string name="settings_tts_voice_aishell3_m">小川</string>
 
     <!-- TTS: online voices (Wave N) -->
     <string name="tts_online_failed_policy">在线语音不可用：请求被 OpenRouter 账户的隐私设置拒绝（openrouter.ai/settings/privacy）。</string>
@@ -2027,29 +2023,13 @@
     <string name="setup_voice_gender_word_male">男声</string>
     <string name="setup_voice_gender_word_female">女声</string>
     <string name="setup_voice_local_meta">%1$s · %2$d MB</string>
+    <string name="setup_voice_local_meta_lang">%1$s · %2$s · %3$d MB</string>
     <string name="setup_voice_gemini_meta">OpenRouter 密钥</string>
     <string name="setup_voice_minimax_meta">自有 MiniMax 密钥</string>
     <string name="setup_voice_listen_cd">试听</string>
     <string name="setup_voice_delete_cd">删除语音</string>
     <string name="setup_voice_offline_fallback">无网络时自动使用离线语音播报。</string>
     <string name="setup_voice_download_failed">下载失败</string>
-    <string name="tts_seed_voice_pavel">帕维尔</string>
-    <string name="tts_seed_voice_vlad">弗拉德</string>
-    <string name="tts_seed_voice_m11">M11</string>
-    <string name="tts_seed_voice_vadim">瓦季姆</string>
-    <string name="tts_seed_voice_newstamer">帖木儿兰，新闻</string>
-    <string name="tts_seed_voice_cstamer">帖木儿兰，客服</string>
-    <string name="tts_seed_voice_audiobooktamerl">帖木儿兰，有声书</string>
-    <string name="tts_seed_voice_ben">本</string>
-    <string name="tts_seed_voice_audiobookmale602">有声书 602</string>
-    <string name="tts_seed_voice_audiobookolen">奥莱娜，有声书</string>
-    <string name="tts_seed_voice_irinae">伊琳娜</string>
-    <string name="tts_seed_voice_csirina">伊琳娜，客服</string>
-    <string name="tts_seed_voice_liveolena">奥莱娜，生动</string>
-    <string name="tts_seed_voice_af07">AF07</string>
-    <string name="tts_seed_voice_emoserafima">谢拉菲玛</string>
-    <string name="tts_seed_voice_cs902">CS902</string>
-    <string name="tts_seed_voice_natasha">娜塔莎</string>
     <string name="setup_btn_prompt">请按下方向盘上用于唤醒助手的按键。</string>
     <string name="setup_btn_current_label">当前</string>
     <string name="setup_btn_remembered">已记住。如需更换，直接按另一个按键。</string>

@@ -1,12 +1,14 @@
 package com.dika.app.agent
 
+import com.dika.voice.agent.AgentPrompts
+
 import com.dika.app.data.automation.ActionDispatcher
 import com.dika.app.data.automation.DispatchResult
 import com.dika.app.data.local.entity.ActionDef
-import com.dika.app.voice.AgentIdentity
-import com.dika.app.voice.AgentPersona
-import com.dika.app.voice.AgentPersonaPrompt
-import com.dika.app.voice.VoiceLanguage
+import com.dika.voice.agent.AgentIdentity
+import com.dika.voice.agent.AgentPersona
+import com.dika.voice.agent.AgentPersonaPrompt
+import com.dika.voice.core.VoiceLanguage
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -20,6 +22,14 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.dika.voice.agent.DriverMemory
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.agent.AgentReply
+import com.dika.voice.agent.AgentToolCall
+import com.dika.voice.agent.AgentMessage
+import com.dika.voice.agent.DayMemory
+import com.dika.voice.agent.AgentToolErrorCode
+import com.dika.voice.agent.AgentBackend
 
 /** China-region agent behaviour: Chinese tool schemas, tool text, memory blocks and prompts. */
 class AgentChineseRegionalTest {
@@ -132,7 +142,7 @@ class AgentChineseRegionalTest {
         orch.ask("现在几点了")
 
         val messages = backend.requests.single()
-        assertEquals(AgentOrchestrator.ZH_SYSTEM_PROMPT, (messages[0] as AgentMessage.System).content)
+        assertEquals(AgentPrompts.systemZh, (messages[0] as AgentMessage.System).content)
         val dynamic = (messages[1] as AgentMessage.System).content
         assertTrue(dynamic.contains("今天是 "))
         assertTrue(dynamic.contains("性格："))

@@ -9,6 +9,7 @@ import org.json.JSONObject
 import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.dika.voice.agent.LlmConnection
 
 /** Stored connectivity-check state for one LLM connection slot. */
 sealed interface CheckStatus {

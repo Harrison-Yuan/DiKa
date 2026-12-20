@@ -13,6 +13,7 @@ import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.dika.voice.input.AudioCapture
 
 // Plain JUnit + mockk, mirrors ActionDispatcherSentryTest: setMediaVolume touches only
 // AudioManager (via context) and the injected AudioCapture duck state.
@@ -22,14 +23,14 @@ class ActionDispatcherVolumeTest {
     private val context = mockk<Context>(relaxed = true)
     private val notificationManager = mockk<NotificationManager>(relaxed = true)
     private val audioManager = mockk<AudioManager>(relaxed = true)
-    private val audioCapture = mockk<com.dika.app.voice.AudioCapture>(relaxed = true)
+    private val audioCapture = mockk<com.dika.voice.input.MediaDuck>(relaxed = true)
     private val dispatcher: ActionDispatcher
 
     init {
         every { context.getSystemService(Context.NOTIFICATION_SERVICE) } returns notificationManager
         every { context.getSystemService(Context.AUDIO_SERVICE) } returns audioManager
         every { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) } returns 39
-        dispatcher = testDispatcher(vehicleApi, helper, context, audioCapture = audioCapture)
+        dispatcher = testDispatcher(vehicleApi, helper, context, mediaDuck = audioCapture)
     }
 
     private fun volume(payload: String) =

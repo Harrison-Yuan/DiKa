@@ -1,15 +1,24 @@
 package com.dika.app.voice
+import com.dika.voice.session.VoiceController
 
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
 import android.util.Log
 import com.dika.app.data.repository.SettingsRepository
+import com.dika.app.data.settings.voiceSettingsOf
 import com.dika.app.data.vehicle.AssistantTakeover
 import com.dika.app.diagnostics.BootScribe
 import com.dika.app.data.vehicle.HelperBootstrap
 import com.dika.app.data.vehicle.HelperClient
 import com.dika.app.service.TrackingService
+import com.dika.voice.core.VoiceConfig
+import com.dika.voice.input.AudioCapture
+import com.dika.voice.input.KwsAssets
+import com.dika.voice.input.WakeWord
+import com.dika.voice.input.WakeWordDetector
+import com.dika.voice.input.WakeWordLoop
+import com.dika.voice.input.WakeWords
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
@@ -23,6 +32,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import com.dika.voice.tts.TtsEngine
 
 /**
  * The always-on wake path: what "open the app and it listens, close it and the stock assistant comes
@@ -54,6 +64,7 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
 ) {
     private val voicePrefs: SharedPreferences =
         context.getSharedPreferences("voice", Context.MODE_PRIVATE)
+    private val voiceSettings = voiceSettingsOf(context)
 
     private var loopJob: Job? = null
     /** Owned by the stream coroutine only: the spotter is not thread safe, so nothing here besides that
@@ -185,9 +196,10 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
 
     /** One gate pass. True when a frame stream actually ran, false when something is keeping us quiet. */
     private suspend fun listenOnce(): Boolean {
-        val word = wakeWord(voicePrefs)
+        val config = voiceSettings.read()
+        val word = wakeWord(config)
         val blocked = haltReason(
-            enabled = wakeEnabled(voicePrefs),
+            enabled = config.wakeWordEnabled,
             voiceEnabled = voiceGate.isEnabled() && !BootScribe.voiceSkipped(context),
             assets = kwsPresent(),
             powerOn = ignitionOn(),
@@ -276,10 +288,12 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
     }
 
     /** The per-frame half of the gates: synchronous, cheap, and the reason a switch lands at once. */
-    private fun stillWanted(word: WakeWord): Boolean =
-        streamOpen && wakeEnabled(voicePrefs) && wakeWord(voicePrefs).id == word.id &&
+    private fun stillWanted(word: WakeWord): Boolean {
+        val config = voiceSettings.read()
+        return streamOpen && config.wakeWordEnabled && wakeWord(config).id == word.id &&
             voiceGate.isEnabled() && !BootScribe.voiceSkipped(context) &&
             ignitionOn()
+    }
 
     private suspend fun takeOverAssistant(): Boolean {
         if (!helperBootstrap.ensureRunning()) {
@@ -346,11 +360,11 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
      * means hand the assistant back.
      */
     private fun nativeOffChosenNow(): Boolean =
-        voicePrefs.getBoolean(SettingsRepository.KEY_DISABLE_NATIVE_ASSISTANT, false)
+        voiceSettings.read().nativeAssistantDisabled
 
     private fun mirrorNativeOff(chosen: Boolean) {
-        if (voicePrefs.getBoolean(SettingsRepository.KEY_DISABLE_NATIVE_ASSISTANT, false) != chosen) {
-            voicePrefs.edit().putBoolean(SettingsRepository.KEY_DISABLE_NATIVE_ASSISTANT, chosen).apply()
+        if (voiceSettings.read().nativeAssistantDisabled != chosen) {
+            voiceSettings.setNativeAssistantDisabled(chosen)
         }
     }
 
@@ -439,12 +453,8 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
             else -> null
         }
 
-        /** The mirror reads, kept away from Android so the defaults stay testable. */
-        internal fun wakeEnabled(prefs: SharedPreferences): Boolean =
-            prefs.getBoolean(SettingsRepository.KEY_WAKE_WORD_ENABLED, SettingsRepository.DEFAULT_WAKE_WORD_ENABLED)
-
-        internal fun wakeWord(prefs: SharedPreferences): WakeWord =
-            WakeWords.byId(prefs.getString(SettingsRepository.KEY_WAKE_WORD_ID, null))
+        /** 唤醒词选择完全由 VoiceConfig 决定，未知/缺失 id 回退默认词。 */
+        internal fun wakeWord(config: VoiceConfig): WakeWord = WakeWords.byId(config.wakeWordId)
 
         /**
          * Ignition, from whichever vehicle snapshot the service happens to hold. No snapshot yet means

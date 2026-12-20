@@ -1,5 +1,7 @@
 package com.dika.app.agent
 
+import com.dika.voice.agent.AgentPrompts
+
 import android.content.Context
 import com.dika.app.cluster.ClusterVoiceControl
 import com.dika.app.data.automation.ActionDispatcher
@@ -29,6 +31,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
 import org.junit.Test
 import java.util.concurrent.TimeUnit
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.agent.AgentReply
+import com.dika.voice.agent.LlmConnection
+import com.dika.voice.agent.AgentToolCall
+import com.dika.voice.agent.AgentMessage
+import com.dika.voice.agent.AgentBackend
+import com.dika.voice.agent.LlmAgentBackend
+import com.dika.voice.core.AgentOutcome
 
 /**
  * Wave 6, live half: runs [AgentEvalCases] against a real model and prints a per-case verdict.
@@ -148,8 +158,8 @@ class AgentEvalLiveTest {
         assertTrue("multi-turn below the pass bar:\n" + belowBar.joinToString("\n\n"), belowBar.isEmpty())
     }
 
-    private fun judgeTurn(turn: EvalTurn, result: AgentResult, calls: List<AgentToolCall>): String? {
-        if (result !is AgentResult.Answer) return "expected an answer, got $result"
+    private fun judgeTurn(turn: EvalTurn, result: AgentOutcome, calls: List<AgentToolCall>): String? {
+        if (result !is AgentOutcome.Answer) return "expected an answer, got $result"
         if (result.text.isBlank()) return "blank final answer"
         val expectedTool = turn.tool
         if (expectedTool == null) {
@@ -220,7 +230,7 @@ class AgentEvalLiveTest {
      *  extras (reasoning minimal, fastest provider), so the timings are the driver's wait. */
     private suspend fun ask(model: String, utterance: String, schemas: JSONArray): Reply {
         val messages = JSONArray()
-            .put(JSONObject().put("role", "system").put("content", AgentOrchestrator.SYSTEM_PROMPT))
+            .put(JSONObject().put("role", "system").put("content", AgentPrompts.systemRu))
             .put(JSONObject().put("role", "user").put("content", utterance))
         val conn = LlmConnection(LlmConnectionResolver.ID_OPENROUTER, "OpenRouter", OPENROUTER_BASE, apiKey!!, model)
         val start = System.nanoTime()

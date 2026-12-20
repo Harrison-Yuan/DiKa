@@ -3,6 +3,7 @@ package com.dika.app.cluster
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import com.dika.voice.input.DEFAULT_VOICE_KEYCODE
 
 class SteeringKeyOwnerTest {
     private val none = SteeringKeyOwners(

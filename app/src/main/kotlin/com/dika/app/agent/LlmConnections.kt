@@ -1,19 +1,11 @@
 package com.dika.app.agent
 
 import com.dika.app.data.repository.SettingsRepository
+import com.dika.voice.agent.LlmConnection
+import com.dika.voice.agent.LlmConnectionIds
+import com.dika.voice.agent.LlmConnectionProvider
 import javax.inject.Inject
 import javax.inject.Singleton
-
-/** One OpenAI-compatible LLM connection resolved from Settings. */
-data class LlmConnection(
-    val id: String,
-    val label: String,
-    val baseUrl: String,
-    val apiKey: String,
-    val model: String,
-    /** Raw JSON object merged into every request body; only the custom slot fills it (#167). */
-    val extraJson: String = "",
-)
 
 /**
  * Resolves the two connection slots (OpenRouter / custom) from the settings table.
@@ -22,9 +14,9 @@ data class LlmConnection(
 @Singleton
 class LlmConnectionResolver @Inject constructor(
     private val settingsRepository: SettingsRepository,
-) {
+) : LlmConnectionProvider {
     /** Returns the connection if fully configured, else null. */
-    suspend fun get(id: String): LlmConnection? = when (id) {
+    override suspend fun get(id: String): LlmConnection? = when (id) {
         ID_OPENROUTER -> {
             val key = str(SettingsRepository.KEY_OPENROUTER_API_KEY)
             val model = str(SettingsRepository.KEY_OPENROUTER_MODEL)
@@ -46,7 +38,7 @@ class LlmConnectionResolver @Inject constructor(
         else -> null
     }
 
-    suspend fun configured(): List<LlmConnection> =
+    override suspend fun configured(): List<LlmConnection> =
         listOf(ID_OPENROUTER, ID_CUSTOM).mapNotNull { get(it) }
 
     /**
@@ -55,10 +47,10 @@ class LlmConnectionResolver @Inject constructor(
      * primary selector (#172), so the agent must not report "not configured" while a
      * usable connection exists.
      */
-    suspend fun primary(): LlmConnection? = get(primaryId()) ?: configured().firstOrNull()
+    override suspend fun primary(): LlmConnection? = get(primaryId()) ?: configured().firstOrNull()
 
     /** Fallback connection, or null when unset, unconfigured, or same as primary. */
-    suspend fun fallback(): LlmConnection? {
+    override suspend fun fallback(): LlmConnection? {
         val id = str(SettingsRepository.KEY_AGENT_FALLBACK_CONN)
         if (id.isBlank() || id == primary()?.id) return null
         return get(id)
@@ -70,12 +62,12 @@ class LlmConnectionResolver @Inject constructor(
     private suspend fun str(key: String): String = settingsRepository.getString(key, "")
 
     companion object {
-        const val ID_OPENROUTER = "openrouter"
-        const val ID_CUSTOM = "custom"
-        const val OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+        const val ID_OPENROUTER = LlmConnectionIds.ID_OPENROUTER
+        const val ID_CUSTOM = LlmConnectionIds.ID_CUSTOM
+        const val OPENROUTER_BASE_URL = LlmConnectionIds.OPENROUTER_BASE_URL
         /** Default for new users only: the Lite tier, cheapest and fastest of the current line,
          *  which is what the voice path is tuned for. */
-        const val DEFAULT_OPENROUTER_MODEL = "google/gemini-3.5-flash-lite"
+        const val DEFAULT_OPENROUTER_MODEL = LlmConnectionIds.DEFAULT_OPENROUTER_MODEL
         // Selector label when the user left the custom connection unnamed. Matches the Chinese
         // settings title (自定义连接): this build ships for Chinese owners, and the label is what the
         // voice path reads back, so a leftover Russian word would be spoken to a Chinese driver.

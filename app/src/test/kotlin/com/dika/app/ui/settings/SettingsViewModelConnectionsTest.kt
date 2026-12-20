@@ -1,11 +1,14 @@
 package com.dika.app.ui.settings
 
+import com.dika.voice.session.VoiceJournal
+import com.dika.voice.session.VoiceJournalEntry
+
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.dika.app.agent.AgentOrchestrator
-import com.dika.app.agent.AgentResult
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.core.AgentOutcome
 import com.dika.app.agent.CheckStatus
-import com.dika.app.agent.LlmConnection
+import com.dika.voice.agent.LlmConnection
 import com.dika.app.agent.LlmConnectionCheck
 import com.dika.app.agent.LlmConnectionResolver
 import com.dika.app.data.backup.BackupManager
@@ -36,9 +39,9 @@ import com.dika.app.data.vehicle.HelperBootstrap
 import com.dika.app.data.vehicle.HelperClient
 import com.dika.app.data.vehicle.SeatChannelStore
 import com.dika.app.service.UpdateChecker
-import com.dika.app.voice.TtsModelManager
-import com.dika.app.voice.TtsVoiceCatalog
-import com.dika.app.voice.online.TtsRouter
+import com.dika.voice.tts.TtsModelManager
+import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.tts.online.TtsRouter
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -64,6 +67,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import com.dika.voice.asr.AsrModelManager
+import com.dika.voice.asr.ContinuousAsr
+import com.dika.voice.tts.TtsEngine
+import com.dika.voice.agent.DriverMemory
+import com.dika.voice.agent.DayMemory
+import com.dika.voice.agent.LlmHttpException
 
 /**
  * Wave J: connection state, selectors and the "Проверить" (test connection) action on
@@ -210,9 +219,9 @@ class SettingsViewModelConnectionsTest {
         val insightsManager = InsightsManager(ctx, insightsClient, tripDao, idleDrainDao, chargeDao, settingsRepo)
 
         val backupManager = mockk<BackupManager>(relaxed = true)
-        val ttsEngine = mockk<com.dika.app.voice.TtsEngine>(relaxed = true)
-        val gigaAmModelManager = mockk<com.dika.app.voice.GigaAmModelManager>(relaxed = true)
-        val continuousAsr = mockk<com.dika.app.voice.ContinuousAsr>(relaxed = true)
+        val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
+        val gigaAmModelManager = mockk<com.dika.voice.asr.AsrModelManager>(relaxed = true)
+        val continuousAsr = mockk<com.dika.voice.asr.ContinuousAsr>(relaxed = true)
         val voiceModelDownloads = com.dika.app.voice.VoiceModelDownloads(
             tts = ttsModelManager,
             gigaAm = gigaAmModelManager,
@@ -261,7 +270,7 @@ class SettingsViewModelConnectionsTest {
             writeAllowlist = com.dika.app.data.vehicle.WriteAllowlist.EMPTY,
             ruleDao = ruleDao,
             automationEngine = mockk(relaxed = true),
-            voiceJournal = com.dika.app.voice.VoiceJournal(),
+            voiceJournal = com.dika.voice.session.VoiceJournal(),
             costCalculator = costCalculator,
             blindSpotController = mockk(relaxed = true),
             adbVerdictMonitor = adbVerdictMonitor,
@@ -294,10 +303,10 @@ class SettingsViewModelConnectionsTest {
             ),
             dumpWriter = dumpWriter,
             splitPreferences = splitPreferences,
-            driverMemory = com.dika.app.agent.DriverMemory(
+            driverMemory = com.dika.voice.agent.DriverMemory(
                 ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
             ),
-            dayMemory = com.dika.app.agent.DayMemory(
+            dayMemory = com.dika.voice.agent.DayMemory(
                 ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
             ),
             ruleDao = ruleDao,
@@ -308,6 +317,7 @@ class SettingsViewModelConnectionsTest {
             appStrings = com.dika.app.util.AppStrings(ctx),
             vehicleKindMonitor = vehicleKindMonitor,
             llmConnectionCheck = LlmConnectionCheck(activeResolver, openRouterClient, settingsRepo),
+            voiceSettings = com.dika.app.data.settings.voiceSettingsRepositoryOf(ctx),
         )
     }
 
@@ -579,7 +589,7 @@ class SettingsViewModelConnectionsTest {
 
         coEvery {
             openRouterClient.fetchModelsFromUrl("https://api.example.com/v1", "bad-key")
-        } returns Result.failure(com.dika.app.data.remote.LlmHttpException(403))
+        } returns Result.failure(com.dika.voice.agent.LlmHttpException(403))
 
         vm.loadCustomModels()
         testDispatcher.scheduler.advanceUntilIdle()
@@ -892,7 +902,7 @@ class SettingsViewModelConnectionsTest {
         settingsDao.map[SettingsRepository.KEY_OPENROUTER_MODEL] = "or-model"
         testDispatcher.scheduler.advanceUntilIdle()
 
-        coEvery { agentOrchestrator.ask(any()) } returns AgentResult.Answer("Заряд 80%")
+        coEvery { agentOrchestrator.ask(any()) } returns AgentOutcome.Answer("Заряд 80%")
         vm.testAgentModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -909,11 +919,11 @@ class SettingsViewModelConnectionsTest {
         voicePrefs.edit().putString("tts_voice", "aishell3-m").putString("tts_source", TtsRouter.OFFLINE).apply()
 
         val tts = mockk<TtsModelManager>(relaxed = true)
-        val mark = TtsVoiceCatalog.byId("mark")
+        val female = TtsVoiceCatalog.byId("aishell3-f")
         val gate = CompletableDeferred<Unit>()
         every { tts.isReady(any()) } returns false
         every { tts.isReady(TtsVoiceCatalog.byId("aishell3-m")) } returns true
-        coEvery { tts.download(mark, any()) } coAnswers {
+        coEvery { tts.download(female, any()) } coAnswers {
             gate.await()
             Result.success(Unit)
         }
@@ -921,14 +931,14 @@ class SettingsViewModelConnectionsTest {
         val vm = buildViewModel(ttsModelManager = tts)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.chooseOfflineVoice("mark")
+        vm.chooseOfflineVoice("aishell3-f")
         testDispatcher.scheduler.runCurrent()
 
         assertEquals("aishell3-m", vm.uiState.value.ttsVoice)
         assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
         assertEquals("aishell3-m", voicePrefs.getString("tts_voice", null))
         assertEquals(TtsRouter.OFFLINE, voicePrefs.getString("tts_source", null))
-        coVerify(exactly = 1) { tts.download(mark, any()) }
+        coVerify(exactly = 1) { tts.download(female, any()) }
 
         gate.complete(Unit)
         testDispatcher.scheduler.advanceUntilIdle()
@@ -945,12 +955,12 @@ class SettingsViewModelConnectionsTest {
         val vm = buildViewModel(ttsModelManager = tts)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.chooseOfflineVoice("mark")
+        vm.chooseOfflineVoice("aishell3-f")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals("mark", vm.uiState.value.ttsVoice)
+        assertEquals("aishell3-f", vm.uiState.value.ttsVoice)
         assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
-        assertEquals("mark", voicePrefs.getString("tts_voice", null))
+        assertEquals("aishell3-f", voicePrefs.getString("tts_voice", null))
         assertEquals(TtsRouter.OFFLINE, voicePrefs.getString("tts_source", null))
         coVerify(exactly = 0) { tts.download(any(), any()) }
     }
@@ -966,12 +976,12 @@ class SettingsViewModelConnectionsTest {
         val vm = buildViewModel(ttsModelManager = tts)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.chooseOfflineVoice("mark")
+        vm.chooseOfflineVoice("aishell3-f")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals("mark", vm.uiState.value.ttsVoice)
+        assertEquals("aishell3-f", vm.uiState.value.ttsVoice)
         assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
-        assertEquals("mark", voicePrefs.getString("tts_voice", null))
+        assertEquals("aishell3-f", voicePrefs.getString("tts_voice", null))
         assertEquals(TtsRouter.OFFLINE, voicePrefs.getString("tts_source", null))
         coVerify(exactly = 0) { tts.download(any(), any()) }
     }

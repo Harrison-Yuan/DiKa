@@ -1,8 +1,13 @@
 package com.dika.app.voice
+import com.dika.voice.session.VoiceJournalEntry
+import com.dika.voice.session.VoiceJournal
+import com.dika.voice.session.VoiceController
+
+import com.dika.voice.input.MediaDuck
 
 import android.content.Context
-import com.dika.app.agent.AgentOrchestrator
-import com.dika.app.agent.AgentResult
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.core.AgentOutcome
 import com.dika.app.data.automation.ActionDispatcher
 import com.dika.app.data.automation.AutomationEngine
 import com.dika.app.data.automation.DispatchResult
@@ -25,6 +30,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.util.Collections
+import com.dika.voice.input.AudioCapture
+import com.dika.voice.asr.ContinuousAsr
+import com.dika.voice.asr.ContinuousAsrEvent
+import com.dika.voice.nlu.NluParser
+import com.dika.voice.nlu.ParseResult
+import com.dika.voice.nlu.VoiceRefusal
+import com.dika.voice.tts.TtsEngine
+import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.agent.AgentIdentity
+import com.dika.voice.agent.AgentPersona
 
 /**
  * Resolver precedence on the continuous path (VoiceController.resolve): an automation phrase
@@ -72,7 +87,7 @@ class VoiceControllerPrecedenceTest {
         val engine = mockk<AutomationEngine>(relaxed = true)
         coEvery { engine.fireVoiceRule(any(), any()) } returns VoiceFireResult.Fired
         val agent = mockk<AgentOrchestrator>(relaxed = true)
-        coEvery { agent.ask(any(), any(), any()) } returns AgentResult.Disabled
+        coEvery { agent.ask(any(), any(), any()) } returns AgentOutcome.Disabled
         coEvery { agent.expectsFollowUp() } returns false
         val ctx = mockk<Context>(relaxed = true)
         every { ctx.createConfigurationContext(any()) } returns ctx
@@ -80,11 +95,10 @@ class VoiceControllerPrecedenceTest {
         val dispatcher = mockk<ActionDispatcher>(relaxed = true)
         val asr = FakeContinuousAsr()
         val journal = VoiceJournal()
-        val controller = VoiceController(
-            audioCapture, dispatcher, mockk(relaxed = true), gate,
+        val controller = testVoiceController(
+            audioCapture, mockk<MediaDuck>(relaxed = true), dispatcher, mockk(relaxed = true), gate,
             engine, resolver, agent, ctx, tts, journal, asr,
             agentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR) },
-            selectedTtsVoice = { TtsVoiceCatalog.byId("aishell3-m") },
             appStrings = appStringsOver(ctx),
         )
         return Rig(controller, asr, dispatcher, engine, journal).also { r ->

@@ -57,7 +57,7 @@ import com.dika.app.R
 import com.dika.app.ui.theme.BydTheme
 import com.dika.app.ui.theme.HolidayUnlockColors
 import com.dika.app.ui.theme.holidayUnlockColors
-import com.dika.app.voice.AgentPersona
+import com.dika.voice.agent.AgentPersona
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin

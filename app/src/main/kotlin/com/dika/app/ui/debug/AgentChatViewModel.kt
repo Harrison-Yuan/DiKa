@@ -3,8 +3,10 @@ package com.dika.app.ui.debug
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dika.app.R
-import com.dika.app.agent.AgentOrchestrator
-import com.dika.app.agent.AgentResult
+import com.dika.voice.agent.AgentOrchestrator
+import com.dika.voice.core.AgentOutcome
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.core.VoiceOverlayText
 import com.dika.app.util.AppStrings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,9 +39,12 @@ class AgentChatViewModel @Inject constructor(
         _uiState.update { it.copy(lines = it.lines + ChatLine(true, trimmed), busy = true) }
         viewModelScope.launch {
             val reply = when (val r = orchestrator.ask(trimmed)) {
-                is AgentResult.Answer -> r.text
-                AgentResult.Disabled -> appStrings.get(R.string.agent_test_model_disabled)
-                is AgentResult.Error -> appStrings.get(R.string.settings_error_with_message, r.message)
+                is AgentOutcome.Answer -> r.text
+                AgentOutcome.Disabled -> appStrings.get(R.string.agent_test_model_disabled)
+                is AgentOutcome.Error -> appStrings.get(
+                    R.string.settings_error_with_message,
+                    VoiceOverlayText.agentError(r.code, VoiceLanguage.fromCode(appStrings.languageTag)),
+                )
             }
             _uiState.update { it.copy(lines = it.lines + ChatLine(false, reply), busy = false) }
         }

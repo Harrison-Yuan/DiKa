@@ -170,7 +170,7 @@ open class SettingsRepository @Inject constructor(
          */
         const val KEY_WAKE_WORD_ENABLED = "wake_word_enabled"
         const val DEFAULT_WAKE_WORD_ENABLED = false
-        /** One of [com.dika.app.voice.WakeWords].id; absent means the default phrase. */
+        /** One of [com.dika.voice.input.WakeWords].id; absent means the default phrase. */
         const val KEY_WAKE_WORD_ID = "wake_word_id"
         /** Hits the spotter reported since install — the driver's own evidence about false wakes. */
         const val KEY_WAKE_WORD_HITS = "wake_word_hits"
@@ -597,7 +597,7 @@ open class SettingsRepository @Inject constructor(
 
     /**
      * The wake word is on until the owner turns it off, and its phrase is one of
-     * [com.dika.app.voice.WakeWords] — an unknown or absent id means the default, never "no phrase".
+     * [com.dika.voice.input.WakeWords] — an unknown or absent id means the default, never "no phrase".
      */
     suspend fun isWakeWordEnabled(): Boolean =
         getString(KEY_WAKE_WORD_ENABLED, DEFAULT_WAKE_WORD_ENABLED.toString()) == "true"

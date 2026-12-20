@@ -1,7 +1,7 @@
 package com.dika.app.agent
 
-import com.dika.app.voice.DeviceSlot
-import com.dika.app.voice.VoiceCatalog
+import com.dika.voice.nlu.DeviceSlot
+import com.dika.voice.nlu.VoiceCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

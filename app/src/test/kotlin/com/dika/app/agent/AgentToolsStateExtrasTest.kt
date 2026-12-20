@@ -20,6 +20,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.dika.voice.agent.AgentToolCall
 
 /**
  * Wave 4: readings the «Техника» screen already shows but the agent could not see — the motor

@@ -21,6 +21,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.dika.voice.agent.AgentToolCall
 
 /** create_automation with the steps added in 3.20: «Закрыть приложение» (#280), «Медиа: играть / пауза» (#212, #275). */
 class AgentToolsAppCloseTest {

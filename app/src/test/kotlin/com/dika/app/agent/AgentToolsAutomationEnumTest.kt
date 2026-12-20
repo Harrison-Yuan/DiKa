@@ -28,6 +28,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import com.dika.voice.agent.AgentToolCall
 
 /**
  * Agent-created enum triggers must persist the AutomationEngine's numeric code
