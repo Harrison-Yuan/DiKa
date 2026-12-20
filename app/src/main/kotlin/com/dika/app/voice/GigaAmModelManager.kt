@@ -13,10 +13,8 @@ import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import java.io.BufferedInputStream
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.security.MessageDigest
 
 /** Downloads and unpacks an ASR model described by [spec] (sherpa-onnx archive: SenseVoice and
  *  Paraformer ship model.int8.onnx + tokens.txt under one top-level dir) plus the shared standalone
@@ -238,23 +236,12 @@ class GigaAmModelManager(
 
     /** Written beside, fsynced, then renamed: a power cut leaves either no manifest or a whole one. */
     private fun writeManifest(target: File, hashes: Map<String, String>) {
-        target.parentFile?.mkdirs()
-        val tmp = File(target.parentFile, target.name + ".tmp")
-        FileOutputStream(tmp).use { out ->
-            out.write(hashes.entries.joinToString("") { "${it.key} ${it.value}\n" }.toByteArray())
-            out.fd.sync()
-        }
-        check(tmp.renameTo(target)) { "failed to publish ${target.name}" }
+        ModelManifest.write(target, hashes)
         unverifiedMarker().delete()
         if (target == vadManifest()) vadUnverifiedMarker().delete()
     }
 
-    private fun readManifest(file: File): Map<String, String> =
-        runCatching {
-            file.takeIf(File::isFile)?.readLines().orEmpty()
-                .mapNotNull { line -> line.trim().split(' ').takeIf { it.size == 2 }?.let { it[0] to it[1] } }
-                .toMap()
-        }.getOrDefault(emptyMap())
+    private fun readManifest(file: File): Map<String, String> = ModelManifest.read(file)
 
     suspend fun download(onProgress: (Phase, Int) -> Unit): Result<Unit> =
         withContext(Dispatchers.IO) {
@@ -450,22 +437,11 @@ class GigaAmModelManager(
         private const val MODEL_FILE = "model.int8.onnx"
         private const val TOKENS_FILE = "tokens.txt"
         private const val VAD_KEY = "silero_vad.onnx"
-        private const val MODEL_MANIFEST = "sha256.txt"
+        private const val MODEL_MANIFEST = ModelManifest.FILE_NAME
         private const val LOADED_OK_MARKER = ".loaded_ok"
 
         /** Hex SHA-256 of [file], streamed. */
-        internal fun sha256(file: File): String {
-            val digest = MessageDigest.getInstance("SHA-256")
-            file.inputStream().use { input ->
-                val buf = ByteArray(1024 * 1024)
-                while (true) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    digest.update(buf, 0, n)
-                }
-            }
-            return digest.digest().joinToString("") { "%02x".format(it) }
-        }
+        internal fun sha256(file: File): String = ModelManifest.sha256(file)
 
         const val VAD_URL =
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"

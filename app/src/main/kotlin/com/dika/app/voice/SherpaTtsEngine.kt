@@ -26,6 +26,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 /** JNI-shape-pinned callback: sherpa-onnx native code looks up
  *  invoke([F)Ljava/lang/Integer; via GetMethodID on this exact class. A Kotlin
@@ -759,12 +760,33 @@ class SherpaTtsEngine(
         loadGuard?.noteLoadBegin(AsrLoadGuard.ARTIFACT_TTS)
         // ruleFsts is empty for every engine but the Chinese one, where it is what reads
         // "22 度" as 二十二度 instead of two-two 度.
-        val ttsInstance = OfflineTts(
-            config = OfflineTtsConfig(model = modelConfig, ruleFsts = modelManager.ruleFsts(voice)),
-        )
+        val ttsInstance = try {
+            OfflineTts(
+                config = OfflineTtsConfig(model = modelConfig, ruleFsts = modelManager.ruleFsts(voice)),
+            )
+        } catch (t: Throwable) {
+            // A Java-side failure is not a corrupt-file death: take back the in-flight mark.
+            loadGuard?.withdrawInFlight()
+            throw t
+        }
         loadGuard?.noteLoadSuccess(AsrLoadGuard.ARTIFACT_TTS)
+        recordIntegrityIfMissing(voice)
         ttsInstance
     }.onFailure { Log.w(TAG, "tts init failed", it) }.getOrNull()
+
+    private val integrityQueued = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** Once per voice per process, off the load path: record hashes for installs older than the
+     *  manifest so a later tripped guard can keep an intact model instead of deleting it. */
+    private fun recordIntegrityIfMissing(voice: TtsVoice) {
+        if (!integrityQueued.add(voice.id)) return
+        runCatching {
+            thread(name = "tts-integrity", isDaemon = true) {
+                runCatching { kotlinx.coroutines.runBlocking { modelManager.recordIntegrityIfMissing(voice) } }
+                    .onFailure { Log.w(TAG, "integrity record failed: ${it.message}") }
+            }
+        }
+    }
 
     private fun createTrack(sampleRate: Int): AudioTrack {
         val minBufBytes =

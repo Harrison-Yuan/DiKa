@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.data.vehicle.AssistantTakeover
+import com.dika.app.diagnostics.BootScribe
 import com.dika.app.data.vehicle.HelperBootstrap
 import com.dika.app.data.vehicle.HelperClient
 import com.dika.app.service.TrackingService
@@ -18,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -47,6 +49,7 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
     private val helperClient: HelperClient,
     private val helperBootstrap: HelperBootstrap,
     private val settings: SettingsRepository,
+    private val micProbe: WakeMicProbe,
     @ApplicationContext private val context: Context,
 ) {
     private val voicePrefs: SharedPreferences =
@@ -70,6 +73,13 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
      * fresh engage on the next pass.
      */
     @Volatile private var guardArmed = false
+    /**
+     * The coexistence branch (wake breakthrough): this car's stock assistant shares the system uid, so a
+     * takeover would kill DiKa with it and we listen beside it instead. Like [takeoverHeld] it is an
+     * intent, not daemon state — nothing is armed, nothing needs handing back. [rearm] clears it so the
+     * system-uid answer is re-read against the daemon that is answering today.
+     */
+    @Volatile private var coexistHeld = false
     @Volatile private var reason = REASON_IDLE
     // Opening four model files on every gate pass buys nothing: an APK's assets cannot change at runtime.
     @Volatile private var assetsSeen: Boolean? = null
@@ -138,8 +148,10 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
         running.cancel()
         streamOpen = false
         val held = takeoverHeld
+        val coexisting = coexistHeld
         takeoverHeld = false
         guardArmed = false
+        coexistHeld = false
         reason = REASON_STOPPED
         // The spotter is deliberately left alone: only the stream coroutine may release a native
         // spotter, and cancelling that coroutine does not mean it already finished feeding. Keeping it
@@ -154,7 +166,10 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
                     .onFailure { Log.w(TAG, "wake: handback failed: ${it.javaClass.simpleName}") }
             }
         }
-        Log.i(TAG, "wake: runtime stopped, assistant handback=$held")
+        // The coexistence trip's answer, fired before the process may go: a no-op unless we were listening
+        // beside a system-uid assistant (the probe re-checks its own flag and frame count).
+        if (coexisting) runCatching { micProbe.flush(context) }
+        Log.i(TAG, "wake: runtime stopped, assistant handback=$held coexist=$coexisting")
     }
 
     /**
@@ -164,6 +179,7 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
      */
     fun rearm() {
         guardArmed = false
+        coexistHeld = false
         streamOpen = false
     }
 
@@ -172,13 +188,14 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
         val word = wakeWord(voicePrefs)
         val blocked = haltReason(
             enabled = wakeEnabled(voicePrefs),
-            voiceEnabled = voiceGate.isEnabled(),
+            voiceEnabled = voiceGate.isEnabled() && !BootScribe.voiceSkipped(context),
             assets = kwsPresent(),
             powerOn = ignitionOn(),
         )
         if (blocked != null) {
             reason = blocked
             retireDetector()
+            coexistHeld = false
             if (takeoverHeld) {
                 // Wake off means the driver wants the stock voice back, in his own words.
                 takeoverHeld = false
@@ -192,7 +209,7 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
         // only way the death guard ends up armed in the process that is actually serving us.
         if (!guardArmed) takeoverHeld = false
         if (detectorWordId != word.id) retireDetector()
-        if (!takeoverHeld && !takeOverAssistant()) return false
+        if (!takeoverHeld && !coexistHeld && !takeOverAssistant()) return false
         val det = detector ?: startDetector(word) ?: run {
             reason = REASON_SPOTTER
             return false
@@ -220,7 +237,23 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
             // latency and cabin reverb that keep «…迪卡» at the mic after the engine says it stopped.
             selfSpeaking = { selfSpeaking() },
         )
-        loop.run(audioCapture.wakeSession().takeWhile { stillWanted(word) })
+        var firstFrame = true
+        loop.run(
+            audioCapture.wakeSession()
+                // The energy probe rides the same frames the spotter eats: measurement only, it never
+                // gates what reaches the detector. In coexistence it reports on its own throttle.
+                .onEach { frame ->
+                    if (firstFrame) {
+                        firstFrame = false
+                        // 554 breadcrumb: the microphone really streams; deaths after this point
+                        // are mid-capture (probe/spotter/HAL), not the open itself.
+                        BootScribe.noteStage(context, BootScribe.Stage.FRAME1)
+                    }
+                    micProbe.observe(frame)
+                    if (coexistHeld) micProbe.flushIfDue(context)
+                }
+                .takeWhile { stillWanted(word) },
+        )
         if (loop.wakeCount > 0) {
             wakes += loop.wakeCount
             recordHits(loop.wakeCount)
@@ -235,6 +268,9 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
 
     private fun woke(preRoll: ShortArray) {
         Log.i(TAG, "wake: hit pre_roll=${preRoll.size} wakes=$wakes")
+        // A hit is the strongest possible verdict A: the mic carried the wake word through a running
+        // assistant, so coexistence is proven on this car.
+        micProbe.noteWake()
         detector?.suppressUntil(System.currentTimeMillis() + SUPPRESS_AFTER_WAKE_MS)
         voiceController.onWakeWord(preRoll)
     }
@@ -242,19 +278,47 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
     /** The per-frame half of the gates: synchronous, cheap, and the reason a switch lands at once. */
     private fun stillWanted(word: WakeWord): Boolean =
         streamOpen && wakeEnabled(voicePrefs) && wakeWord(voicePrefs).id == word.id &&
-            voiceGate.isEnabled() && ignitionOn()
+            voiceGate.isEnabled() && !BootScribe.voiceSkipped(context) &&
+            ignitionOn()
 
     private suspend fun takeOverAssistant(): Boolean {
         if (!helperBootstrap.ensureRunning()) {
             reason = REASON_HELPER
             return false
         }
+        // Coexistence gate (wake breakthrough): on a car whose stock assistant shares the system uid the
+        // takeover cannot run — disabling or killing it takes DiKa down with it (AssistantDaemon). Listen
+        // beside it instead and let the energy probe report whether the app process actually hears the
+        // cabin. A null answer (daemon absent or too old for TX84) used to fall through to the takeover —
+        // 554's field round showed what that means on the Song Pro when the version handshake left an
+        // old daemon serving: engage runs, the revenge kill follows within seconds. A car that answered
+        // system-uid ONCE is remembered (555); nulls then keep coexistence, and only a daemon that
+        // positively says otherwise re-arms the takeover path other cars need.
+        val answered = runCatching { helperClient.isAssistantSystemUid() }.getOrNull()
+        val learned = voicePrefs.getBoolean(KEY_ASSISTANT_SYSTEM_UID, false)
+        if (answered != null && answered != learned) {
+            voicePrefs.edit().putBoolean(KEY_ASSISTANT_SYSTEM_UID, answered).apply()
+        }
+        if (answered ?: learned) {
+            takeoverHeld = false
+            guardArmed = false
+            coexistHeld = true
+            micProbe.setCoexist(true)
+            reason = REASON_COEXIST
+            // 554 breadcrumb: death between here and "frame1" = the beside-assistant capture is the killer.
+            BootScribe.noteStage(context, BootScribe.Stage.COEXIST)
+            Log.i(TAG, "wake: system-uid assistant (answered=$answered learned=$learned), listening beside it")
+            return true
+        }
         val userOff = userChoseNativeOff()
         val ok = AssistantTakeover.engage(helperClient, context.packageManager, userOff)
+        if (ok) BootScribe.noteStage(context, BootScribe.Stage.TAKEOVER)
         takeoverHeld = ok
         // engage arms the guard itself unless the driver had already disabled the assistant on purpose,
         // in which case there is nothing to hand back and arming would undo his choice on our death.
         guardArmed = ok
+        // An ordinary takeover needs no coexistence verdict; keep the probe reporting-off.
+        micProbe.setCoexist(false)
         reason = if (ok) REASON_LISTENING else REASON_TAKEOVER
         if (!ok) Log.w(TAG, "wake: the stock assistant is still awake, staying silent")
         return ok
@@ -297,6 +361,7 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
         if (!det.start()) return null
         detector = det
         detectorWordId = word.id
+        BootScribe.noteStage(context, BootScribe.Stage.SPOTTER)
         return det
     }
 
@@ -317,8 +382,11 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
 
     /** One line for the diagnostic dump: what the wake loop is doing, and if not, why. */
     internal fun debugLine(): String =
-        "wake_word: listening=$streamOpen takeover=$takeoverHeld guard=$guardArmed wakes=$wakes " +
-            "blocked=${detector?.blockedCount ?: 0} reason=$reason"
+        "wake_word: listening=$streamOpen takeover=$takeoverHeld guard=$guardArmed coexist=$coexistHeld " +
+            "wakes=$wakes blocked=${detector?.blockedCount ?: 0} reason=$reason"
+
+    /** The coexistence energy verdict, for the wake snapshot and the diagnostic dump (wake breakthrough). */
+    internal fun micProbeLine(): String = micProbe.statusLine()
 
     companion object {
         private const val TAG = "WakeWord"
@@ -338,6 +406,9 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
          */
         internal const val WAKE_SELF_ECHO_TAIL_MS = 450L
 
+        /** 555: this car's assistant shares the system uid — the takeover must never engage again. */
+        internal const val KEY_ASSISTANT_SYSTEM_UID = "assistant_system_uid"
+
         internal const val REASON_IDLE = "idle"
         internal const val REASON_OFF = "off"
         internal const val REASON_VOICE_OFF = "voice_off"
@@ -345,6 +416,7 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
         internal const val REASON_IGNITION = "ignition_off"
         internal const val REASON_HELPER = "helper_down"
         internal const val REASON_TAKEOVER = "takeover_failed"
+        internal const val REASON_COEXIST = "coexisting"
         internal const val REASON_SPOTTER = "spotter_failed"
         internal const val REASON_LISTENING = "listening"
         internal const val REASON_STOPPED = "stopped"

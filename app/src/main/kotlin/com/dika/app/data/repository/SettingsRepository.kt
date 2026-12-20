@@ -160,12 +160,16 @@ open class SettingsRepository @Inject constructor(
         /** Offline TTS for agent replies; also mirrored into SharedPreferences("voice") for VoiceGate. */
         const val KEY_TTS_ENABLED = "tts_enabled"
         /**
-         * The wake word listens while the service runs. On by default, like the assistant itself: a
-         * driver who installed a voice replacement should hear it work without hunting for a switch.
-         * Mirrored into SharedPreferences("voice") because the wake loop re-reads it per audio frame.
+         * The wake word listens while the service runs. OFF by default (555, owner call after the
+         * Song Pro field round 2026-12-20): arming the wake path arms the stock-assistant takeover
+         * with it, and on a car whose assistant shares the system uid that engagement used to take
+         * DiKa down within seconds of every boot — a factory default must not walk into it. The
+         * driver opts in from Settings, where the coexistence branch (552+) listens beside the
+         * assistant instead. Mirrored into SharedPreferences("voice") because the wake loop
+         * re-reads it per audio frame.
          */
         const val KEY_WAKE_WORD_ENABLED = "wake_word_enabled"
-        const val DEFAULT_WAKE_WORD_ENABLED = true
+        const val DEFAULT_WAKE_WORD_ENABLED = false
         /** One of [com.dika.app.voice.WakeWords].id; absent means the default phrase. */
         const val KEY_WAKE_WORD_ID = "wake_word_id"
         /** Hits the spotter reported since install — the driver's own evidence about false wakes. */

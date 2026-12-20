@@ -312,11 +312,14 @@ class FidCatalogManager @Inject constructor(
     /**
      * Persists the symbols this app can use ([wantedSymbols]) and the whole device table. Keeping only those turns a ~700 KB dump into a few
      * KB; the original symbol count travels in the header so the log stays honest about what
-     * the firmware reported.
+     * the firmware reported. The whole `BYDAutoBodyworkDevice.` block rides along even beyond
+     * [wantedSymbols] (551): judging which state encoding the method-level window control wants
+     * needs the complete table, and a later windowreport reads exactly this file.
      */
     private fun writeCache(fingerprint: String, catalog: FidCatalog) {
         try {
-            val wanted = wantedSymbols()
+            val wanted = wantedSymbols() +
+                catalog.symbols.keys.filter { it.startsWith("BYDAutoBodyworkDevice.") }
             val body = buildString {
                 append(FidCatalogCache.header(fingerprint, BuildConfig.VERSION_CODE, catalog.totalSymbols))
                 append('\n')
@@ -409,7 +412,7 @@ internal object FidCatalogCache {
      * those symbols, so a cache written before the addition does not contain the new lines
      * and must be re-read from the daemon once.
      */
-    const val SCHEMA = 3
+    const val SCHEMA = 4
 
     private const val FINGERPRINT_KEY = "fingerprint="
     private const val APP_KEY = "app="

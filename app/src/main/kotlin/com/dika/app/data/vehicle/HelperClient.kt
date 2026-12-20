@@ -393,6 +393,10 @@ interface HelperClient {
     /** Self-grant the two location permissions via the daemon (`pm grant`, hardcoded targets).
      *  DiLink shows no runtime-permission dialog, so this is how a fresh install gets a GPS fix. */
     suspend fun grantLocation(): Boolean
+
+    /** Allow background execution for our own package (the two `RUN_IN_BACKGROUND` appops) via the
+     *  daemon. DiLink otherwise stops TrackingService ~2.5-3 min after the app leaves the screen. */
+    suspend fun grantBackgroundExecution(): Boolean = false
     /** Launches [packageName] on [displayId] and pins it (move+bounds+focus loop). Long-running. */
     suspend fun launchAndForce(packageName: String, displayId: Int, width: Int, height: Int): Boolean
     /**
@@ -455,6 +459,14 @@ interface HelperClient {
      * did not answer.
      */
     suspend fun setAssistantGuard(mode: Int): Boolean = false
+
+    /**
+     * The wake coexistence gate (TX_ASSISTANT_SYSTEM_UID): true when the stock BYD assistant runs under
+     * the shared system uid, so the takeover must be skipped and DiKa opens its mic beside it instead.
+     * Null when the daemon is absent, too old, or could not read the uid — the caller keeps the ordinary
+     * takeover path, never a coexistence it did not confirm.
+     */
+    suspend fun isAssistantSystemUid(): Boolean? = null
 
     /**
      * Enables our MediaSessionListenerService stub via the daemon (force re-bind of our entry in
@@ -959,6 +971,9 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
     override suspend fun grantLocation(): Boolean =
         statusOk(HelperBinderProtocol.TX_GRANT_LOCATION) { }
 
+    override suspend fun grantBackgroundExecution(): Boolean =
+        statusOk(HelperBinderProtocol.TX_GRANT_BACKGROUND_EXECUTION) { }
+
     override suspend fun launchAndForce(packageName: String, displayId: Int, width: Int, height: Int): Boolean =
         transactParsed(HelperBinderProtocol.TX_LAUNCH_AND_FORCE, { d ->
             d.writeString(packageName); d.writeInt(displayId); d.writeInt(width); d.writeInt(height)
@@ -1431,6 +1446,12 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
 
     override suspend fun setAssistantGuard(mode: Int): Boolean =
         statusOk(HelperBinderProtocol.TX_ASSISTANT_GUARD) { it.writeInt(mode) }
+
+    override suspend fun isAssistantSystemUid(): Boolean? =
+        transactParsed(HelperBinderProtocol.TX_ASSISTANT_SYSTEM_UID, { }, timeoutMs = ASSISTANT_UID_TIMEOUT_MS) { reply ->
+            if (reply.dataAvail() < 4) return@transactParsed null
+            when (reply.readInt()) { 1 -> true; 0 -> false; else -> null }
+        }
 
     // FORCE_TIMEOUT_MS, not the default 2s: mirrors enableAccessibilityService (200ms re-bind
     // pause plus several `settings` process spawns). status 0 = ok.
@@ -1914,6 +1935,10 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
         /** TX_WINDOW_METHOD_*: the first call pays Class.forName + getInstance on the vendor
          *  service; the window transacts themselves are quick binder round trips. */
         private const val WINDOW_METHOD_TIMEOUT_MS = 3_000L
+
+        /** TX_ASSISTANT_SYSTEM_UID budget: one `pm list packages -U` under the daemon, read once per
+         *  wake engage. A cold head unit makes that pm slow, so it gets more than the 2s default. */
+        private const val ASSISTANT_UID_TIMEOUT_MS = 5_000L
 
         /** TX_LIST_DISPLAYS budget: one `dumpsys display` under the daemon's own 4 s bound,
          *  plus marshalling. Runs inside a projection attempt, so it must not sit on the

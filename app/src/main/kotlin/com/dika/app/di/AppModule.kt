@@ -732,13 +732,21 @@ object AppModule {
     @Provides
     @Singleton
     fun provideWindowMethodChannel(
+        @ApplicationContext ctx: Context,
         helper: com.dika.app.data.vehicle.HelperClient,
         windowChannelStore: com.dika.app.data.vehicle.WindowChannelStore,
         fidCatalogManager: com.dika.app.data.nativestack.FidCatalogManager,
     ): com.dika.app.data.vehicle.WindowMethodChannel =
         com.dika.app.data.vehicle.WindowMethodChannel(
-            helper, { fidCatalogManager.catalog }, windowChannelStore,
+            helper, { fidCatalogManager.catalog }, windowChannelStore, ctx,
         )
+
+    /** The wake microphone energy probe (wake breakthrough): the coexistence verdict for system-uid cars, fed by
+     *  the wake loop's frames and reported through BootScribe. One instance, a process-lifetime
+     *  aggregate (one trip = one answer), so it is a singleton like the wake runtime that uses it. */
+    @Provides
+    @Singleton
+    fun provideWakeMicProbe(): com.dika.app.voice.WakeMicProbe = com.dika.app.voice.WakeMicProbe()
 
     @Provides
     @Singleton

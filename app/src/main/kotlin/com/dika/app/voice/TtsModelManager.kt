@@ -53,6 +53,94 @@ class TtsModelManager(
 
     fun isReady(voice: TtsVoice): Boolean = isComplete(baseDir(voice.modelDirId), voice.engine)
 
+    /** Every on-disk file this voice needs, named as in the integrity manifest. */
+    private fun modelFiles(voice: TtsVoice, dir: File): List<File> = when (voice.engine) {
+        TtsVoiceEngine.SUPERTONIC -> SUPERTONIC_FILES.map { File(dir, it) }
+        TtsVoiceEngine.VITS_LEXICON -> {
+            val onnx = dir.listFiles()?.firstOrNull {
+                it.isFile && it.name.endsWith(".onnx") && !it.name.startsWith("._")
+            }
+            listOfNotNull(onnx) +
+                LEXICON_FILES.map { File(dir, it) } +
+                RULE_FST_FILES.map { File(dir, it) }
+        }
+    }
+
+    private fun manifestFile(dir: File) = File(dir, ModelManifest.FILE_NAME)
+
+    private fun unverifiedMarker(voice: TtsVoice) = File(baseDir(voice.modelDirId), UNVERIFIED_MARKER)
+
+    /** SHA-256 of every model file, taken when the archive is known good (after unpack / first load). */
+    private fun writeManifest(dir: File, voice: TtsVoice) {
+        val hashes = modelFiles(voice, dir).associate { it.name to ModelManifest.sha256(it) }
+        ModelManifest.write(manifestFile(dir), hashes)
+    }
+
+    /**
+     * Compares the voice with the hashes recorded when it was known good. Only a real mismatch or
+     * missing file is CORRUPT; an install from before manifests is UNVERIFIED (kept once, never
+     * deleted on a guess). Mirrors [GigaAmModelManager.verifyIntegrity] for offline TTS.
+     */
+    suspend fun verifyIntegrity(voice: TtsVoice): GigaAmModelManager.Integrity = withContext(Dispatchers.IO) {
+        diskMutex.withLock {
+            if (!isReady(voice)) return@withLock GigaAmModelManager.Integrity.CORRUPT
+            val dir = baseDir(voice.modelDirId)
+            val expected = ModelManifest.read(manifestFile(dir))
+            val files = modelFiles(voice, dir)
+            if (files.isEmpty()) return@withLock GigaAmModelManager.Integrity.CORRUPT
+            var unknown = false
+            for (file in files) {
+                if (!file.isFile || file.length() == 0L) return@withLock GigaAmModelManager.Integrity.CORRUPT
+                val want = expected[file.name]
+                if (want == null) {
+                    unknown = true
+                    continue
+                }
+                if (ModelManifest.sha256(file) != want) return@withLock GigaAmModelManager.Integrity.CORRUPT
+            }
+            if (unknown) GigaAmModelManager.Integrity.UNVERIFIED else GigaAmModelManager.Integrity.INTACT
+        }
+    }
+
+    fun unverifiedKeptBefore(voice: TtsVoice): Boolean = unverifiedMarker(voice).isFile
+
+    /** A tripped guard kept an unverifiable model once; a second unverifiable trip deletes it. */
+    suspend fun markUnverifiedKept(voice: TtsVoice) {
+        withContext(Dispatchers.IO) {
+            diskMutex.withLock {
+                runCatching {
+                    unverifiedMarker(voice).parentFile?.mkdirs()
+                    unverifiedMarker(voice).createNewFile()
+                }
+            }
+        }
+    }
+
+    /**
+     * After the native TTS engine loaded the files successfully: record the hashes for installs
+     * that predate manifests, and settle a kept-unverified trip. Never throws.
+     */
+    suspend fun recordIntegrityIfMissing(voice: TtsVoice) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                diskMutex.withLock {
+                    if (!isReady(voice)) return@withLock
+                    val dir = baseDir(voice.modelDirId)
+                    if (!manifestFile(dir).isFile) writeManifest(dir, voice)
+                    unverifiedMarker(voice).delete()
+                }
+            }
+        }
+    }
+
+    /** Adapter for the shared [AsrGuardRecovery] policy (same verify/keep/delete contract as ASR). */
+    fun guardFiles(voice: TtsVoice): AsrGuardRecovery.Files = object : AsrGuardRecovery.Files {
+        override suspend fun verifyIntegrity(): GigaAmModelManager.Integrity = verifyIntegrity(voice)
+        override fun unverifiedKeptBefore(): Boolean = this@TtsModelManager.unverifiedKeptBefore(voice)
+        override suspend fun markUnverifiedKept() = this@TtsModelManager.markUnverifiedKept(voice)
+        override suspend fun delete() = delete(voice.modelDirId)
+    }
+
     /** Revision of the archive unpacked in [dir]; installs from before revisions carry no
      *  mark and hold revision 1. */
     private fun installedRevision(dir: File): Int =
@@ -99,6 +187,8 @@ class TtsModelManager(
                         try {
                             untarFlatten(tmp, staging)
                             check(isComplete(staging, voice.engine)) { "unpack produced incomplete model dir" }
+                            writeManifest(staging, voice)
+                            unverifiedMarker(voice).delete()
                             File(staging, REVISION_FILE).writeText(voice.archiveRevision.toString())
                             // Swap via .old backup so a failed rename keeps the working voice.
                             publishStaged(staging, target, backupDir(voice.modelDirId))
@@ -154,6 +244,8 @@ class TtsModelManager(
         const val DEFAULT_VOICE_ID = TtsVoiceCatalog.DEFAULT_ID
         /** Holds [TtsVoice.archiveRevision] of the unpacked archive (see isOutdated). */
         private const val REVISION_FILE = "archive-revision"
+        /** Marker: a tripped load guard once kept files it could not verify. */
+        private const val UNVERIFIED_MARKER = ".unverified_kept"
 
         /** Fixed file set for a Supertonic archive: 4-model flow-matching pipeline,
          *  char-based (no tokens.txt). All 7 files must be present for the model to load. */

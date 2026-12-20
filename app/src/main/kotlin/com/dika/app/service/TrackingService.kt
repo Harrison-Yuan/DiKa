@@ -39,6 +39,7 @@ import com.dika.app.data.remote.DiParsData
 import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.data.remote.WebhookTelemetryClient
 import com.dika.app.data.repository.ChargeRepository
+import com.dika.app.diagnostics.BootScribe
 import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceArea
 import com.dika.app.helper.HelperBinderHolder
@@ -68,6 +69,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -141,6 +143,8 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var dashboardBackgroundStore: com.dika.app.data.car.DashboardBackgroundStore
     /** The always-on wake word: owns the mic stream, the spotter and the stock-assistant takeover. */
     @Inject lateinit var wakeWord: com.dika.app.voice.WakeWordRuntime
+    /** 550: the method-level side window channel — its state rides the wake snapshot. */
+    @Inject lateinit var windowMethod: com.dika.app.data.vehicle.WindowMethodChannel
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pollingJob: Job? = null
@@ -583,8 +587,17 @@ class TrackingService : Service(), LocationListener {
         startForeground(NOTIFICATION_ID, buildNotification(appStrings.get(R.string.service_foreground_content_starting)))
         ChainLog.append(this, "startForeground OK")
         acquireWakeLock()
+        // 554: the watchdog protects the SERVICE, and only service deaths may strike — the daemon
+        // announce keeps spawning service-less processes whose idle-out is not a crash.
+        com.dika.app.diagnostics.BootScribe.onServiceStart(this)
         // BootScribe crash-loop insurance: surviving this long clears the strike, so voice comes
         // back on the next start; dying earlier arms the skip once it repeats.
+        serviceScope.launch {
+            while (isActive) {
+                delay(10_000L)
+                com.dika.app.diagnostics.BootScribe.noteAlive(this@TrackingService)
+            }
+        }
         serviceScope.launch {
             kotlinx.coroutines.delay(com.dika.app.diagnostics.BootScribe.stableDelayMs())
             com.dika.app.diagnostics.BootScribe.markStable(this@TrackingService)
@@ -601,10 +614,12 @@ class TrackingService : Service(), LocationListener {
             }.getOrDefault("?")
             val wakePref = getSharedPreferences("voice", Context.MODE_PRIVATE).getBoolean(
                 SettingsRepository.KEY_WAKE_WORD_ENABLED, SettingsRepository.DEFAULT_WAKE_WORD_ENABLED)
+            val windowLine = runCatching { windowMethod.statusLine() }.getOrDefault("?")
+            val micLine = runCatching { wakeWord.micProbeLine() }.getOrDefault("mic_probe ?")
             com.dika.app.diagnostics.BootScribe.wakeSnapshot(
                 this@TrackingService,
                 "${wakeWord.debugLine()}\nassistant: system_setting=$assistant stored_choice=$choice " +
-                    "wake_pref=$wakePref",
+                    "wake_pref=$wakePref\nwindow_method: $windowLine\n$micLine",
             )
         }
         startLocationUpdates()
@@ -644,6 +659,8 @@ class TrackingService : Service(), LocationListener {
             serviceScope.launch { fidPushChannel.resubscribe("binder accepted") { fidCatalogManager.catalog } }
             // An off call of the firmware voice duck that found no daemon lands now (#353).
             runCatching { autoVoiceDuck.recoverStuck() }
+            // A daemon that just arrived can also apply the background-run allow for our package.
+            serviceScope.launch { runCatching { ensureBackgroundExecutionGrant() } }
             // Tell the daemon we hold its binder so it stops re-announcing it (#64/#148).
             // Must not block the receiver thread — registerClient is a binder transact.
             serviceScope.launch { helperClient.registerClient() }
@@ -766,6 +783,7 @@ class TrackingService : Service(), LocationListener {
                     }
                 }
                 adbVerdictMonitor.recompute()
+                if (ok) runCatching { ensureBackgroundExecutionGrant() }
                 ChainLog.append(this@TrackingService, "Helper daemon: ${if (ok) "alive" else "unreachable"}")
                 // Companion of restoreStuckDuck() above (#353): turn the firmware voice duck off
                 // if a process died with it on. Needs the daemon, hence here; without an answer
@@ -869,15 +887,44 @@ class TrackingService : Service(), LocationListener {
                     Log.i(TAG, "ASR pre-warm skipped: outcome=$outcome kept_mark=$keptMark, loads on the first voice press")
                     return@runCatching
                 }
-                if (voiceGate.isEnabled()) {
-                    continuousAsr.warmUp()
-                    com.dika.app.voice.NluParser.warmUp(voiceLang)
+                // 555 (owner instruction after the Dec-19 155 MB warm-up deaths): a guard that never
+                // tripped proves nothing about the files — the first native abort of a bad .onnx is
+                // exactly what killed those boots. Pre-warm only after the model hashes say INTACT;
+                // unverified models then load on the first voice press, where a failure is a
+                // reported empty answer instead of a dead app. A recovery run already verified.
+                if (outcome == com.dika.app.voice.AsrGuardRecovery.Outcome.NOT_TRIPPED) {
+                    val recognizerIntact = selectedManager == null ||
+                        selectedManager.verifyIntegrity() == com.dika.app.voice.GigaAmModelManager.Integrity.INTACT
+                    val vadIntact = vadManager.verifyVadIntegrity() ==
+                        com.dika.app.voice.GigaAmModelManager.Integrity.INTACT
+                    if (!recognizerIntact || !vadIntact) {
+                        Log.i(TAG, "ASR pre-warm deferred: integrity unverified " +
+                            "(recognizer=$recognizerIntact vad=$vadIntact), loads on the first voice press")
+                        Trace.event(TraceArea.VOICE, "asr-prewarm-deferred",
+                            "recognizer" to recognizerIntact, "vad" to vadIntact)
+                        return@runCatching
+                    }
+                }
+                if (voiceGate.isEnabled() &&
+                    !com.dika.app.diagnostics.BootScribe.voiceSkipped(this@TrackingService)
+                ) {
+                    // 555: the stage brackets the native model load, so a silent death here is
+                    // still recognised as a voice-startup crash by BootScribe's next start.
+                    BootScribe.noteStage(this@TrackingService, BootScribe.Stage.ASR_WARM)
+                    try {
+                        continuousAsr.warmUp()
+                        com.dika.app.voice.NluParser.warmUp(voiceLang)
+                    } finally {
+                        BootScribe.noteStage(this@TrackingService, BootScribe.Stage.ASR_READY)
+                    }
                 }
             }
             // TTS guard: symmetric check in its own runCatching so ASR path is unaffected.
             runCatching {
                 if (ttsLoadGuard.isTripped()) {
-                    Log.w(TAG, "TTS load guard tripped: deleting corrupt TTS model")
+                    // 556: never wipe a good voice just because the car killed the process mid-load.
+                    // Same hashes-before-delete recovery as the recognizer; only a real mismatch
+                    // deletes the archive, an unverifiable install is kept once and then judged.
                     val voicePrefs = getSharedPreferences("voice", Context.MODE_PRIVATE)
                     val voiceId = voicePrefs.getString("tts_voice", null)
                         ?: com.dika.app.voice.TtsVoiceCatalog.defaultFor(
@@ -885,15 +932,27 @@ class TrackingService : Service(), LocationListener {
                                 voicePrefs.getString(com.dika.app.voice.VoiceLanguage.PREF_KEY, null),
                             ),
                         ).id
-                    val modelDirId = com.dika.app.voice.TtsVoiceCatalog.byId(voiceId).modelDirId
-                    ttsModelManager.delete(modelDirId)
-                    ttsLoadGuard.reset()
-                } else if (voiceGate.isEnabled() && voiceGate.ttsEnabled()) {
+                    val voice = com.dika.app.voice.TtsVoiceCatalog.byId(voiceId)
+                    val outcome = com.dika.app.voice.AsrGuardRecovery(
+                        ttsLoadGuard,
+                        ttsModelManager.guardFiles(voice),
+                        getSharedPreferences("tts_guard_recovery", Context.MODE_PRIVATE),
+                    ).run()
+                    Log.w(TAG, "TTS load guard tripped: $outcome (voice=${voice.id})")
+                    Trace.event(TraceArea.VOICE, "tts-guard", "outcome" to outcome.name.lowercase())
+                } else if (voiceGate.isEnabled() && voiceGate.ttsEnabled() &&
+                    !com.dika.app.diagnostics.BootScribe.voiceSkipped(this@TrackingService)
+                ) {
                     // Same pre-warm reasoning as the recognizer above: creating the synthesis
                     // engine now, off the main thread, keeps the first reply from waiting on the
                     // model load. Gated on both toggles so a driver who never speaks (or muted
                     // the replies) does not pay the memory.
-                    ttsEngine.warmUp()
+                    BootScribe.noteStage(this@TrackingService, BootScribe.Stage.TTS_WARM)
+                    try {
+                        ttsEngine.warmUp()
+                    } finally {
+                        BootScribe.noteStage(this@TrackingService, BootScribe.Stage.TTS_READY)
+                    }
                 }
             }
         }
@@ -967,6 +1026,7 @@ class TrackingService : Service(), LocationListener {
         // does; its own gates (switch, model, ignition, takeover) decide whether that is actually on.
         // Adopt a leftover system-disabled assistant first, so the loop's handback does not re-enable it.
         serviceScope.launch { runCatching { adoptNativeAssistantIfDisabled() } }
+        BootScribe.noteStage(this, BootScribe.Stage.WAKE_START)
         wakeWord.start(serviceScope)
         // #325: an approved listener the framework never bound after a car start. Healthy starts
         // bind within ~10 s, so this one check does nothing on them.
@@ -1220,6 +1280,7 @@ class TrackingService : Service(), LocationListener {
         Log.i(TAG, "cold-boot guard: $reason, stopping")
         ChainLog.append(this, "cold-boot guard stop: $reason")
         Trace.event(TraceArea.APP, "service-stop", "reason" to "cold_boot", "at" to reason)
+        BootScribe.noteCleanStop(this, "cold_boot")
         stopSelf()
     }
 
@@ -1430,6 +1491,13 @@ class TrackingService : Service(), LocationListener {
 
     override fun onDestroy() {
         Log.i(TAG, "onDestroy: stopping TrackingService")
+        // 555: the system stops this service routinely on DiLink (`Stopping service due to app
+        // idle`); the next start must not count a deliberate stop as a crash-loop strike.
+        BootScribe.noteCleanStop(this, "service_destroy")
+        // 556: a graceful stop is not evidence of a corrupt model either: take back the in-flight
+        // load marks (a native abort never reaches onDestroy, so those stay counted).
+        runCatching { asrLoadGuard.withdrawInFlight() }
+        runCatching { ttsLoadGuard.withdrawInFlight() }
         Trace.event(TraceArea.APP, "service-stop")
         com.dika.app.ui.widget.WidgetController.detach("service_destroy")
         ChainLog.append(this, "TrackingService onDestroy")
@@ -2249,6 +2317,27 @@ class TrackingService : Service(), LocationListener {
         }
     }
 
+    /**
+     * 555: DiLink's background-apps restriction (`Stopping service due to app idle`) kills
+     * TrackingService ~2.5-3 min after the app leaves the screen, and the system then restarts
+     * the service into short-lived processes that BootScribe used to misread as a crash loop.
+     * Ask the daemon once for the two `RUN_IN_BACKGROUND` appops on our own package (the same
+     * allow the owner would set in DiLink settings). The helper command is idempotent and the
+     * local check keeps a healthy grant from spawning `appops` on every service start.
+     */
+    private suspend fun ensureBackgroundExecutionGrant() {
+        val ops = getSystemService(Context.APP_OPS_SERVICE) as? android.app.AppOpsManager ?: return
+        val allowed = runCatching {
+            ops.checkOpNoThrow(
+                "android:run_in_background", android.os.Process.myUid(), packageName,
+            ) == android.app.AppOpsManager.MODE_ALLOWED
+        }.getOrDefault(false)
+        if (allowed) return
+        val ok = runCatching { helperClient.grantBackgroundExecution() }.getOrDefault(false)
+        Log.i(TAG, "background execution grant via daemon: ok=$ok")
+        if (ok) Trace.event(TraceArea.APP, "background-grant", "ok" to true)
+    }
+
     private suspend fun ensureStarServiceRunning(reason: String) {
         val prefs = getSharedPreferences(ClusterProjectionManager.PREFS_NAME, Context.MODE_PRIVATE)
         if (!starServiceNeeded(prefs)) return
@@ -2281,6 +2370,8 @@ class TrackingService : Service(), LocationListener {
                     // The force-stop kills this process: write the line to disk before asking.
                     Trace.event(TraceArea.APP, "a11y-recovery-force-stop", "reason" to reason, "streak" to streak)
                     Trace.flushBlocking(A11Y_RECOVERY_TRACE_FLUSH_MS)
+                    // 555: this death is requested by us, not a crash; BootScribe must not strike it.
+                    BootScribe.noteCleanStop(this, "a11y_recovery")
                     automationEngine.markSelfRestart()
                     // A model load still running dies with the process: a kill we ask for says
                     // nothing about the model files, so it must not count towards their quarantine.

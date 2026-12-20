@@ -33,8 +33,10 @@ class WakeWordRuntimeTest {
         assertNull(WakeWordRuntime.haltReason(true, true, true, true))
     }
 
-    @Test fun `the switch is on until the owner turns it off`() {
-        assertTrue("a fresh install must wake", WakeWordRuntime.wakeEnabled(prefs()))
+    @Test fun `the switch is off until the owner turns it on`() {
+        // 555: a fresh install must NOT auto-engage the assistant takeover — on system-uid cars the
+        // wake loop's takeover is the boot-time death. The owner opts in from Settings.
+        assertFalse("a fresh install stays quiet", WakeWordRuntime.wakeEnabled(prefs()))
         assertFalse(WakeWordRuntime.wakeEnabled(prefs(enabled = false)))
         assertTrue(WakeWordRuntime.wakeEnabled(prefs(enabled = true)))
     }

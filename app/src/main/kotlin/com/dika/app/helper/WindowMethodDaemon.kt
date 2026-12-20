@@ -1,7 +1,9 @@
 package com.dika.app.helper
 
 import android.util.Log
+import com.dika.app.helper.push.FidPushSink
 import com.dika.app.helper.push.deviceInstance
+import com.dika.app.helper.push.recorderListenerFor
 
 /**
  * Method-level window control through the firmware's own BYDAutoBodyworkDevice class (549).
@@ -72,12 +74,45 @@ internal fun windowMethodProbe(): WindowMethodProbeResult {
 }
 
 /**
+ * Enable-warm (553): a bodywork method call can be ACCEPTED (rc=0) while the device's bus path is
+ * still cold — the field signature on the Song Pro DM-i (two drives: the glass never moved, and
+ * the state read answers 65535). The one proven way this daemon gets a vendor device actually
+ * wired is the recorder's registerListener(listener, featureIds), which runs the SDK's enable
+ * path per fid (see FidPushRegistry and the "silent refuse" note there). Before the first write
+ * of the process, register a throwaway recorder listener on the four window-position fids: the
+ * sink drops everything, only the enable side effect matters. The recorder runs its own separate
+ * listener instances, so an active fid recording is undisturbed.
+ */
+@Volatile private var warmDone = false
+
+/** Bodywork device id and its four window percent READ fids on this firmware family. */
+private const val BODYWORK_DEV = 1001
+private val WARM_WINDOW_FIDS = intArrayOf(947912728, 1267728400, 947912736, 947912752)
+
+private fun warmUpBodywork(dev: Any) {
+    if (warmDone) return
+    warmDone = true
+    runCatching {
+        val listener = recorderListenerFor(BODYWORK_DEV, FidPushSink { _, _, _, _ -> }) ?: return
+        val register = dev.javaClass.methods.firstOrNull {
+            it.name == "registerListener" && it.parameterTypes.size == 2 &&
+                it.parameterTypes[0].isInstance(listener) && it.parameterTypes[1] == IntArray::class.java
+        } ?: return
+        register.invoke(dev, listener, WARM_WINDOW_FIDS)
+        Log.i("dika_helper", "window method: bodywork enable-warm registered fids=${WARM_WINDOW_FIDS.joinToString(",")}")
+    }.onFailure {
+        Log.w("dika_helper", "window method: enable-warm failed: ${it.javaClass.simpleName}: ${it.message}")
+    }
+}
+
+/**
  * Invoke one bodywork window method. [op] 1 = setBodyWindowCtrlState(area, state), 2 =
  * getWindowState(area). The raw method return value is reported unchanged — its acceptance
  * semantics are firmware-side and the app only logs them; a reply proves the call ran.
  */
 internal fun windowMethodCall(op: Int, area: Int, state: Int): WindowMethodCallResult {
     val dev = bodywork() ?: return WindowMethodCallResult(-1, 0, "instance=none")
+    if (op == 1) warmUpBodywork(dev)
     val call: Triple<String, java.lang.reflect.Method?, Array<Any>> = when (op) {
         1 -> Triple(WINDOW_METHOD_WRITE_NAME, intMethod(dev, WINDOW_METHOD_WRITE_NAME, 2), arrayOf<Any>(area, state))
         2 -> Triple(WINDOW_METHOD_READ_NAME, intMethod(dev, WINDOW_METHOD_READ_NAME, 1), arrayOf<Any>(area))

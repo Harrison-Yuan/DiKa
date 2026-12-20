@@ -393,6 +393,18 @@ fun main(args: Array<String>) {
                     true
                 }.getOrElse { reply?.writeInt(-1); reply?.writeInt(0); true }
 
+                HelperBinderProtocol.TX_GRANT_BACKGROUND_EXECUTION -> runCatching {
+                    // Narrow, hardcoded — our own package only. Without RUN_IN_BACKGROUND (allow)
+                    // DiLink's background-apps restriction stops TrackingService after ~2.5-3 min
+                    // and restarts it into a short-lived loop (BootScribe 555 field record).
+                    val pkg = HelperBinderProtocol.APP_PACKAGE
+                    val r1 = shExec(ShellUser.appopsSet("\"\$1\"", "RUN_IN_BACKGROUND", "allow", daemonUserId), pkg)
+                    val r2 = shExec(ShellUser.appopsSet("\"\$1\"", "RUN_ANY_IN_BACKGROUND", "allow", daemonUserId), pkg)
+                    android.util.Log.i("dika_helper", "TX_GRANT_BACKGROUND run=${r1.code} any=${r2.code}")
+                    reply?.writeInt(if (r1.code == 0 || r2.code == 0) 0 else -1); reply?.writeInt(0)
+                    true
+                }.getOrElse { reply?.writeInt(-1); reply?.writeInt(0); true }
+
                 HelperBinderProtocol.TX_WINDOW_METHOD_PROBE -> runCatching {
                     val r = windowMethodProbe()
                     reply?.writeInt(r.status); reply?.writeString(r.info)
@@ -654,6 +666,16 @@ fun main(args: Array<String>) {
                         installed = ::isPackagePresent, systemUid = ::isSystemSharedUid,
                     ))
                 HelperBinderProtocol.TX_ASSISTANT_GUARD -> replyAssistant(reply, armAssistantGuard(data.readInt()))
+
+                // The wake coexistence gate: read-only survey of the assistant launcher's uid. Names no
+                // package from the caller (hardcoded NativeAssistant.AUTOVOICE), same rule as the verbs
+                // above. 1 = system uid, so the app skips the takeover and opens the mic beside it.
+                HelperBinderProtocol.TX_ASSISTANT_SYSTEM_UID -> runCatching {
+                    val sys = isSystemSharedUid(NativeAssistant.AUTOVOICE)
+                    android.util.Log.i("dika_helper", "TX_ASSISTANT_SYSTEM_UID system_uid=$sys")
+                    reply?.writeInt(if (sys) 1 else 0); reply?.writeInt(0)
+                    true
+                }.getOrElse { reply?.writeInt(-1); reply?.writeInt(0); true }
 
                 HelperBinderProtocol.TX_SET_CLUSTER_MODE -> {
                     val on = data.readInt() != 0

@@ -68,6 +68,11 @@ class BootReceiver : BroadcastReceiver() {
         )
         if (intent.action !in validActions) return
 
+        // 555: an update kills the old process on purpose; the new build starts with a clean
+        // crash-loop slate so a car that was stuck muted gets its voice back on the first launch.
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            com.dika.app.diagnostics.BootScribe.clearStrikes(context)
+        }
         Log.i(TAG, "Boot/user event: ${intent.action}")
         ChainLog.append(context, "BootReceiver: ${intent.action}")
         val input = workInput(intent)

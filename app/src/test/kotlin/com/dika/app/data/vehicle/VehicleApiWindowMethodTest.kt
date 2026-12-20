@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -33,6 +34,14 @@ class VehicleApiWindowMethodTest {
         const val AREA_RR = 5
         const val STATE_OPEN = 1
         const val STATE_CLOSED = 2
+        // 553: the Song Pro's dedicated window family — values deliberately distinct from the door
+        // codes so the tests can prove which table the write came from.
+        const val WIN_AREA_RF = 11
+        const val WIN_AREA_RR = 13
+        const val CTRL_FULL = 1
+        const val CTRL_CLOSE = 2
+        const val CTRL_HALF = 4
+        const val CTRL_BREATH = 5
     }
 
     private val autoservice: AutoserviceClient = mockk(relaxed = true)
@@ -60,6 +69,7 @@ class VehicleApiWindowMethodTest {
 
     private val catalog = FidCatalog(
         symbols = mapOf(
+            "BYDAutoBodyworkDevice.BODYWORK_CMD_DOOR_LEFT_FRONT" to 1,
             "BYDAutoBodyworkDevice.BODYWORK_CMD_DOOR_RIGHT_FRONT" to AREA_RF,
             "BYDAutoBodyworkDevice.BODYWORK_CMD_DOOR_LEFT_REAR" to AREA_RL,
             "BYDAutoBodyworkDevice.BODYWORK_CMD_DOOR_RIGHT_REAR" to AREA_RR,
@@ -67,6 +77,29 @@ class VehicleApiWindowMethodTest {
             "BYDAutoBodyworkDevice.BODYWORK_STATE_CLOSED" to STATE_CLOSED,
             // Present so the percent fid writes keep the normal helper.write path (the symbol-
             // absent watcher would otherwise reroute them through writeStatus).
+            "Bodywork.BODYWORK_LF_WINDOW_TARGET_POSITION_SET" to DRIVER_POS_FID,
+            "Bodywork.BODYWORK_LR_WINDOW_TARGET_POSITION_SET" to 1276219416,
+            "Bodywork.BODYWORK_RF_WINDOW_TARGET_POSITION_SET" to PASSENGER_POS_FID,
+            "Bodywork.BODYWORK_RR_WINDOW_TARGET_POSITION_SET" to 1276219432,
+        ),
+        devices = emptyMap(),
+    )
+
+    /** The 552 on-car table: CMD_WINDOW_* areas, the WINDOW_* detent grid, and STATE_CLOSED=0
+     *  (= WINDOW_INVALID on the control input) exactly as the real firmware declares it. */
+    private val ctrlCatalog = FidCatalog(
+        symbols = mapOf(
+            "BYDAutoBodyworkDevice.BODYWORK_CMD_DOOR_RIGHT_FRONT" to AREA_RF,
+            "BYDAutoBodyworkDevice.BODYWORK_CMD_DOOR_LEFT_REAR" to AREA_RL,
+            "BYDAutoBodyworkDevice.BODYWORK_CMD_DOOR_RIGHT_REAR" to AREA_RR,
+            "BYDAutoBodyworkDevice.BODYWORK_CMD_WINDOW_RIGHT_FRONT" to WIN_AREA_RF,
+            "BYDAutoBodyworkDevice.BODYWORK_CMD_WINDOW_RIGHT_REAR" to WIN_AREA_RR,
+            "BYDAutoBodyworkDevice.WINDOW_OPEN_FULL" to CTRL_FULL,
+            "BYDAutoBodyworkDevice.WINDOW_CLOSE" to CTRL_CLOSE,
+            "BYDAutoBodyworkDevice.WINDOW_OPEN_HALF" to CTRL_HALF,
+            "BYDAutoBodyworkDevice.WINDOW_BREATH" to CTRL_BREATH,
+            "BYDAutoBodyworkDevice.BODYWORK_STATE_OPEN" to STATE_OPEN,
+            "BYDAutoBodyworkDevice.BODYWORK_STATE_CLOSED" to 0,
             "Bodywork.BODYWORK_LF_WINDOW_TARGET_POSITION_SET" to DRIVER_POS_FID,
             "Bodywork.BODYWORK_LR_WINDOW_TARGET_POSITION_SET" to 1276219416,
             "Bodywork.BODYWORK_RF_WINDOW_TARGET_POSITION_SET" to PASSENGER_POS_FID,
@@ -147,6 +180,42 @@ class VehicleApiWindowMethodTest {
         coVerify(exactly = 0) { helper.windowMethodWrite(any(), any()) }
     }
 
+    /** 550 auto-report: first verdict reports, the 10-minute throttle holds, the window opens again. */
+    @Test fun `a dispatched write auto-reports once and respects the throttle`() = runTest {
+        val reports = mutableListOf<String>()
+        var now = 1_000L
+        val ctx = mockk<android.content.Context>(relaxed = true)
+        coEvery { autoservice.getIntRaw(any(), any()) } returns null
+        val helper = helper("class=BYDAutoBodyworkDevice write=true read=true all=false", writeRc = 0)
+        coEvery { helper.windowMethodRead(any()) } returns 2
+        val channel = WindowMethodChannel(
+            helper, { catalog }, store(WindowChannel.PERCENT, true), ctx,
+            reporter = { _, body -> reports += body }, clock = { now },
+        )
+        val api = VehicleApiImpl(
+            autoservice, helper, allowlist, writeLogDao, seatStore, store(WindowChannel.PERCENT, true),
+            rearCatalog = { catalog }, windowMethod = channel,
+        ).also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
+
+        api.doWrite("window_passenger_pos", 100)
+        assertEquals(1, reports.size)
+        val body = reports.single()
+        assertTrue(body, body.contains("write pane=passenger target=100 area=$AREA_RF state=$STATE_OPEN rc=0"))
+        // 553: every verdict names the encoding family that went out (this fixture: state fallback).
+        assertTrue(body, body.contains("family=state"))
+        assertTrue(body, body.contains("read pane=passenger area=$AREA_RF getWindowState=2"))
+
+        api.doWrite("window_rear_left_pos", 0) // inside the throttle window
+        assertEquals(1, reports.size)
+        now += WindowMethodChannel.REPORT_MIN_GAP_MS + 1
+        api.doWrite("window_rear_left_pos", 0)
+        assertEquals(2, reports.size)
+        assertTrue(reports[1], reports[1].contains("write pane=rear_left target=0 area=$AREA_RL state=$STATE_CLOSED rc=0"))
+        // 551: the report self-proves with the whole bodywork constant block, not just the used codes.
+        assertTrue(reports[1], reports[1].contains("BYDAutoBodyworkDevice.BODYWORK_CMD_DOOR_LEFT_REAR=$AREA_RL"))
+        assertTrue(reports[1], reports[1].contains("BYDAutoBodyworkDevice.BODYWORK_STATE_OPEN=$STATE_OPEN"))
+    }
+
     @Test fun `the channel status reports the switch, the probe and the resolved codes`() = runTest {
         val helper = helper("class=BYDAutoBodyworkDevice write=true read=false all=false", writeRc = 0)
         val api = api(helper, methodOn = true)
@@ -161,5 +230,46 @@ class VehicleApiWindowMethodTest {
         assertTrue(line, line.contains("states=$STATE_OPEN/$STATE_CLOSED"))
         assertEquals(STATE_CLOSED, channel.stateOf(0))
         assertNull(channel.areaOf(WindowPane.DRIVER))
+    }
+
+    /** 553: the car's own CMD_WINDOW_* areas beat the door-code fallback. */
+    @Test fun `the window command family wins over the door fallback`() = runTest {
+        val helper = helper("write=true", writeRc = 0)
+        coEvery { autoservice.getIntRaw(any(), any()) } returns null
+
+        assertTrue(api(helper, methodOn = true, catalog = ctrlCatalog)
+            .doWrite("window_passenger_pos", 100).isSuccess)
+        coVerify(exactly = 1) { helper.windowMethodWrite(WIN_AREA_RF, CTRL_FULL) }
+        coVerify(exactly = 0) { helper.windowMethodWrite(AREA_RF, any()) }
+    }
+
+    /** 553: the on-car bug — close through STATE_CLOSED=0 is WINDOW_INVALID on the control input,
+     *  accepted (rc=0) and dead. With the WINDOW_* family the detent that goes out is CLOSE=2. */
+    @Test fun `close sends the control CLOSE detent, never the read-state zero`() = runTest {
+        val helper = helper("write=true", writeRc = 0)
+        coEvery { autoservice.getIntRaw(any(), any()) } returns null
+
+        assertTrue(api(helper, methodOn = true, catalog = ctrlCatalog)
+            .doWrite("window_rear_right_pos", 0).isSuccess)
+        coVerify(exactly = 1) { helper.windowMethodWrite(WIN_AREA_RR, CTRL_CLOSE) }
+        coVerify(exactly = 0) { helper.windowMethodWrite(any(), 0) }
+    }
+
+    /** 553: the percent target maps onto the 1/2/4/5 detent grid, and the family marker follows
+     *  the catalog — ctrl when the WINDOW_* table resolved, state on the fallback. */
+    @Test fun `percent targets map onto the WINDOW detent grid`() {
+        val helper = helper("write=true", writeRc = 0)
+        val ctrl = WindowMethodChannel(helper, { ctrlCatalog }, store(WindowChannel.PERCENT, true))
+        assertEquals(CTRL_CLOSE, ctrl.stateOf(0))
+        assertEquals(CTRL_BREATH, ctrl.stateOf(20))
+        assertEquals(CTRL_HALF, ctrl.stateOf(50))
+        assertEquals(CTRL_FULL, ctrl.stateOf(100))
+        assertTrue(ctrl.usesControlFamily())
+        assertTrue(ctrl.statusLine(), ctrl.statusLine().contains("family=ctrl"))
+
+        val fallback = WindowMethodChannel(helper, { catalog }, store(WindowChannel.PERCENT, true))
+        assertFalse(fallback.usesControlFamily())
+        assertEquals(STATE_CLOSED, fallback.stateOf(0))
+        assertTrue(fallback.statusLine(), fallback.statusLine().contains("family=state"))
     }
 }

@@ -354,7 +354,9 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
      */
     fun onWakeWord(preRoll: ShortArray) {
         val wake = Trace.event(TraceArea.USER, "wake", "pre_roll_ms" to preRoll.size * 1000 / 16000)
-        if (!gate.isEnabled() || _listening.value || warmupJob?.isActive == true) {
+        if (!gate.isEnabled() || com.dika.app.diagnostics.BootScribe.voiceSkipped(context) ||
+            _listening.value || warmupJob?.isActive == true
+        ) {
             Trace.event(TraceArea.VOICE, "wake-ignored", "reason" to "busy", by = wake)
             return
         }

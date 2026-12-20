@@ -308,6 +308,65 @@ class TtsModelManagerTest {
         assertFalse(File(filesDir, "tts/$zhDirId").exists())   // unpack never ran
     }
 
+    @Test
+    fun `download writes an integrity manifest that verifies intact`() = runBlocking {
+        val filesDir = tmp.newFolder("files-integrity")
+        val m = servingManager(filesDir, zhArchiveBytes("new-onnx"))
+        val voice = TtsVoiceCatalog.byId("aishell3-f")
+        assertTrue(m.download(voice) { }.isSuccess)
+        assertEquals(GigaAmModelManager.Integrity.INTACT, m.verifyIntegrity(voice))
+    }
+
+    @Test
+    fun `legacy install is unverified until the first load records hashes`() = runBlocking {
+        val filesDir = tmp.newFolder("files-legacy")
+        val m = manager(filesDir)
+        val voice = TtsVoiceCatalog.byId("aishell3-f")
+        seedZhDir(filesDir)
+        assertEquals(GigaAmModelManager.Integrity.UNVERIFIED, m.verifyIntegrity(voice))
+        m.recordIntegrityIfMissing(voice)
+        assertEquals(GigaAmModelManager.Integrity.INTACT, m.verifyIntegrity(voice))
+        assertFalse(m.unverifiedKeptBefore(voice))
+    }
+
+    @Test
+    fun `a changed model file reads as corrupt`() = runBlocking {
+        val filesDir = tmp.newFolder("files-corrupt")
+        val m = manager(filesDir)
+        val voice = TtsVoiceCatalog.byId("aishell3-f")
+        seedZhDir(filesDir)
+        m.recordIntegrityIfMissing(voice)
+        File(filesDir, "tts/$zhDirId/model.onnx").writeText("corrupted")
+        assertEquals(GigaAmModelManager.Integrity.CORRUPT, m.verifyIntegrity(voice))
+    }
+
+    @Test
+    fun `supertonic integrity covers all seven archive files`() = runBlocking {
+        val filesDir = tmp.newFolder("files-st-integrity")
+        val m = manager(filesDir)
+        val voice = TtsVoiceCatalog.byId("mark")
+        val dir = File(filesDir, "tts/${voice.modelDirId}").apply { mkdirs() }
+        TtsModelManager.SUPERTONIC_FILES.forEach { File(dir, it).writeText("x-$it") }
+        m.recordIntegrityIfMissing(voice)
+        assertEquals(GigaAmModelManager.Integrity.INTACT, m.verifyIntegrity(voice))
+        File(dir, "voice.bin").writeText("changed")
+        assertEquals(GigaAmModelManager.Integrity.CORRUPT, m.verifyIntegrity(voice))
+    }
+
+    @Test
+    fun `guard files adapter verifies and deletes the selected voice dir`() = runBlocking {
+        val filesDir = tmp.newFolder("files-adapter")
+        val m = manager(filesDir)
+        val voice = TtsVoiceCatalog.byId("aishell3-f")
+        seedZhDir(filesDir)
+        m.recordIntegrityIfMissing(voice)
+        val files = m.guardFiles(voice)
+        assertEquals(GigaAmModelManager.Integrity.INTACT, files.verifyIntegrity())
+        assertFalse(files.unverifiedKeptBefore())
+        files.delete()
+        assertFalse(File(filesDir, "tts/$zhDirId").exists())
+    }
+
     // An install from before archive revisions carry no mark, so it holds revision 1. Only a voice
     // whose archive moved on (a higher TtsVoice.archiveRevision) reads as outdated over it.
     @Test

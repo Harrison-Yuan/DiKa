@@ -32,9 +32,59 @@ object BootScribe {
     internal const val KEY_STABLE = "stable"
     internal const val KEY_DEATHS = "quick_deaths"
     internal const val KEY_SKIP = "voice_skip"
-    internal const val KEY_LAST_START_RT = "last_start_rt"
+    internal const val KEY_LAST_START_WALL = "last_start_wall"
+    internal const val KEY_LAST_ALIVE_RT = "last_alive_rt"
+    internal const val KEY_SERVICE_RT = "service_start_rt"
+    internal const val KEY_ABNORMAL_BOOT = "abnormal_boot"
+    internal const val KEY_VOICE_STAGE = "voice_stage"
+    internal const val KEY_CLEAN_STOP = "clean_stop"
+    internal const val KEY_LAST_VERSION = "last_version_code"
     internal const val KEY_WAKE_REPORT_DAY = "last_wake_report_day"
     internal const val KEY_REPORT_NAME = "dika_boot.txt"
+
+    /** Single source for persisted lifecycle stages — a typo here would silently change verdicts. */
+    object Stage {
+        const val APP = "app"
+        const val SERVICE = "svc"
+        const val STABLE = "stable"
+        const val INSTALLED = "installed"
+        const val ASR_WARM = "asr_warm"
+        const val ASR_READY = "asr_ready"
+        const val TTS_WARM = "tts_warm"
+        const val TTS_READY = "tts_ready"
+        const val WAKE_START = "wake_start"
+        const val COEXIST = "coexist"
+        const val TAKEOVER = "takeover"
+        const val SPOTTER = "spotter"
+        const val FRAME1 = "frame1"
+        const val STOP_PREFIX = "stop:"
+    }
+
+    /**
+     * Stages that only a voice-model / wake-takeover startup can be in. A short-lived service whose
+     * last stage is NOT one of these died to the car's own idle/force-stop handler — a routine kill
+     * on DiLink (field 2026-12-20 15:4x: `Stopping service due to app idle` restarted the process
+     * and stopped it again 16 s later, so every restart looked like a young death and the third
+     * boot stayed muted forever). Only genuine voice-startup deaths may strike.
+     */
+    internal val VOICE_STAGES = setOf(
+        Stage.ASR_WARM, Stage.TTS_WARM, Stage.COEXIST, Stage.TAKEOVER, Stage.SPOTTER,
+    )
+
+    /** The service heartbeats its monotonic clock this often; the next start measures the last
+     *  process's LIVED time with it (553). */
+    private const val ALIVE_BEAT_MS = 10_000L
+
+    /** Field 2026-12-20 (552): the driver installs, tests for two minutes and leaves; the service
+     *  is then alive when the head unit powers down, and the NEXT start counted that as another
+     *  early death — arming the voice skip against a crash loop that no longer exists. A crash
+     *  loop looks different: the avenger killed the process within seconds of its service coming
+     *  up (Song Pro: 2-3 s after the disable). Only a life shorter than this counts as a death. */
+    internal const val QUICK_DEATH_MS = 45_000L
+
+    /** CrashLog stamps whole seconds; allow the crash stamp to land this much BEFORE the recorded
+     *  start (same-second rounding) and still call it fresh. */
+    internal const val CRASH_STAMP_SLACK_MS = 2_000L
 
     /** Consecutive starts that never reached markStable before voice is skipped. One strike is
      *  tolerated: a single transient kill should not mute the assistant. */
@@ -47,25 +97,167 @@ object BootScribe {
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    /** Pure strike arithmetic for [onAppStart]: a start that follows an unstabilized one counts
-     *  a death; a stabilized one resets the counter; skip arms once the threshold is reached. */
-    internal fun decide(prevStable: Boolean, prevDeaths: Int): Pair<Int, Boolean> {
-        val deaths = if (prevStable) 0 else prevDeaths + 1
+    /**
+     * Pure strike arithmetic for [onAppStart] (553): an unstabilized previous process counts a
+     * death ONLY on evidence — [quickDeath] from [serviceDiedYoung] or [freshCrash]. A short
+     * trip that ended at a powered-down head unit, and a service-less process the daemon spawned
+     * and Android idled out, are not crash loops; refusing to strike either is what keeps the
+     * voice pipeline alive for drivers who test in two-minute visits.
+     */
+    internal fun decide(prevStable: Boolean, prevDeaths: Int, quickDeath: Boolean): Pair<Int, Boolean> {
+        val deaths = when {
+            prevStable -> 0
+            quickDeath -> prevDeaths + 1
+            else -> 0
+        }
         return deaths to (deaths >= SKIP_AFTER)
+    }
+
+    /**
+     * 554: did the previous process's SERVICE die young? Broadcast-spawned processes (the daemon
+     * announce, a pending intent) run Application.onCreate for milliseconds and are idled out —
+     * they never stamp [KEY_SERVICE_RT], so they stay invisible here. A service that started and
+     * whose heartbeat never advanced past its start died before the first beat (~10 s) — young.
+     * Otherwise the last beat minus the service start is the demonstrated life, measured on one
+     * monotonic clock, so a reboot leaves no false record either (the new service start resets
+     * both stamps).
+     */
+    internal fun serviceDiedYoung(serviceRt: Long, aliveRt: Long): Boolean {
+        if (serviceRt == 0L) return false
+        return aliveRt <= serviceRt || aliveRt - serviceRt < QUICK_DEATH_MS
+    }
+
+    /**
+     * 554: is the newest CrashLog entry from the previous process's lifetime? The uncaught handler
+     * commits the wall-clock stamp before the process dies; [lastStartWall] is this store's own
+     * stamp from that start. A fresh entry means the previous death was a real Java crash — no
+     * lifetime guessing. The slack covers second-granularity stamps landing at the same instant.
+     */
+    internal fun freshCrash(crashWall: Long, lastStartWall: Long): Boolean =
+        lastStartWall != 0L && crashWall != 0L && crashWall >= lastStartWall - CRASH_STAMP_SLACK_MS
+
+    /** 555: could the previous process have been killed by the voice startup at all? */
+    internal fun isVoiceDeathStage(stage: String?): Boolean = stage in VOICE_STAGES
+
+    /**
+     * 555: strike evidence. A fresh Java crash always counts. A young service death counts only
+     * when the previous process was inside a voice-startup stage and did not ask to be stopped:
+     * DiLink stops background services due to app idle and the Android 10 a11y recovery force-stops
+     * us on purpose; both restart the service into a short-lived process and are not voice crashes.
+     */
+    internal fun deathEvidence(
+        prevStage: String?,
+        quickDeath: Boolean,
+        freshCrash: Boolean,
+        cleanStop: Boolean,
+    ): Boolean = freshCrash || (!cleanStop && quickDeath && isVoiceDeathStage(prevStage))
+
+    /** Wall time of the newest CrashLog entry, 0 when the log is empty or unparseable. */
+    @Suppress("TooGenericExceptionCaught", "MagicNumber") // a readable timestamp is best-effort
+    private fun lastCrashWall(context: Context): Long = try {
+        CrashLog.read(context).firstOrNull()?.lineSequence()?.firstOrNull()?.let { line ->
+            java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+                .parse(line.trim())?.time
+        } ?: 0L
+    } catch (e: Exception) {
+        0L
     }
 
     fun onAppStart(context: Context) {
         val p = prefs(context)
-        val (deaths, skip) = decide(p.getBoolean(KEY_STABLE, true), p.getInt(KEY_DEATHS, 0))
+        val nowWall = System.currentTimeMillis()
+        // A new build starts with a clean slate even if MY_PACKAGE_REPLACED never reached the
+        // receiver (direct adb install, package replaced while stopped): its crash history belongs
+        // to the old build, and a stale voice_skip must not survive the upgrade.
+        val sameBuild = p.getInt(KEY_LAST_VERSION, 0) == BuildConfig.VERSION_CODE
+        val prevStage = p.getString(KEY_VOICE_STAGE, "") ?: ""
+        val cleanStop = p.getBoolean(KEY_CLEAN_STOP, false)
+        val fresh = if (sameBuild) freshCrash(lastCrashWall(context), p.getLong(KEY_LAST_START_WALL, 0L)) else false
+        val quick = if (sameBuild) {
+            serviceDiedYoung(p.getLong(KEY_SERVICE_RT, 0L), p.getLong(KEY_LAST_ALIVE_RT, 0L))
+        } else {
+            false
+        }
+        val strike = deathEvidence(prevStage, quick, fresh, cleanStop)
+        val (deaths, skip) = decide(
+            prevStable = sameBuild && p.getBoolean(KEY_STABLE, true),
+            prevDeaths = p.getInt(KEY_DEATHS, 0),
+            quickDeath = strike,
+        )
+        if (strike && skip) Log.w(TAG, "crash loop suspected ($deaths strikes, prev_stage=$prevStage): voice auto-start skipped")
+        else if (sameBuild && !p.getBoolean(KEY_STABLE, true) && !strike) {
+            Log.i(TAG, "previous process was not struck (stage=$prevStage quick=$quick fresh=$fresh clean=$cleanStop): strike cleared")
+        }
         // commit(), not apply(): a crash-loop process may die before an async write lands.
         p.edit()
             .putBoolean(KEY_STABLE, false)
             .putInt(KEY_DEATHS, deaths)
             .putBoolean(KEY_SKIP, skip)
-            .putLong(KEY_LAST_START_RT, SystemClock.elapsedRealtime())
+            .putBoolean(KEY_ABNORMAL_BOOT, deaths >= 1 || skip)
+            .putLong(KEY_LAST_START_WALL, nowWall)
+            .putString(KEY_VOICE_STAGE, Stage.APP)
+            .putBoolean(KEY_CLEAN_STOP, false)
+            .putInt(KEY_LAST_VERSION, BuildConfig.VERSION_CODE)
             .commit()
-        if (skip) Log.w(TAG, "crash loop suspected ($deaths unstabilized starts): voice pipeline skipped this boot")
-        Thread({ report(context) }, "boot-scribe").also { it.isDaemon = true }.start()
+        Thread({ report(context, prevStage, cleanStop) }, "boot-scribe").also { it.isDaemon = true }.start()
+    }
+
+    /**
+     * 555: this process asked to be stopped (service onDestroy, cold-boot stop, or the Android 10
+     * a11y recovery that force-stops our own package). The next start must not read it as a crash.
+     */
+    fun noteCleanStop(context: Context, reason: String) {
+        runCatching {
+            prefs(context).edit()
+                .putBoolean(KEY_CLEAN_STOP, true)
+                .putString(KEY_VOICE_STAGE, Stage.STOP_PREFIX + reason)
+                .commit()
+        }
+    }
+
+    /** A new APK build carries its own crash-loop history: clear strikes/skip on package replace. */
+    fun clearStrikes(context: Context) {
+        runCatching {
+            prefs(context).edit()
+                .putBoolean(KEY_STABLE, true)
+                .putInt(KEY_DEATHS, 0)
+                .putBoolean(KEY_SKIP, false)
+                .putBoolean(KEY_ABNORMAL_BOOT, false)
+                .putBoolean(KEY_CLEAN_STOP, false)
+                .putString(KEY_VOICE_STAGE, Stage.INSTALLED)
+                .commit()
+        }
+    }
+
+    /**
+     * The service — the component the watchdog actually protects — came up (554). Stamps its own
+     * start on the monotonic clock and clears the old heartbeat, so [serviceDiedYoung] measures
+     * the live service's life, not an app-start the daemon broadcast happened to write.
+     */
+    fun onServiceStart(context: Context) {
+        prefs(context).edit()
+            .putLong(KEY_SERVICE_RT, SystemClock.elapsedRealtime())
+            .putLong(KEY_LAST_ALIVE_RT, 0L)
+            .putString(KEY_VOICE_STAGE, Stage.SERVICE)
+            .commit()
+    }
+
+    /** 554 breadcrumb: the voice pipeline stamps each milestone; the next boot's report shows
+     *  where a silent death landed ("stage=coexist" = died between the system-uid answer and the
+     *  first microphone frame). Written on a path that must never fail. */
+    fun noteStage(context: Context, stage: String) {
+        runCatching { prefs(context).edit().putString(KEY_VOICE_STAGE, stage).apply() }
+    }
+
+    @Volatile private var lastBeatRt = 0L
+
+    /** The service's 10 s heartbeat, throttled in-process (553): the next start reads the last
+     *  beat against the last start to tell a young crash from a powered-down parked car. */
+    fun noteAlive(context: Context) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastBeatRt < ALIVE_BEAT_MS) return
+        lastBeatRt = now
+        runCatching { prefs(context).edit().putLong(KEY_LAST_ALIVE_RT, now).apply() }
     }
 
     fun markStable(context: Context) {
@@ -73,11 +265,13 @@ object BootScribe {
         if (p.getBoolean(KEY_SKIP, false)) {
             Log.w(TAG, "stable after a voice-skipped boot; voice returns on the next start")
         }
-        p.edit().putBoolean(KEY_STABLE, true).putInt(KEY_DEATHS, 0).putBoolean(KEY_SKIP, false).commit()
+        p.edit().putBoolean(KEY_STABLE, true).putInt(KEY_DEATHS, 0).putBoolean(KEY_SKIP, false)
+            .putString(KEY_VOICE_STAGE, Stage.STABLE).commit()
     }
 
-    /** True while the previous boot crashed before stabilizing: VoiceGate answers disabled so no
-     *  model loads in this process. Cleared by the first [markStable] boot. */
+    /** True while the previous boot crashed before stabilizing: automatic voice starts (pre-warm,
+     *  wake loop) are skipped, while a driver's own PTT press still works. Cleared by the first
+     *  [markStable] boot or a package replacement. */
     fun voiceSkipped(context: Context): Boolean = prefs(context).getBoolean(KEY_SKIP, false)
 
     /** The last wake-loop snapshot, kept in memory for the diagnostic dump (the writer has no
@@ -97,7 +291,11 @@ object BootScribe {
         lastWakeSnapshot = snapshot
         val p = prefs(context)
         val today = System.currentTimeMillis() / 86_400_000L
-        val abnormal = p.getInt(KEY_DEATHS, 0) >= 1 || !p.getBoolean(KEY_STABLE, false)
+        // 554: markStable zeroes deaths/skip moments before this runs, which made the abnormal
+        // bypass dead code — a stable boot after a rough one was throttled away (Song Pro
+        // 12:48:49: the surviving boot reported no wakereport at all). The flag is stamped at the
+        // start itself, when the truth is still in hand.
+        val abnormal = p.getBoolean(KEY_ABNORMAL_BOOT, false)
         if (!abnormal && p.getLong(KEY_WAKE_REPORT_DAY, 0L) == today) return
         p.edit().putLong(KEY_WAKE_REPORT_DAY, today).commit()
         Thread({
@@ -121,9 +319,56 @@ object BootScribe {
     /** How long the service must live before the boot counts as stable. */
     fun stableDelayMs(): Long = STABLE_DELAY_MS
 
+    /**
+     * Auto-report of the method-level window channel (550, [com.dika.app.data.vehicle.WindowMethodChannel]):
+     * the probe answer, the area/state codes this car resolved and the recent write/read verdicts.
+     * The blind-pane experiment must reach the site without the owner reading any status line —
+     * same channel as [wakeSnapshot], its own file name for the search by code.
+     */
+    fun windowReport(context: Context, body: String) {
+        Thread {
+            val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+                .format(java.util.Date())
+            val code = DeviceCode.get(context)
+            val text = "window_state $stamp ver=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) " +
+                "model=${Build.MODEL} code=$code\n$body\n"
+            runCatching {
+                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                val file = if (dir != null && dir.isDirectory) File(dir, KEY_REPORT_NAME)
+                    else File("/storage/emulated/0/Download", KEY_REPORT_NAME)
+                file.appendText(text)
+            }.onFailure { Log.w(TAG, "window report file failed: ${it.javaClass.simpleName}") }
+            upload(text, "windowreport_${code}_${stamp}.txt", code)
+        }.also { it.isDaemon = true }.start()
+    }
+
+    /**
+     * Auto-report of the wake-microphone energy probe (com.dika.app.voice.WakeMicProbe): what the app
+     * process actually hears once it opens its mic beside a system-uid assistant it cannot take over.
+     * One drive's frames folded into mean/peak/silent/live plus a short energy trace, so the site
+     * settles "coexistence works" (A) against "capture must move into the privileged daemon" (C) on its
+     * own. Same channel as [windowReport], its own file name for the search by code.
+     */
+    fun wakeMicProbe(context: Context, body: String) {
+        Thread {
+            val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+                .format(java.util.Date())
+            val code = DeviceCode.get(context)
+            val text = "mic_probe $stamp ver=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) " +
+                "model=${Build.MODEL} code=$code\n$body\n"
+            runCatching {
+                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                val file = if (dir != null && dir.isDirectory) File(dir, KEY_REPORT_NAME)
+                    else File("/storage/emulated/0/Download", KEY_REPORT_NAME)
+                file.appendText(text)
+            }.onFailure { Log.w(TAG, "wake mic probe file failed: ${it.javaClass.simpleName}") }
+            upload(text, "wakeprobe_${code}_${stamp}.txt", code)
+        }.also { it.isDaemon = true }.start()
+    }
+
     /** One appended block per start. Deliberately tiny and dependency-free: it must still be
      *  writable when the rest of the app is falling over. */
-    private fun report(context: Context) {
+    private fun report(context: Context, prevStage: String = "-", cleanStop: Boolean = false) {
         try {
             val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             val file = if (dir != null && dir.isDirectory) File(dir, KEY_REPORT_NAME)
@@ -131,7 +376,11 @@ object BootScribe {
             if (file.length() > MAX_REPORT_BYTES) file.delete()
             val p = prefs(context)
             val deaths = p.getInt(KEY_DEATHS, 0)
-            val crash = CrashLog.read(context).lastOrNull()
+            val crash = CrashLog.read(context).firstOrNull()
+            val bgRestricted = runCatching {
+                (context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)
+                    ?.isBackgroundRestricted
+            }.getOrNull()
             val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
                 .format(java.util.Date())
             val code = DeviceCode.get(context)
@@ -142,6 +391,8 @@ object BootScribe {
                     " ver=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})" +
                     " model=${Build.MODEL} android=${Build.VERSION.SDK_INT} code=$code")
                 appendLine("deaths=$deaths skip=${p.getBoolean(KEY_SKIP, false)}" +
+                    " prev_stage=${prevStage.ifEmpty { "-" }}" +
+                    " clean_stop=$cleanStop bg_restricted=$bgRestricted" +
                     " data_free=${context.filesDir.usableSpace / (1024 * 1024)}MB" +
                     " data_total=${context.filesDir.totalSpace / (1024 * 1024)}MB" +
                     " cache_free=${context.cacheDir.usableSpace / (1024 * 1024)}MB")

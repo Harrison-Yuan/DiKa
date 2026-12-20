@@ -814,6 +814,31 @@ object HelperBinderProtocol {
      */
     val TX_WINDOW_METHOD_CALL: Int = IBinder.FIRST_CALL_TRANSACTION + 82     // 83
 
+    /**
+     * The wake coexistence gate (wake breakthrough): is the stock BYD assistant a system-uid (android.uid.system,
+     * 1000) package on this car? On such a unit DiKa must NOT try to take it over — a `pm disable-user`
+     * of the running package or a force-stop shares the system process group and kills DiKa itself
+     * (AssistantDaemon.isSystemSharedUid, Song Pro DM-i). The app reads this once per engage and, on a
+     * yes, opens its microphone beside the assistant instead, letting [com.dika.app.voice.WakeMicProbe]
+     * decide from the energy it actually captures whether coexistence works (A) or the daemon has to
+     * capture with privileges (C). (no args) -> [int status (1 = system uid, 0 = ordinary uid,
+     * -1 = unknown), int 0]. An old daemon makes transact return false → the client answers null and
+     * the app keeps the ordinary takeover path, exactly as before.
+     */
+    val TX_ASSISTANT_SYSTEM_UID: Int = IBinder.FIRST_CALL_TRANSACTION + 83   // 84
+
+    /**
+     * 555: lets the car run our own background service. DiLink's background-apps restriction
+     * (`Disable background Apps`, AOSP `doStopUidLocked`) killed TrackingService after ~2.5-3 min
+     * on the renamed package (`Stopping service due to app idle: u0a91 -2m36s …`), and every
+     * service restart then died young enough to arm BootScribe's voice skip. This sets only our
+     * own package's two background-run appops (RUN_IN_BACKGROUND, RUN_ANY_IN_BACKGROUND), the
+     * same allow the owner can give in DiLink settings — the daemon never touches another app.
+     * (no args) -> [int status (0 = at least one op accepted, -1 = failed), int 0]. An old daemon
+     * makes transact return false and the app keeps working without the grant.
+     */
+    val TX_GRANT_BACKGROUND_EXECUTION: Int = IBinder.FIRST_CALL_TRANSACTION + 84  // 85
+
     const val WINDOW_METHOD_WRITE = 1
     const val WINDOW_METHOD_READ = 2
 
