@@ -17,7 +17,7 @@ interface VoiceGate {
     /** The range estimate the dashboard and the widget show, km; null when there is none. */
     fun rangeKm(): Double? = null
 
-    /** True when the user enabled spoken agent answers (Settings mirror). */
+    /** True when the user enabled spoken agent answers (shared voice config). */
     fun ttsEnabled(): Boolean
 
     /** True when the session closes itself after a done command or a final agent answer. */

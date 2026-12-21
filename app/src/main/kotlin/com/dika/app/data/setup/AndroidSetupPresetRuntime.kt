@@ -443,7 +443,7 @@ class AndroidSetupPresetRuntime(
             AgentPersona.fromId(config.personaId).id,
         )
         out[SetupField.ASSISTANT_CLOSE_AFTER_COMMAND] = SetupValue.Bool(config.closeAfterCommand)
-        out[SetupField.ASSISTANT_TTS_ENABLED] = SetupValue.Bool(settingsRepository.isTtsEnabled())
+        out[SetupField.ASSISTANT_TTS_ENABLED] = SetupValue.Bool(config.ttsEnabled)
         out[SetupField.ASSISTANT_TTS_RATE] = SetupValue.FloatVal(config.speechRate)
         out[SetupField.ASSISTANT_TTS_LIVELINESS] = SetupValue.IntVal(config.liveliness)
     }

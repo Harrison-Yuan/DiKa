@@ -11,29 +11,35 @@ import com.dika.voice.core.VoiceGender
 class VoiceSourcesTest {
 
     @Test
-    fun `RU offers offline gemini seed minimax in VoiceChooser tile order`() {
+    fun `non-Chinese RU EN DE offer the online sources without an offline voice`() {
+        assertEquals(
+            listOf(OnlineVoiceCatalog.GEMINI, OnlineVoiceCatalog.SEED, "minimax"),
+            ttsSourcesFor(VoiceLanguage.RU, VoiceGender.MALE),
+        )
+        assertEquals(
+            listOf(OnlineVoiceCatalog.GEMINI, OnlineVoiceCatalog.SEED, "minimax"),
+            ttsSourcesFor(VoiceLanguage.RU, VoiceGender.FEMALE),
+        )
+        val onlineNoMinimax = listOf(OnlineVoiceCatalog.GEMINI, OnlineVoiceCatalog.SEED)
+        assertEquals(onlineNoMinimax, ttsSourcesFor(VoiceLanguage.EN, VoiceGender.MALE))
+        assertEquals(onlineNoMinimax, ttsSourcesFor(VoiceLanguage.EN, VoiceGender.FEMALE))
+        assertEquals(onlineNoMinimax, ttsSourcesFor(VoiceLanguage.DE, VoiceGender.MALE))
+        assertEquals(onlineNoMinimax, ttsSourcesFor(VoiceLanguage.DE, VoiceGender.FEMALE))
+    }
+
+    @Test
+    fun `Chinese offers the offline AISHELL3 voices beside the online sources`() {
         val expected = listOf(
             TtsRouter.OFFLINE,
             OnlineVoiceCatalog.GEMINI,
             OnlineVoiceCatalog.SEED,
-            "minimax",
         )
-        assertEquals(expected, ttsSourcesFor(VoiceLanguage.RU, VoiceGender.MALE))
-        assertEquals(expected, ttsSourcesFor(VoiceLanguage.RU, VoiceGender.FEMALE))
+        assertEquals(expected, ttsSourcesFor(VoiceLanguage.ZH, VoiceGender.MALE))
+        assertEquals(expected, ttsSourcesFor(VoiceLanguage.ZH, VoiceGender.FEMALE))
     }
 
     @Test
-    fun `EN and DE omit minimax while KK and UZ offer only gemini`() {
-        val offlineAndOnlineNoMinimax = listOf(
-            TtsRouter.OFFLINE,
-            OnlineVoiceCatalog.GEMINI,
-            OnlineVoiceCatalog.SEED,
-        )
-        assertEquals(offlineAndOnlineNoMinimax, ttsSourcesFor(VoiceLanguage.EN, VoiceGender.MALE))
-        assertEquals(offlineAndOnlineNoMinimax, ttsSourcesFor(VoiceLanguage.EN, VoiceGender.FEMALE))
-        assertEquals(offlineAndOnlineNoMinimax, ttsSourcesFor(VoiceLanguage.DE, VoiceGender.MALE))
-        assertEquals(offlineAndOnlineNoMinimax, ttsSourcesFor(VoiceLanguage.DE, VoiceGender.FEMALE))
-
+    fun `KK and UZ offer only gemini`() {
         val geminiOnly = listOf(OnlineVoiceCatalog.GEMINI)
         assertEquals(geminiOnly, ttsSourcesFor(VoiceLanguage.KK, VoiceGender.MALE))
         assertEquals(geminiOnly, ttsSourcesFor(VoiceLanguage.KK, VoiceGender.FEMALE))

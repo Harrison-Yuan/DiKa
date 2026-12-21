@@ -31,6 +31,7 @@ object VoiceSettingsKeys {
     const val LEGACY_TTS_SOURCE = "openai"
     const val DEFAULT_SPEECH_RATE = 1.0f
     const val DEFAULT_LIVELINESS = 33
+    const val DEFAULT_WAKE_WORD_ENABLED = false
 }
 
 /** 配置存储端口；Android 端由 SharedPreferences("voice") 实现，测试用内存实现。 */
@@ -80,7 +81,7 @@ class VoiceSettings(private val store: VoiceKeyValueStore) {
             liveliness = store.getInt(VoiceSettingsKeys.TTS_LIVELINESS, VoiceSettingsKeys.DEFAULT_LIVELINESS),
             voiceKeycode = store.getInt(VoiceSettingsKeys.VOICE_KEYCODE, 0),
             voiceCompanionsCsv = store.getString(VoiceSettingsKeys.VOICE_COMPANIONS, "") ?: "",
-            wakeWordEnabled = store.getBoolean(VoiceSettingsKeys.WAKE_WORD_ENABLED, false),
+            wakeWordEnabled = store.getBoolean(VoiceSettingsKeys.WAKE_WORD_ENABLED, VoiceSettingsKeys.DEFAULT_WAKE_WORD_ENABLED),
             wakeWordId = store.getString(VoiceSettingsKeys.WAKE_WORD_ID, null),
             nativeAssistantDisabled = store.getBoolean(VoiceSettingsKeys.DISABLE_NATIVE_ASSISTANT, false),
         )

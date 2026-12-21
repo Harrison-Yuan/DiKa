@@ -94,6 +94,7 @@ import com.dika.voice.tts.TtsVoice
 import com.dika.voice.tts.TtsVoiceCatalog
 import com.dika.voice.tts.effectiveLanguage
 import com.dika.voice.core.VoiceGender
+import com.dika.voice.core.VoiceSettingsKeys
 import com.dika.voice.core.VoiceSettingsRepository
 import com.dika.voice.asr.AsrModelManager
 import com.dika.voice.asr.ContinuousAsr
@@ -264,7 +265,7 @@ data class SettingsUiState(
     /** Set when the helper daemon did not apply the choice in [disableNativeAssistant]; null when it did. */
     val nativeAssistantError: String? = null,
     /** The wake word listens while DiKa runs; on until the owner turns it off. */
-    val wakeWordEnabled: Boolean = SettingsRepository.DEFAULT_WAKE_WORD_ENABLED,
+    val wakeWordEnabled: Boolean = VoiceSettingsKeys.DEFAULT_WAKE_WORD_ENABLED,
     /** [com.dika.voice.input.WakeWords] id, "" meaning the default phrase. */
     val wakeWordId: String = "",
     /** Wakes reported on this car, so "is it misfiring?" has an answer. */
@@ -597,17 +598,17 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                 if (disableNativeAssistantPref.isEmpty()) NativeAssistant.disabledInSystem(appContext.packageManager)
                 else disableNativeAssistantPref == "true"
 
-            // Voice settings
+            // Voice settings: VoiceSettingsRepository (SharedPreferences "voice") is the single source.
             val config = voiceSettings.read()
-            val voiceEnabled = settingsRepository.isVoiceEnabled()
-            val voiceKeycode = settingsRepository.getVoiceKeycode().let {
+            val voiceEnabled = config.voiceEnabled
+            val voiceKeycode = config.voiceKeycode.let {
                 if (it == 0) DEFAULT_VOICE_KEYCODE else it
             }
             val closeAfterCommand = config.closeAfterCommand
 
-            val ttsEnabled = settingsRepository.isTtsEnabled()
-            val wakeWordEnabled = settingsRepository.isWakeWordEnabled()
-            val wakeWordId = settingsRepository.getWakeWordId()
+            val ttsEnabled = config.ttsEnabled
+            val wakeWordEnabled = config.wakeWordEnabled
+            val wakeWordId = config.wakeWordId ?: ""
             val wakeWordHits = settingsRepository.getWakeWordHits()
             val wakeWordModelReady = runCatching { KwsAssets.isPresent(appContext.assets) }.getOrDefault(false)
             val voiceLanguage = VoiceLanguage.fromCode(config.language.value)
@@ -847,26 +848,20 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     }
 
     /**
-     * Writes Room and the [com.dika.app.voice.VoiceGate] mirror together. The mirror is what matters for
-     * timing: the wake loop re-reads it for every audio frame, so a switch flipped here ends the current
-     * stream within ~100 ms instead of whenever that stream happens to end.
+     * Writes the shared "voice" config store. The wake loop re-reads it for every audio frame, so a
+     * switch flipped here ends the current stream within ~100 ms instead of whenever that stream
+     * happens to end.
      */
     fun setWakeWordEnabled(enabled: Boolean) {
         _uiState.update { it.copy(wakeWordEnabled = enabled) }
-        viewModelScope.launch {
-            settingsRepository.setWakeWordEnabled(enabled)
-            voiceSettings.setWakeWordEnabled(enabled)
-        }
+        voiceSettings.setWakeWordEnabled(enabled)
     }
 
-    /** The phrase itself. An unknown id lands on the default, so the mirror can never hold a dead word. */
+    /** The phrase itself. An unknown id lands on the default, so the config can never hold a dead word. */
     fun setWakeWord(id: String) {
         val word = WakeWords.byId(id)
         _uiState.update { it.copy(wakeWordId = word.id) }
-        viewModelScope.launch {
-            settingsRepository.setWakeWordId(word.id)
-            voiceSettings.setWakeWordId(word.id)
-        }
+        voiceSettings.setWakeWordId(word.id)
     }
 
     /** Save battery capacity setting. */
@@ -1324,17 +1319,10 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     // Voice settings actions
     // -------------------------------------------------------------------------
 
-    /**
-     * Writes [enabled] to Room AND to SharedPreferences("voice") so the
-     * AccessibilityService (SteeringWheelKeyService) picks it up synchronously.
-     * Room (SettingsRepository) is the primary store; the prefs file is a mirror
-     * required because AccessibilityServices cannot query Room on a background thread.
-     */
+    /** Writes [enabled] to the "voice" config repository, shared with the AccessibilityService. */
     fun setVoiceEnabled(enabled: Boolean) {
         _uiState.update { it.copy(voiceEnabled = enabled) }
         viewModelScope.launch {
-            settingsRepository.setVoiceEnabled(enabled)
-            // Mirror into "voice" SharedPreferences for SteeringWheelKeyService
             voiceSettings.setVoiceEnabled(enabled)
             // Best-effort re-bind of the a11y key service (PTT is dead without it), same
             // pattern as ClusterProjectionManager.enableStarControl: bootstrap the daemon
@@ -1354,17 +1342,13 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     }
 
     /**
-     * Persists the keycode learned from [LearnButtonDialog] into Room and into
-     * SharedPreferences("voice") so SteeringWheelKeyService reads the new value immediately.
+     * Persists the keycode learned from [LearnButtonDialog] into the "voice" config repository.
      * [companions] (other codes of the same press) always replace the stored ones.
      */
     fun saveVoiceKeycode(keycode: Int, companions: Set<Int>) {
         _uiState.update { it.copy(voiceKeycode = keycode) }
         val companionsCsv = voiceCompanionsToCsv(companions)
         viewModelScope.launch {
-            settingsRepository.setVoiceKeycode(keycode)
-            settingsRepository.setString(SettingsRepository.KEY_VOICE_COMPANIONS, companionsCsv)
-            // Mirror for SteeringWheelKeyService
             voiceSettings.setVoiceKeycode(keycode)
             voiceSettings.setVoiceCompanionsCsv(companionsCsv)
         }
@@ -1403,17 +1387,10 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
 
     // --- TTS (offline synthesis of agent replies) ---
 
-    /**
-     * Toggle offline TTS for agent replies. Persists via SettingsRepository (Room)
-     * and mirrors into SharedPreferences("voice") under the same key, same pattern
-     * as setVoiceEnabled, so VoiceGate.ttsEnabled() can read it without querying Room.
-     */
+    /** Toggle TTS for agent replies in the "voice" config repository. */
     fun setTtsEnabled(enabled: Boolean) {
         _uiState.update { it.copy(ttsEnabled = enabled) }
-        viewModelScope.launch {
-            settingsRepository.setTtsEnabled(enabled)
-            voiceSettings.setTtsEnabled(enabled)
-        }
+        voiceSettings.setTtsEnabled(enabled)
     }
 
     /**

@@ -144,34 +144,6 @@ open class SettingsRepository @Inject constructor(
         // in the native-stack migration; getDataSource() now always returns ENERGYDATA.
         const val KEY_MIGRATION_V281_DATA_SOURCE = "migration_v281_data_source_done"
 
-        // Voice feature keys (also mirrored into SharedPreferences("voice") for SteeringWheelKeyService)
-        const val KEY_VOICE_ENABLED = "voice_enabled"
-        /**
-         * The voice assistant is on until the owner turns it off, so an absent key means on.
-         * Every reader of the mirror must use this, not its own guess: the mirror is written only
-         * by [com.dika.app.ui.settings.SettingsViewModel.setVoiceEnabled], so on a fresh install the
-         * key is absent and a `false` fallback silently kills PTT while the UI says "assistant on".
-         */
-        const val DEFAULT_VOICE_ENABLED = true
-        /** "" = follow app language; "RU" or "EN" to override */
-        const val KEY_VOICE_KEYCODE = "voice_keycode"
-        /** Other keycodes one press of the voice button sends, comma-separated; "" when none. */
-        const val KEY_VOICE_COMPANIONS = "voice_keycode_companions"
-        /** Offline TTS for agent replies; also mirrored into SharedPreferences("voice") for VoiceGate. */
-        const val KEY_TTS_ENABLED = "tts_enabled"
-        /**
-         * The wake word listens while the service runs. OFF by default (555, owner call after the
-         * Song Pro field round 2026-12-20): arming the wake path arms the stock-assistant takeover
-         * with it, and on a car whose assistant shares the system uid that engagement used to take
-         * DiKa down within seconds of every boot — a factory default must not walk into it. The
-         * driver opts in from Settings, where the coexistence branch (552+) listens beside the
-         * assistant instead. Mirrored into SharedPreferences("voice") because the wake loop
-         * re-reads it per audio frame.
-         */
-        const val KEY_WAKE_WORD_ENABLED = "wake_word_enabled"
-        const val DEFAULT_WAKE_WORD_ENABLED = false
-        /** One of [com.dika.voice.input.WakeWords].id; absent means the default phrase. */
-        const val KEY_WAKE_WORD_ID = "wake_word_id"
         /** Hits the spotter reported since install — the driver's own evidence about false wakes. */
         const val KEY_WAKE_WORD_HITS = "wake_word_hits"
         // Wave N: online TTS backends (provider selection is wired in a later task)
@@ -572,44 +544,6 @@ open class SettingsRepository @Inject constructor(
 
     suspend fun setInsightCacheV2MigrationDone() =
         setString(KEY_INSIGHT_CACHE_V2_MIGRATION_DONE, "true")
-
-    // --- Voice settings ---
-
-    // Both are on until the owner turns them off: the app replaces the car's own voice assistant, and
-    // an install that stays silent until someone finds two switches in Settings is not a replacement.
-    suspend fun isVoiceEnabled(): Boolean =
-        getString(KEY_VOICE_ENABLED, DEFAULT_VOICE_ENABLED.toString()) == "true"
-
-    suspend fun setVoiceEnabled(enabled: Boolean) =
-        setString(KEY_VOICE_ENABLED, enabled.toString())
-
-    suspend fun getVoiceKeycode(): Int =
-        getString(KEY_VOICE_KEYCODE, "").toIntOrNull() ?: 0
-
-    suspend fun setVoiceKeycode(keycode: Int) =
-        setString(KEY_VOICE_KEYCODE, keycode.toString())
-
-    suspend fun isTtsEnabled(): Boolean =
-        getString(KEY_TTS_ENABLED, "true") == "true"
-
-    suspend fun setTtsEnabled(enabled: Boolean) =
-        setString(KEY_TTS_ENABLED, enabled.toString())
-
-    /**
-     * The wake word is on until the owner turns it off, and its phrase is one of
-     * [com.dika.voice.input.WakeWords] — an unknown or absent id means the default, never "no phrase".
-     */
-    suspend fun isWakeWordEnabled(): Boolean =
-        getString(KEY_WAKE_WORD_ENABLED, DEFAULT_WAKE_WORD_ENABLED.toString()) == "true"
-
-    suspend fun setWakeWordEnabled(enabled: Boolean) =
-        setString(KEY_WAKE_WORD_ENABLED, enabled.toString())
-
-    suspend fun getWakeWordId(): String =
-        getString(KEY_WAKE_WORD_ID, "")
-
-    suspend fun setWakeWordId(id: String) =
-        setString(KEY_WAKE_WORD_ID, id)
 
     /** Total wakes since install; the settings row shows it, support asks about it. */
     suspend fun getWakeWordHits(): Int =

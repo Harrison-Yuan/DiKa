@@ -5,6 +5,7 @@ import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.service.TrackingService
 import com.dika.app.split.SplitPair
 import com.dika.voice.agent.AgentPersona
+import com.dika.voice.core.VoiceSettingsKeys
 import com.dika.app.voice.SeasonalPersonaUnlock
 
 /**
@@ -113,8 +114,6 @@ class SetupPresetApplier(
             ?.let { room[SettingsRepository.KEY_CONSUMPTION_BAD] = formatThreshold(it.value) }
         (changes[SetupField.BATTERY_RANGE_CALC_METHOD] as? SetupValue.Str)
             ?.let { room[SettingsRepository.KEY_RANGE_CALC_METHOD] = it.value }
-        (changes[SetupField.ASSISTANT_TTS_ENABLED] as? SetupValue.Bool)
-            ?.let { room[SettingsRepository.KEY_TTS_ENABLED] = it.value.toString() }
         if (room.isNotEmpty()) runtime.writeRoomSettings(room)
     }
 
@@ -254,7 +253,7 @@ class SetupPresetApplier(
         private val VOICE_PREF_KEYS: List<Pair<SetupField, String>> = listOf(
             SetupField.ASSISTANT_AGENT_PERSONA to KEY_AGENT_PERSONA,
             SetupField.ASSISTANT_CLOSE_AFTER_COMMAND to KEY_CLOSE_AFTER_COMMAND,
-            SetupField.ASSISTANT_TTS_ENABLED to SettingsRepository.KEY_TTS_ENABLED,
+            SetupField.ASSISTANT_TTS_ENABLED to VoiceSettingsKeys.TTS_ENABLED,
             SetupField.ASSISTANT_TTS_RATE to KEY_TTS_RATE,
             SetupField.ASSISTANT_TTS_LIVELINESS to KEY_TTS_LIVELINESS,
         )

@@ -1,5 +1,7 @@
 package com.dika.app.ui.settings
 
+import com.dika.voice.core.VoiceSettingsKeys
+
 import com.dika.voice.session.VoiceJournal
 import com.dika.voice.session.VoiceJournalEntry
 
@@ -711,7 +713,7 @@ class SettingsViewModelTest {
                 act = { it.setVoiceEnabled(true) },
                 check = { vm, prefs ->
                     assertTrue(vm.uiState.value.voiceEnabled)
-                    assertTrue(prefs.getBoolean(SettingsRepository.KEY_VOICE_ENABLED, false))
+                    assertTrue(prefs.getBoolean(VoiceSettingsKeys.VOICE_ENABLED, false))
                 },
             ),
             VoiceSettingCase(
@@ -719,7 +721,7 @@ class SettingsViewModelTest {
                 act = { it.setTtsEnabled(true) },
                 check = { vm, prefs ->
                     assertTrue(vm.uiState.value.ttsEnabled)
-                    assertTrue(prefs.getBoolean(SettingsRepository.KEY_TTS_ENABLED, false))
+                    assertTrue(prefs.getBoolean(VoiceSettingsKeys.TTS_ENABLED, false))
                 },
             ),
             VoiceSettingCase(
@@ -791,6 +793,27 @@ class SettingsViewModelTest {
                 throw AssertionError("case: ${c.label}: ${e.message}", e)
             }
         }
+    }
+
+    @Test fun `voice toggles load from the voice config store`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val wakeId = com.dika.voice.input.WakeWords.DEFAULT.id
+        ctx.getSharedPreferences("voice", Context.MODE_PRIVATE).edit()
+            .putBoolean(VoiceSettingsKeys.VOICE_ENABLED, false)
+            .putBoolean(VoiceSettingsKeys.TTS_ENABLED, false)
+            .putBoolean(VoiceSettingsKeys.WAKE_WORD_ENABLED, true)
+            .putString(VoiceSettingsKeys.WAKE_WORD_ID, wakeId)
+            .putInt(VoiceSettingsKeys.VOICE_KEYCODE, 321)
+            .commit()
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertFalse(state.voiceEnabled)
+        assertFalse(state.ttsEnabled)
+        assertTrue(state.wakeWordEnabled)
+        assertEquals(wakeId, state.wakeWordId)
+        assertEquals(321, state.voiceKeycode)
     }
 
     // «Прослушать» on MiniMax without its own key: MiniMax cannot be selected, so the source stays
