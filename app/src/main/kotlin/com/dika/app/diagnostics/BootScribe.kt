@@ -26,6 +26,7 @@ import java.io.File
  *     pre-warm and the wake loop for this boot so the app can actually open. A start that reaches
  *     [markStable] clears the strike and voice returns on the next boot.
  */
+@Suppress("TooManyFunctions") // single diagnostics facade for boot, crash and wake reports
 object BootScribe {
     private const val TAG = "BootScribe"
     internal const val PREFS_NAME = "boot_watchdog"
@@ -153,7 +154,7 @@ object BootScribe {
     ): Boolean = freshCrash || (!cleanStop && quickDeath && isVoiceDeathStage(prevStage))
 
     /** Wall time of the newest CrashLog entry, 0 when the log is empty or unparseable. */
-    @Suppress("TooGenericExceptionCaught", "MagicNumber") // a readable timestamp is best-effort
+    @Suppress("TooGenericExceptionCaught", "SwallowedException", "MagicNumber") // best-effort timestamp
     private fun lastCrashWall(context: Context): Long = try {
         CrashLog.read(context).firstOrNull()?.lineSequence()?.firstOrNull()?.let { line ->
             java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
@@ -287,6 +288,7 @@ object BootScribe {
      * assistant's effective state. Appended to the local boot file always; uploaded at most once
      * per day, except on a boot that follows a death (evidence first).
      */
+    @Suppress("TooGenericExceptionCaught") // best-effort file append; the report must still upload
     fun wakeSnapshot(context: Context, snapshot: String) {
         lastWakeSnapshot = snapshot
         val p = prefs(context)
@@ -368,6 +370,7 @@ object BootScribe {
 
     /** One appended block per start. Deliberately tiny and dependency-free: it must still be
      *  writable when the rest of the app is falling over. */
+    @Suppress("TooGenericExceptionCaught") // boot report is best-effort and must never crash the app
     private fun report(context: Context, prevStage: String = "-", cleanStop: Boolean = false) {
         try {
             val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
@@ -448,7 +451,7 @@ object BootScribe {
      *  READ_LOGS grant the daemon self-asserts on the car — and it only lands from the NEXT app
      *  start after that grant, so the first crash-loop boot is local-stack-only and the later
      *  ones carry the real signal: SIGSEGV/SIGABRT tombstone headers, lmkd and AMS kill reasons. */
-    @Suppress("TooGenericExceptionCaught", "MagicNumber") // a readable excerpt beats perfect parsing
+    @Suppress("TooGenericExceptionCaught", "SwallowedException", "MagicNumber") // best-effort excerpt
     private fun logcatTail(context: Context): String? = try {
         if (androidx.core.content.ContextCompat.checkSelfPermission(
                 context, android.Manifest.permission.READ_LOGS

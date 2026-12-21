@@ -29,6 +29,7 @@ import com.dika.app.diagnostics.TraceArea
  * The driver pane is never routed here: its fid channel verifiably works on every car seen so far,
  * and the method path has no position, only detents.
  */
+@Suppress("TooManyFunctions") // cohesive channel/probe/report surface
 class WindowMethodChannel(
     private val helper: HelperClient,
     private val catalog: () -> FidCatalog?,

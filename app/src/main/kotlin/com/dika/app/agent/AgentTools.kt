@@ -133,6 +133,7 @@ import com.dika.voice.agent.LlmAgentBackend
  * ActionDispatcher (kind="param"/"media_volume") so every safety gate applies.
  * Executor results are compact JSON strings fed back as tool-role messages.
  */
+@Suppress("LargeClass", "TooManyFunctions") // one cohesive tool registry
 @Singleton
 class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-injected dependencies
     private val gate: VoiceGate,

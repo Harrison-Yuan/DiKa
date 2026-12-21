@@ -29,6 +29,7 @@ import kotlin.math.roundToInt
  * runtime, via [flushIfDue] / [flush]) passes it, keeping this a pure, unit-testable state machine.
  * Measurement only — nothing here changes which frames reach the spotter.
  */
+@Suppress("TooManyFunctions") // cohesive wake-mic measurement state machine
 class WakeMicProbe(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {

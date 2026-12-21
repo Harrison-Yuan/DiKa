@@ -47,12 +47,11 @@ private fun bodywork(): Any? = bodyworkDevice ?: runCatching {
 
 private fun intMethod(dev: Any, name: String, params: Int): java.lang.reflect.Method? =
     runCatching {
-        val types = if (params == 2) {
-            arrayOf(Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+        if (params == 2) {
+            dev.javaClass.getMethod(name, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
         } else {
-            arrayOf(Int::class.javaPrimitiveType)
+            dev.javaClass.getMethod(name, Int::class.javaPrimitiveType)
         }
-        dev.javaClass.getMethod(name, *types)
     }.getOrNull()
 
 /**
@@ -113,21 +112,31 @@ private fun warmUpBodywork(dev: Any) {
 internal fun windowMethodCall(op: Int, area: Int, state: Int): WindowMethodCallResult {
     val dev = bodywork() ?: return WindowMethodCallResult(-1, 0, "instance=none")
     if (op == 1) warmUpBodywork(dev)
-    val call: Triple<String, java.lang.reflect.Method?, Array<Any>> = when (op) {
-        1 -> Triple(WINDOW_METHOD_WRITE_NAME, intMethod(dev, WINDOW_METHOD_WRITE_NAME, 2), arrayOf<Any>(area, state))
-        2 -> Triple(WINDOW_METHOD_READ_NAME, intMethod(dev, WINDOW_METHOD_READ_NAME, 1), arrayOf<Any>(area))
+    val name: String
+    val method: java.lang.reflect.Method?
+    val argsText: String
+    when (op) {
+        1 -> {
+            name = WINDOW_METHOD_WRITE_NAME
+            method = intMethod(dev, name, 2)
+            argsText = "$area,$state"
+        }
+        2 -> {
+            name = WINDOW_METHOD_READ_NAME
+            method = intMethod(dev, name, 1)
+            argsText = "$area"
+        }
         else -> return WindowMethodCallResult(-1, 0, "op=$op unknown")
     }
-    val (name, method, args) = call
     if (method == null) return WindowMethodCallResult(-1, 0, "method=$name absent")
     return runCatching {
-        val rc = method.invoke(dev, *args)
+        val rc = if (op == 1) method.invoke(dev, area, state) else method.invoke(dev, area)
         val value = (rc as? Int) ?: 0
-        Log.i("dika_helper", "window call $name(${args.joinToString(",")}) -> $rc")
+        Log.i("dika_helper", "window call $name($argsText) -> $rc")
         WindowMethodCallResult(0, value, "rc=$rc")
     }.getOrElse { cause ->
         val root = generateSequence<Throwable>(cause) { it.cause }.last()
-        Log.w("dika_helper", "window call $name(${args.joinToString(",")}) threw " +
+        Log.w("dika_helper", "window call $name($argsText) threw " +
             "${root.javaClass.simpleName}: ${root.message}")
         WindowMethodCallResult(-2, 0, "${root.javaClass.simpleName}:${root.message?.take(120)}")
     }

@@ -264,16 +264,17 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         if (actionName.startsWith("window_")) {
             val pane = WindowPane.of(actionName)
             val target = windowTargetPercent(actionName, value) ?: ctrlDetentPercent(value)
-            if (windowMethod != null && windowMethod.enabled() && target != null && pane != WindowPane.DRIVER) {
-                windowMethod.probe()
-                val rc = windowMethod.write(pane, target)
+            val channel = windowMethod?.takeIf { it.enabled() }
+            if (channel != null && target != null && pane != WindowPane.DRIVER) {
+                channel.probe()
+                val rc = channel.write(pane, target)
                 if (rc != null) {
                     Log.i(TAG, "doWrite: action=$actionName value=$value went out as window method " +
                         "pane=$pane target=$target rc=$rc (no readback exists on this channel)")
                     logWrite(actionName, entry.dev, entry.writeFid, value, rc, true, "window_method", entry.validated)
                     return Result.success(Unit)
                 }
-                Log.i(TAG, "window method: ${pane.name.lowercase()} not dispatched (${windowMethod.statusLine()}), " +
+                Log.i(TAG, "window method: ${pane.name.lowercase()} not dispatched (${channel.statusLine()}), " +
                     "keeping the fid write")
             }
         }
