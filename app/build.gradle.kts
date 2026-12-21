@@ -40,11 +40,13 @@ abstract class DownloadKwsTask : DefaultTask() {
             return
         }
         // Otherwise obtain the archive (local override, then the network) and extract the four files.
+        // mkdirs must precede the download: on a clean checkout (CI) `.kws-cache/` does not exist yet,
+        // and opening the archive for writing there would throw before a single byte is fetched.
+        cache.mkdirs()
         val tar = File(cache, "kws.tar.bz2")
         if (!tar.isFile) {
             download(archiveUrl.get(), tar)
         }
-        cache.mkdirs()
         project.copy {
             from(project.tarTree(tar))
             into(cacheKws)
