@@ -41,6 +41,14 @@ object BootScribe {
     internal const val KEY_CLEAN_STOP = "clean_stop"
     internal const val KEY_LAST_VERSION = "last_version_code"
     internal const val KEY_WAKE_REPORT_DAY = "last_wake_report_day"
+    internal const val KEY_WAKE_REPORT_STATE = "last_wake_report_state"
+    internal const val KEY_WAKE_REPORT_AT = "last_wake_report_at"
+    /** Speech handed to the native engine that never came back: a `SHERPA_ONNX_EXIT` inside
+     *  synthesis kills the process without a Java throwable, so CrashLog stays empty and a death
+     *  past the 120 s stability mark is invisible. This pair is the only trace it leaves. */
+    internal const val KEY_SPEECH_CHARS = "speech_inflight_chars"
+    internal const val KEY_SPEECH_VOICE = "speech_inflight_voice"
+    internal const val KEY_SPEECH_AT = "speech_inflight_at"
     internal const val KEY_REPORT_NAME = "dika_boot.txt"
 
     /** Single source for persisted lifecycle stages — a typo here would silently change verdicts. */
@@ -94,6 +102,21 @@ object BootScribe {
     /** The service survived this long into the boot: the crash loop is broken (or was never about
      *  the voice path); the strike is cleared at the next onAppStart by the stable flag. */
     private const val STABLE_DELAY_MS = 120_000L
+
+    private const val DAY_MS = 86_400_000L
+
+    /** Shortest distance between two wake-state reports of a CHANGED state. The service re-posts on
+     *  every profile publication and on a driver's switch, and a burst of profile revisions (fid
+     *  catalog, kind monitor, autoType — all landing within seconds of each other) must stay one
+     *  upload, not four. */
+    internal const val WAKE_REPORT_MIN_GAP_MS = 5 * 60_000L
+
+    /** One wake-state report per process, whatever the throttles say: the boot snapshot is the line
+     *  that answers "did it even start listening today". */
+    @Volatile private var firstWakeReportOfProcess = false
+
+    /** Serialises the wake-report gate + stamp so concurrent posters cannot both pass it. */
+    private val wakeReportLock = Any()
 
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -153,6 +176,46 @@ object BootScribe {
         cleanStop: Boolean,
     ): Boolean = freshCrash || (!cleanStop && quickDeath && isVoiceDeathStage(prevStage))
 
+    /**
+     * Pure wake-report gate: does this snapshot go up? The first one of every process always does
+     * (it is the line that answers "did the wake loop even start today"), then a new day, a boot
+     * that followed a death, or a CHANGED state that is past the gap. The service re-posts on every
+     * profile publication and on a 60 s beat, so without the [changed] key a driver's two-minute
+     * test session would be a dozen uploads; without the first-of-process pass, a reboot into the
+     * same state would say nothing at all.
+     */
+    internal fun wakeReportDue(
+        firstOfProcess: Boolean,
+        abnormal: Boolean,
+        newDay: Boolean,
+        changed: Boolean,
+        due: Boolean,
+    ): Boolean = firstOfProcess || abnormal || newDay || (changed && due)
+
+    /**
+     * The in-flight-speech line of the next boot's report, from the stamp [noteSpeechBegin] left
+     * behind. Null when nothing was in flight — the normal case. [nowWall] is read at the start, so
+     * a stamp from a previous boot (hours old) is still reported: a death inside synthesis is worth
+     * naming however long the head unit sat off afterwards.
+     */
+    internal fun speechDeathLine(chars: Int, voice: String, atWall: Long, nowWall: Long): String? {
+        if (chars <= 0) return null
+        val held = if (atWall <= 0L) 0L else (nowWall - atWall).coerceAtLeast(0L) / 1000L
+        return "speech in flight at death: chars=$chars voice=$voice held=${held}s"
+    }
+
+    /**
+     * 560: is an in-flight speech stamp evidence the previous process died inside a native synthesis
+     * call? Same rule as [freshCrash]: the stamp must have been written during the previous process's
+     * lifetime (its wall time is not older than that process's start stamp), so a stamp left over
+     * from an even earlier boot cannot strike this one. A match means the C++ frontend terminated
+     * the process (`SHERPA_ONNX_EXIT(-1)`) — release builds died there on every read-aloud until the
+     * R8 keep rule named the callback's real package, and without this evidence the watchdog counted
+     * those deaths as zero (`prev_stage=tts_ready` is not a voice-startup stage).
+     */
+    internal fun speechInFlightEvidence(stampWall: Long, lastStartWall: Long): Boolean =
+        stampWall > 0L && lastStartWall != 0L && stampWall >= lastStartWall - CRASH_STAMP_SLACK_MS
+
     /** Wall time of the newest CrashLog entry, 0 when the log is empty or unparseable. */
     @Suppress("TooGenericExceptionCaught", "SwallowedException", "MagicNumber") // best-effort timestamp
     private fun lastCrashWall(context: Context): Long = try {
@@ -164,6 +227,33 @@ object BootScribe {
         0L
     }
 
+    /** What the previous lifetime's stamps say about how it ended, all judged against `sameBuild`. */
+    private data class PriorDeath(
+        val fresh: Boolean,
+        val quick: Boolean,
+        val speechDeath: Boolean,
+        val strike: Boolean,
+    )
+
+    private fun priorDeath(context: Context, p: SharedPreferences, sameBuild: Boolean): PriorDeath {
+        val prevStage = p.getString(KEY_VOICE_STAGE, "") ?: ""
+        val cleanStop = p.getBoolean(KEY_CLEAN_STOP, false)
+        val lastStartWall = p.getLong(KEY_LAST_START_WALL, 0L)
+        val fresh = sameBuild && freshCrash(lastCrashWall(context), lastStartWall)
+        // 560: the native TTS exit(-1) leaves no Java throwable; the in-flight speech stamp is the
+        // only evidence it happened, and it has to count exactly like a recorded Java crash.
+        val speechDeath = sameBuild &&
+            speechInFlightEvidence(p.getLong(KEY_SPEECH_AT, 0L), lastStartWall)
+        val quick = sameBuild &&
+            serviceDiedYoung(p.getLong(KEY_SERVICE_RT, 0L), p.getLong(KEY_LAST_ALIVE_RT, 0L))
+        return PriorDeath(
+            fresh = fresh,
+            quick = quick,
+            speechDeath = speechDeath,
+            strike = deathEvidence(prevStage, quick, fresh || speechDeath, cleanStop),
+        )
+    }
+
     fun onAppStart(context: Context) {
         val p = prefs(context)
         val nowWall = System.currentTimeMillis()
@@ -173,13 +263,9 @@ object BootScribe {
         val sameBuild = p.getInt(KEY_LAST_VERSION, 0) == BuildConfig.VERSION_CODE
         val prevStage = p.getString(KEY_VOICE_STAGE, "") ?: ""
         val cleanStop = p.getBoolean(KEY_CLEAN_STOP, false)
-        val fresh = if (sameBuild) freshCrash(lastCrashWall(context), p.getLong(KEY_LAST_START_WALL, 0L)) else false
-        val quick = if (sameBuild) {
-            serviceDiedYoung(p.getLong(KEY_SERVICE_RT, 0L), p.getLong(KEY_LAST_ALIVE_RT, 0L))
-        } else {
-            false
-        }
-        val strike = deathEvidence(prevStage, quick, fresh, cleanStop)
+        val prior = priorDeath(context, p, sameBuild)
+        val speech = inflightSpeech(p, nowWall)
+        val strike = prior.strike
         val (deaths, skip) = decide(
             prevStable = sameBuild && p.getBoolean(KEY_STABLE, true),
             prevDeaths = p.getInt(KEY_DEATHS, 0),
@@ -187,10 +273,11 @@ object BootScribe {
         )
         if (strike && skip) Log.w(TAG, "crash loop suspected ($deaths strikes, prev_stage=$prevStage): voice auto-start skipped")
         else if (sameBuild && !p.getBoolean(KEY_STABLE, true) && !strike) {
-            Log.i(TAG, "previous process was not struck (stage=$prevStage quick=$quick fresh=$fresh clean=$cleanStop): strike cleared")
+            Log.i(TAG, "previous process was not struck (stage=$prevStage quick=${prior.quick} " +
+                "fresh=${prior.fresh} speech=${prior.speechDeath} clean=$cleanStop): strike cleared")
         }
         // commit(), not apply(): a crash-loop process may die before an async write lands.
-        p.edit()
+        val edit = p.edit()
             .putBoolean(KEY_STABLE, false)
             .putInt(KEY_DEATHS, deaths)
             .putBoolean(KEY_SKIP, skip)
@@ -199,8 +286,12 @@ object BootScribe {
             .putString(KEY_VOICE_STAGE, Stage.APP)
             .putBoolean(KEY_CLEAN_STOP, false)
             .putInt(KEY_LAST_VERSION, BuildConfig.VERSION_CODE)
-            .commit()
-        Thread({ report(context, prevStage, cleanStop) }, "boot-scribe").also { it.isDaemon = true }.start()
+        if (speech != null) {
+            // Consume the stamp here (not in the report thread) so the next boot cannot read it again.
+            edit.remove(KEY_SPEECH_CHARS).remove(KEY_SPEECH_VOICE).remove(KEY_SPEECH_AT)
+        }
+        edit.commit()
+        Thread({ report(context, prevStage, cleanStop, speech) }, "boot-scribe").also { it.isDaemon = true }.start()
     }
 
     /**
@@ -250,6 +341,45 @@ object BootScribe {
         runCatching { prefs(context).edit().putString(KEY_VOICE_STAGE, stage).apply() }
     }
 
+    /**
+     * Speech handed to the TTS engine. sherpa-onnx answers a bad request with `exit(-1)`
+     * (`SHERPA_ONNX_EXIT` in its C++ frontend), not with a Java throwable: the process is simply
+     * gone, CrashLog records nothing, and because the watchdog only strikes on a service that died
+     * young, a reply read aloud 10 minutes into a drive leaves NO trace at all (owner report
+     * 2026-12-21: "agent 生成文案，语音读取文案会闪退" with `deaths=0` and no bootreport).
+     *
+     * [noteSpeechBegin] stamps what was being synthesized, [noteSpeechDone] clears it. A start that
+     * finds an uncleared stamp knows the previous process died inside synthesis, and says so in its
+     * boot report — which also forces that report up to the site.
+     */
+    fun noteSpeechBegin(context: Context, chars: Int, voice: String) {
+        runCatching {
+            prefs(context).edit()
+                .putInt(KEY_SPEECH_CHARS, chars)
+                .putString(KEY_SPEECH_VOICE, voice)
+                .putLong(KEY_SPEECH_AT, System.currentTimeMillis())
+                .commit()
+        }
+    }
+
+    /** The synthesis call came back. Clears the in-flight stamp; a death after this is not the TTS. */
+    fun noteSpeechDone(context: Context) {
+        runCatching {
+            prefs(context).edit()
+                .remove(KEY_SPEECH_CHARS).remove(KEY_SPEECH_VOICE).remove(KEY_SPEECH_AT)
+                .commit()
+        }
+    }
+
+    /** The speech the previous process was handing the native engine when it died, null if none. */
+    internal fun inflightSpeech(p: SharedPreferences, nowWall: Long = System.currentTimeMillis()): String? =
+        speechDeathLine(
+            chars = p.getInt(KEY_SPEECH_CHARS, 0),
+            voice = p.getString(KEY_SPEECH_VOICE, "-") ?: "-",
+            atWall = p.getLong(KEY_SPEECH_AT, 0L),
+            nowWall = nowWall,
+        )
+
     @Volatile private var lastBeatRt = 0L
 
     /** The service's 10 s heartbeat, throttled in-process (553): the next start reads the last
@@ -283,23 +413,42 @@ object BootScribe {
 
     /**
      * Auto-report of the wake state — the owner's ask 2026-12-20: "启动自动记录语音唤起状态并上传",
-     * so a "迪卡听不见" report needs neither a stick nor the UI. Posted by the service once it is
-     * stable: the wake loop line (listening/takeover/guard/wakes/blocked/reason) plus the stock
-     * assistant's effective state. Appended to the local boot file always; uploaded at most once
-     * per day, except on a boot that follows a death (evidence first).
+     * so a "迪卡听不见" report needs neither a stick nor the UI. The service posts it once it is
+     * stable and again whenever [stateKey] changes: the wake loop flipping branches, the driver
+     * flipping the switch, or the CAR PROFILE applying a configuration block later than the 120 s
+     * stamp. That last one is why a single per-boot report was not enough — Song Pro RAGJ76
+     * (2026-12-21) reported `profile=- windows=FID_POSITION`, which was simply the state before
+     * autoType arrived, and it read as "the block never matched" to whoever looked at it.
+     *
+     * [stateKey] is the stable half of the snapshot (never the hit counters, which move on their
+     * own). A report goes out on the first call of every process, on a new day, on a boot that
+     * followed a death, and on a changed state at most once per [WAKE_REPORT_MIN_GAP_MS].
      */
     @Suppress("TooGenericExceptionCaught") // best-effort file append; the report must still upload
-    fun wakeSnapshot(context: Context, snapshot: String) {
+    fun wakeSnapshot(context: Context, snapshot: String, stateKey: String = snapshot) {
         lastWakeSnapshot = snapshot
         val p = prefs(context)
-        val today = System.currentTimeMillis() / 86_400_000L
-        // 554: markStable zeroes deaths/skip moments before this runs, which made the abnormal
-        // bypass dead code — a stable boot after a rough one was throttled away (Song Pro
-        // 12:48:49: the surviving boot reported no wakereport at all). The flag is stamped at the
-        // start itself, when the truth is still in hand.
-        val abnormal = p.getBoolean(KEY_ABNORMAL_BOOT, false)
-        if (!abnormal && p.getLong(KEY_WAKE_REPORT_DAY, 0L) == today) return
-        p.edit().putLong(KEY_WAKE_REPORT_DAY, today).commit()
+        val now = System.currentTimeMillis()
+        val today = now / DAY_MS
+        // The gate and the stamp are one critical section: the service posts from two coroutines
+        // (the stability timer and the state collector), and a check-then-stamp race let both read
+        // "not reported yet" and upload the same state twice in one second (RAGJ76, 01:04:41 ×3).
+        val spawn = synchronized(wakeReportLock) {
+            // 554: markStable zeroes deaths/skip moments before this runs, which made the abnormal
+            // bypass dead code — a stable boot after a rough one was throttled away (Song Pro
+            // 12:48:49: the surviving boot reported no wakereport at all). The flag is stamped at
+            // the start itself, when the truth is still in hand.
+            val abnormal = p.getBoolean(KEY_ABNORMAL_BOOT, false)
+            val newDay = p.getLong(KEY_WAKE_REPORT_DAY, 0L) != today
+            val changed = p.getString(KEY_WAKE_REPORT_STATE, "") != stateKey
+            val due = now - p.getLong(KEY_WAKE_REPORT_AT, 0L) >= WAKE_REPORT_MIN_GAP_MS
+            if (!wakeReportDue(firstWakeReportOfProcess, abnormal, newDay, changed, due)) return
+            firstWakeReportOfProcess = true
+            p.edit().putLong(KEY_WAKE_REPORT_DAY, today).putString(KEY_WAKE_REPORT_STATE, stateKey)
+                .putLong(KEY_WAKE_REPORT_AT, now).commit()
+            true
+        }
+        if (!spawn) return
         Thread({
             val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
                 .format(java.util.Date())
@@ -371,7 +520,12 @@ object BootScribe {
     /** One appended block per start. Deliberately tiny and dependency-free: it must still be
      *  writable when the rest of the app is falling over. */
     @Suppress("TooGenericExceptionCaught") // boot report is best-effort and must never crash the app
-    private fun report(context: Context, prevStage: String = "-", cleanStop: Boolean = false) {
+    private fun report(
+        context: Context,
+        prevStage: String = "-",
+        cleanStop: Boolean = false,
+        speech: String? = null, // read/consumed by onAppStart so the strike decision sees it too
+    ) {
         try {
             val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             val file = if (dir != null && dir.isDirectory) File(dir, KEY_REPORT_NAME)
@@ -404,6 +558,10 @@ object BootScribe {
                     appendLine("--- last crash (Java) ---")
                     it.lineSequence().take(25).forEach { line -> appendLine(line) }
                 } ?: appendLine("last crash: (none — native abort or clean kill)")
+                speech?.let {
+                    appendLine("--- sherpa-onnx ---")
+                    appendLine(it)
+                }
                 logcatTail(context)?.let {
                     appendLine("--- logcat tail around death ---")
                     appendLine(it)
@@ -412,8 +570,9 @@ object BootScribe {
             }
             file.appendText(text)
             // No USB round-trip needed to see a crash loop: a boot that follows a death (or carries
-            // a recorded crash) is small, rare and worth its POST. Quiet boots stay local-only.
-            if (deaths >= 1 || crash != null) {
+            // a recorded crash, or died inside a native speech call) is small, rare and worth its
+            // POST. Quiet boots stay local-only.
+            if (deaths >= 1 || crash != null || speech != null) {
                 val id = upload(context, text, "bootreport_${code}_${stamp}.txt", code)
                 if (id != null) file.appendText("site: ${LogUploader.DEFAULT_BASE_URL}/?log=$id\n\n")
             }

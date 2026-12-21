@@ -116,6 +116,13 @@ class WakeMicProbe(
     /** One line for the wake snapshot / diagnostic dump: the coexistence state and what the mic hears. */
     fun statusLine(): String = synchronized(lock) { statusLocked() }
 
+    /**
+     * The stable half of [statusLine] — the branch and whether the cabin has been heard at all. An
+     * auto-report keys on this instead of the running frame/energy counters, which change every tick
+     * and would make every snapshot look like a new state.
+     */
+    fun stateKey(): String = synchronized(lock) { "coexist=$coexist heard=${wakeHits > 0 || liveFrames > 0}" }
+
     /** The full report body: the status line plus the recent energy trace. */
     internal fun reportBody(): String = synchronized(lock) { reportBodyLocked() }
 

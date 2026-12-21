@@ -7,6 +7,7 @@ import com.dika.app.data.nativestack.FidCatalog
 import com.dika.car.BuiltinWrites
 import com.dika.car.ProfileBlocks
 import com.dika.car.ProfileOverride
+import com.dika.car.WindowStateEncoding
 import com.dika.car.WindowStrategy
 import com.dika.car.WriteTable
 import io.mockk.coEvery
@@ -48,6 +49,7 @@ class VehicleApiWindowMethodTest {
         const val CTRL_CLOSE = 2
         const val CTRL_HALF = 4
         const val CTRL_BREATH = 5
+        const val BINARY_CLOSED = 0
     }
 
     private val autoservice: AutoserviceClient = mockk(relaxed = true)
@@ -114,12 +116,30 @@ class VehicleApiWindowMethodTest {
         devices = emptyMap(),
     )
 
-    private fun helper(probe: String?, writeRc: Int?): HelperClient = mockk<HelperClient>().also {
+    private fun helper(
+        probe: String?,
+        writeRc: Int?,
+        percent: Int? = null,
+        permit: Int? = null,
+    ): HelperClient = mockk<HelperClient>().also {
         coEvery { it.write(any(), any(), any()) } returns true
         coEvery { it.writeStatus(any(), any(), any()) } returns 1
         coEvery { it.windowMethodProbe() } returns probe
         coEvery { it.windowMethodWrite(any(), any()) } returns writeRc
         coEvery { it.windowMethodRead(any()) } returns writeRc
+        coEvery { it.windowMethodPercent(any()) } returns percent
+        coEvery { it.windowMethodPermit() } returns permit
+    }
+
+    /**
+     * 557: the method channel has no position feedback this app is allowed to trust — on the car it
+     * exists for, every write answered rc=0 while the glass never moved. A dispatched write is
+     * therefore reported as sent-and-unconfirmed, never as done.
+     */
+    private fun assertUnconfirmed(result: Result<Unit>, action: String) {
+        val err = result.exceptionOrNull()
+        assertTrue("expected Unconfirmed for $action, got $result", err is VehicleWriteError.Unconfirmed)
+        assertEquals(action, (err as VehicleWriteError.Unconfirmed).action)
     }
 
     private fun api(
@@ -137,7 +157,7 @@ class VehicleApiWindowMethodTest {
 
         val result = api(helper, methodOn = true).doWrite("window_passenger_pos", 100)
 
-        assertTrue(result.isSuccess)
+        assertUnconfirmed(result, "window_passenger_pos")
         coVerify(exactly = 1) { helper.windowMethodWrite(AREA_RF, STATE_OPEN) }
         coVerify(exactly = 0) { helper.write(DEV, PASSENGER_POS_FID, any()) }
     }
@@ -145,7 +165,7 @@ class VehicleApiWindowMethodTest {
     @Test fun `a zero target maps to the firmware CLOSED state`() = runTest {
         val helper = helper("write=true", writeRc = 0)
 
-        assertTrue(api(helper, methodOn = true).doWrite("window_passenger_pos", 0).isSuccess)
+        assertUnconfirmed(api(helper, methodOn = true).doWrite("window_passenger_pos", 0), "window_passenger_pos")
         coVerify(exactly = 1) { helper.windowMethodWrite(AREA_RF, STATE_CLOSED) }
     }
 
@@ -171,7 +191,7 @@ class VehicleApiWindowMethodTest {
             rearCatalog = { catalog }, windowMethod = channel, carProfile = profile,
         ).also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
 
-        assertTrue(api.doWrite("window_passenger_pos", 100).isSuccess)
+        assertUnconfirmed(api.doWrite("window_passenger_pos", 100), "window_passenger_pos")
         coVerify(exactly = 1) { helper.windowMethodWrite(AREA_RF, STATE_OPEN) }
         coVerify(exactly = 0) { helper.write(DEV, PASSENGER_POS_FID, any()) }
     }
@@ -297,8 +317,10 @@ class VehicleApiWindowMethodTest {
         val helper = helper("write=true", writeRc = 0)
         coEvery { autoservice.getIntRaw(any(), any()) } returns null
 
-        assertTrue(api(helper, methodOn = true, catalog = ctrlCatalog)
-            .doWrite("window_passenger_pos", 100).isSuccess)
+        assertUnconfirmed(
+            api(helper, methodOn = true, catalog = ctrlCatalog).doWrite("window_passenger_pos", 100),
+            "window_passenger_pos",
+        )
         coVerify(exactly = 1) { helper.windowMethodWrite(WIN_AREA_RF, CTRL_FULL) }
         coVerify(exactly = 0) { helper.windowMethodWrite(AREA_RF, any()) }
     }
@@ -309,8 +331,10 @@ class VehicleApiWindowMethodTest {
         val helper = helper("write=true", writeRc = 0)
         coEvery { autoservice.getIntRaw(any(), any()) } returns null
 
-        assertTrue(api(helper, methodOn = true, catalog = ctrlCatalog)
-            .doWrite("window_rear_right_pos", 0).isSuccess)
+        assertUnconfirmed(
+            api(helper, methodOn = true, catalog = ctrlCatalog).doWrite("window_rear_right_pos", 0),
+            "window_rear_right_pos",
+        )
         coVerify(exactly = 1) { helper.windowMethodWrite(WIN_AREA_RR, CTRL_CLOSE) }
         coVerify(exactly = 0) { helper.windowMethodWrite(any(), 0) }
     }
@@ -331,5 +355,76 @@ class VehicleApiWindowMethodTest {
         assertFalse(fallback.usesControlFamily())
         assertEquals(STATE_CLOSED, fallback.stateOf(0))
         assertTrue(fallback.statusLine(), fallback.statusLine().contains("family=state"))
+    }
+
+    /**
+     * 557: the only two signals that can tell "the firmware ignored the detent" from "the car will
+     * not let the pane move" are `getWindowOpenPercent` and `getWindowPermitState`. Both are read on
+     * a dispatched write and must reach the site without a stick — and the driver-facing failure must
+     * carry the numbers too, so a support question about a pane that "didn't move" is answerable
+     * from the app's own reply.
+     */
+    @Test fun `a dispatched write reports the percent read-back and the car's window permit`() = runTest {
+        val reports = mutableListOf<String>()
+        val ctx = mockk<android.content.Context>(relaxed = true)
+        coEvery { autoservice.getIntRaw(any(), any()) } returns null
+        val helper = helper(
+            "class=BYDAutoBodyworkDevice write=true read=true all=false percent=true permit=true",
+            writeRc = 0, percent = 98, permit = 1,
+        )
+        val channel = WindowMethodChannel(
+            helper, { catalog }, store(WindowChannel.PERCENT, true), ctx,
+            reporter = { _, body -> reports += body },
+        )
+        val api = VehicleApiImpl(
+            autoservice, helper, writeLogDao, seatStore, store(WindowChannel.PERCENT, true),
+            rearCatalog = { catalog }, windowMethod = channel, carProfile = profile,
+        ).also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
+
+        val err = api.doWrite("window_passenger_pos", 100).exceptionOrNull() as VehicleWriteError.Unconfirmed
+        assertTrue(err.details, err.details.contains("rc=0"))
+        assertTrue(err.details, err.details.contains("getWindowOpenPercent=98"))
+
+        val body = reports.single()
+        assertTrue(body, body.contains("percent pane=passenger area=$AREA_RF getWindowOpenPercent=98"))
+        assertTrue(body, body.contains("permit=1"))
+        // A firmware the daemon says has no percent method leaves the read out entirely, never a 0.
+        assertTrue(body, body.contains("percent_read=true"))
+    }
+
+    /** 560: a block can select plain 0/1 open/closed for the on-car encoding test; half/vent have
+     *  no code in that pair, so a mid target degrades to OPEN. */
+    @Test fun `a BINARY block sends plain open and closed codes`() = runTest {
+        val helper = helper("write=true", writeRc = 0)
+        coEvery { autoservice.getIntRaw(any(), any()) } returns null
+        val channel = WindowMethodChannel(
+            helper, { ctrlCatalog }, store(WindowChannel.PERCENT, true),
+            strategy = { WindowStrategy.METHOD_AREA },
+            stateEncoding = { WindowStateEncoding.BINARY },
+        )
+        val api = VehicleApiImpl(
+            autoservice, helper, writeLogDao, seatStore, store(WindowChannel.PERCENT, true),
+            rearCatalog = { ctrlCatalog }, windowMethod = channel, carProfile = profile,
+        ).also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
+
+        assertEquals(STATE_OPEN, channel.stateOf(50))
+        assertUnconfirmed(api.doWrite("window_passenger_pos", 50), "window_passenger_pos")
+        coVerify(exactly = 1) { helper.windowMethodWrite(WIN_AREA_RF, STATE_OPEN) }
+
+        assertEquals(BINARY_CLOSED, channel.stateOf(0))
+        assertUnconfirmed(api.doWrite("window_passenger_pos", 0), "window_passenger_pos")
+        coVerify(exactly = 1) { helper.windowMethodWrite(WIN_AREA_RF, BINARY_CLOSED) }
+        assertFalse(channel.usesControlFamily())
+        assertTrue(channel.statusLine(), channel.statusLine().contains("family=binary"))
+    }
+
+    /** 557: a daemon too old for the extra methods (or a firmware without them) reports them absent. */
+    @Test fun `an old daemon reports no position read instead of a fake one`() = runTest {
+        val helper = helper("class=BYDAutoBodyworkDevice write=true read=true all=false", writeRc = 0)
+        val channel = WindowMethodChannel(helper, { catalog }, store(WindowChannel.PERCENT, true))
+        channel.probe()
+        val line = channel.statusLine()
+        assertTrue(line, line.contains("percent_read=false"))
+        assertTrue(line, line.contains("permit=-"))
     }
 }

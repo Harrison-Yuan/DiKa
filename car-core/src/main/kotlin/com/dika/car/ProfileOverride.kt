@@ -33,6 +33,7 @@ data class ProfileOverride(
     val capabilitiesToAdd: Set<Capability> = emptySet(),
     val capabilitiesToRemove: Set<Capability> = emptySet(),
     val windowStrategy: WindowStrategy? = null,
+    val windowEncoding: WindowStateEncoding? = null,
     val tpmsStrategy: TpmsSourceStrategy? = null,
     val seatHeatStrategy: SeatHeatStrategy? = null,
     val hvCurrentStrategy: HvCurrentStrategy? = null,
@@ -99,7 +100,7 @@ data class ProfileOverride(
             val capabilities = json.optJSONObject("capabilities")
             val strategies = json.optJSONObject("strategies")
             val unknownStrategies = strategies?.keys()?.asSequence()?.toSet()
-                ?.minus(setOf("windows", "tpms", "seatHeat", "hvCurrent"))
+                ?.minus(setOf("windows", "windowEncoding", "tpms", "seatHeat", "hvCurrent"))
             if (!unknownStrategies.isNullOrEmpty()) {
                 throw Invalid("$id: unknown \"strategies\" keys ${unknownStrategies.sorted()}")
             }
@@ -112,6 +113,7 @@ data class ProfileOverride(
                 capabilitiesToAdd = parseCapabilities(id, "add", capabilities?.optJSONArray("add")),
                 capabilitiesToRemove = parseCapabilities(id, "remove", capabilities?.optJSONArray("remove")),
                 windowStrategy = parseStrategy(id, "windows", strategies, WindowStrategy.entries),
+                windowEncoding = parseStrategy(id, "windowEncoding", strategies, WindowStateEncoding.entries),
                 tpmsStrategy = parseStrategy(id, "tpms", strategies, TpmsSourceStrategy.entries),
                 seatHeatStrategy = parseStrategy(id, "seatHeat", strategies, SeatHeatStrategy.entries),
                 hvCurrentStrategy = parseStrategy(id, "hvCurrent", strategies, HvCurrentStrategy.entries),

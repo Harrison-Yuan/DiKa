@@ -36,6 +36,20 @@ internal const val WINDOW_METHOD_CLASS = "android.hardware.bydauto.bodywork.BYDA
 internal const val WINDOW_METHOD_WRITE_NAME = "setBodyWindowCtrlState"
 internal const val WINDOW_METHOD_READ_NAME = "getWindowState"
 
+/** Two more members of the same class (557): the OEM reference implementations use them as the
+ *  window channel's own feedback and as the pre-write gate, and on the Song Pro DM-i they are the
+ *  ONLY remaining evidence about a pane whose fid stream is silent.
+ *  - `getWindowOpenPercent(window)` answers a real position where `getWindowState(area)` answers the
+ *    65535 link-error sentinel (field 2026-12-21: every read-back was 65535, so a write that did
+ *    nothing still reported success).
+ *  - `getWindowPermitState()` is the car's own "may I move windows right now" flag — the driver's
+ *    window-lock switch. A side pane that accepts every command and moves nothing while its physical
+ *    switch throws produce no bus traffic is exactly what a withheld permit looks like, so without
+ *    this read the two explanations (wrong state encoding / car forbids the move) cannot be told
+ *    apart at all. */
+internal const val WINDOW_METHOD_PERCENT_NAME = "getWindowOpenPercent"
+internal const val WINDOW_METHOD_PERMIT_NAME = "getWindowPermitState"
+
 /** Cached device singleton — getInstance is idempotent, but the reflection is not free. */
 @Volatile private var bodyworkDevice: Any? = null
 
@@ -45,14 +59,19 @@ private fun bodywork(): Any? = bodyworkDevice ?: runCatching {
     Log.w("dika_helper", "window method: no $WINDOW_METHOD_CLASS instance: ${it.javaClass.simpleName}: ${it.message}")
 }.getOrNull()?.also { bodyworkDevice = it }
 
-private fun intMethod(dev: Any, name: String, params: Int): java.lang.reflect.Method? =
-    runCatching {
-        if (params == 2) {
-            dev.javaClass.getMethod(name, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-        } else {
-            dev.javaClass.getMethod(name, Int::class.javaPrimitiveType)
-        }
-    }.getOrNull()
+/** The window methods take 0, 1 or 2 int arguments (`getWindowPermitState()`,
+ *  `getWindowState(area)`, `setBodyWindowCtrlState(area, state)`); an arity outside that set has no
+ *  method here, which the caller reports as "absent" and never as a write. */
+private fun intMethod(dev: Any, name: String, params: Int): java.lang.reflect.Method? = runCatching {
+    when (params) {
+        0 -> dev.javaClass.getMethod(name)
+        1 -> dev.javaClass.getMethod(name, INT_PARAMETER)
+        2 -> dev.javaClass.getMethod(name, INT_PARAMETER, INT_PARAMETER)
+        else -> null
+    }
+}.getOrNull()
+
+private val INT_PARAMETER: Class<Int> = java.lang.Integer.TYPE
 
 /**
  * Read-only survey of the method surface (touches no vehicle state): the class name, whether an
@@ -63,10 +82,13 @@ internal fun windowMethodProbe(): WindowMethodProbeResult {
     val dev = bodywork() ?: return WindowMethodProbeResult(-1, "instance=none")
     val hasWrite = intMethod(dev, WINDOW_METHOD_WRITE_NAME, 2) != null
     val hasRead = intMethod(dev, WINDOW_METHOD_READ_NAME, 1) != null
+    val hasPercent = intMethod(dev, WINDOW_METHOD_PERCENT_NAME, 1) != null
+    val hasPermit = intMethod(dev, WINDOW_METHOD_PERMIT_NAME, 0) != null
     val hasAll = runCatching {
         dev.javaClass.getMethod("setAllWindowState", Int::class.javaPrimitiveType)
     }.getOrNull() != null
-    val info = "class=${dev.javaClass.name} write=$hasWrite read=$hasRead all=$hasAll"
+    val info = "class=${dev.javaClass.name} write=$hasWrite read=$hasRead all=$hasAll " +
+        "percent=$hasPercent permit=$hasPermit"
     Log.i("dika_helper", "window method probe: $info")
     val status = if (hasWrite || hasRead) 0 else -1
     return WindowMethodProbeResult(status, info)
@@ -106,31 +128,33 @@ private fun warmUpBodywork(dev: Any) {
 
 /**
  * Invoke one bodywork window method. [op] 1 = setBodyWindowCtrlState(area, state), 2 =
- * getWindowState(area). The raw method return value is reported unchanged — its acceptance
- * semantics are firmware-side and the app only logs them; a reply proves the call ran.
+ * getWindowState(area), 3 = getWindowOpenPercent(area), 4 = getWindowPermitState(). The raw method
+ * return value is reported unchanged — its acceptance semantics are firmware-side and the app only
+ * logs them; a reply proves the call ran.
  */
+@Suppress("SpreadOperator") // reflection call arguments are built per arity right above
 internal fun windowMethodCall(op: Int, area: Int, state: Int): WindowMethodCallResult {
     val dev = bodywork() ?: return WindowMethodCallResult(-1, 0, "instance=none")
     if (op == 1) warmUpBodywork(dev)
     val name: String
-    val method: java.lang.reflect.Method?
-    val argsText: String
+    val params: Int
     when (op) {
-        1 -> {
-            name = WINDOW_METHOD_WRITE_NAME
-            method = intMethod(dev, name, 2)
-            argsText = "$area,$state"
-        }
-        2 -> {
-            name = WINDOW_METHOD_READ_NAME
-            method = intMethod(dev, name, 1)
-            argsText = "$area"
-        }
+        1 -> { name = WINDOW_METHOD_WRITE_NAME; params = 2 }
+        2 -> { name = WINDOW_METHOD_READ_NAME; params = 1 }
+        3 -> { name = WINDOW_METHOD_PERCENT_NAME; params = 1 }
+        4 -> { name = WINDOW_METHOD_PERMIT_NAME; params = 0 }
         else -> return WindowMethodCallResult(-1, 0, "op=$op unknown")
     }
-    if (method == null) return WindowMethodCallResult(-1, 0, "method=$name absent")
+    val method = intMethod(dev, name, params)
+        ?: return WindowMethodCallResult(-1, 0, "method=$name absent")
+    val args: Array<Any?> = when (params) {
+        2 -> arrayOf(area, state)
+        1 -> arrayOf(area)
+        else -> emptyArray()
+    }
+    val argsText = args.joinToString(",")
     return runCatching {
-        val rc = if (op == 1) method.invoke(dev, area, state) else method.invoke(dev, area)
+        val rc = method.invoke(dev, *args)
         val value = (rc as? Int) ?: 0
         Log.i("dika_helper", "window call $name($argsText) -> $rc")
         WindowMethodCallResult(0, value, "rc=$rc")

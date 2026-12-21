@@ -312,6 +312,18 @@ class CarProfileTest {
     }
 
     @Test
+    fun `windowEncoding strategy is parsed and merged into the profile`() {
+        val block = ProfileOverride.parse(
+            """{ "id": "song-pro-binary", "match": { "autoTypes": [162] }, "strategies": { "windowEncoding": "BINARY" } }""",
+        )
+        assertEquals(WindowStateEncoding.BINARY, block.windowEncoding)
+        val merged = CarProfileMerge.applyAll(baseProfile(), listOf(block))
+        assertEquals(WindowStateEncoding.BINARY, merged.profile.strategies.windowEncoding)
+        // An unset block leaves the default detent grid in place.
+        assertEquals(WindowStateEncoding.DETENT, baseProfile().strategies.windowEncoding)
+    }
+
+    @Test
     fun `unknown strategy key is refused`() {
         val failure = runCatching {
             ProfileOverride.parse(

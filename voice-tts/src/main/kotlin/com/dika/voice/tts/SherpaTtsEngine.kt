@@ -55,6 +55,12 @@ class SherpaTtsEngine(
     private val loadGuard: ModelLoadGuard? = null,
     private val voiceLanguage: () -> VoiceLanguage = { VoiceLanguage.DEFAULT },
     private val legacyHeadUnit: () -> Boolean = { Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q },
+    /** Diagnostics hook, used here for one thing that logcat cannot do: mark the window in which a
+     *  native synthesis call is in flight. sherpa-onnx answers a request its C++ frontend rejects
+     *  with `exit(-1)` (SHERPA_ONNX_EXIT), which kills the process WITHOUT a Java throwable, so the
+     *  uncaught handler, CrashLog and the young-death watchdog all see nothing at all. The app
+     *  bridges these two events into its on-disk boot report. */
+    private val telemetry: TtsTelemetry = TtsTelemetry.NONE,
 ) : TtsEngine {
 
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "tts-worker") }
@@ -182,10 +188,12 @@ class SherpaTtsEngine(
                     } else null
                     val cached = cacheKey?.let { pcmCache[it] }
                     if (cached != null) Log.i(TAG, "pcm cache hit: len=${text.length}")
-                    val samples = cached ?: accumulateSentence(
-                        generate = generateSentence(engine, synthesisText, voice, speed),
-                        stillCurrent = { generation.get() == myGen },
-                    ).also { Log.i(TAG, "synth done: samples=${it?.size} generation ok=${generation.get() == myGen}") }
+                    val samples = cached ?: synthesized(synthesisText, voice.id) {
+                        accumulateSentence(
+                            generate = generateSentence(engine, synthesisText, voice, speed),
+                            stillCurrent = { generation.get() == myGen },
+                        )
+                    }.also { Log.i(TAG, "synth done: samples=${it?.size} generation ok=${generation.get() == myGen}") }
                     if (samples != null && samples.isNotEmpty() && generation.get() == myGen) {
                         // Only a complete, still-current sentence goes into the cache: accumulateSentence
                         // returns null when superseded, and a partial buffer would be replayed forever.
@@ -607,10 +615,12 @@ class SherpaTtsEngine(
                     if (generation.get() != myGen) { _speaking.value = false; return@execute }
                     val synthesisText = text
                     val speed = TtsTuning.speed(rate())
-                    val samples = accumulateSentence(
-                        generate = generateSentence(engine, synthesisText, voice, speed),
-                        stillCurrent = { generation.get() == myGen },
-                    )
+                    val samples = synthesized(synthesisText, voice.id) {
+                        accumulateSentence(
+                            generate = generateSentence(engine, synthesisText, voice, speed),
+                            stillCurrent = { generation.get() == myGen },
+                        )
+                    }
                     Log.i(TAG, "synth done (queued): samples=${samples?.size} generation ok=${generation.get() == myGen}")
                     if (samples != null && samples.isNotEmpty() && generation.get() == myGen) {
                         // Same underrun-disable guard as speak(): start the track only with the
@@ -685,6 +695,21 @@ class SherpaTtsEngine(
     ): (onChunk: (FloatArray) -> Int) -> Unit = { onChunk ->
         val callback = TtsSamplesCallback(onChunk)
         engine.generateWithCallback(synthesisText, sid = voice.speakerId, speed = speed, callback)
+    }
+
+    /**
+     * Brackets one native synthesis call for the app's watchdog. `speech-end` is reached only when
+     * the call returns; a process that sherpa-onnx terminates with its own `exit(-1)` leaves the
+     * begin event standing alone, which is the whole signal that a read-aloud killed DiKa without a
+     * Java exception. Costs nothing when no telemetry is wired (unit tests, plain engines).
+     */
+    private fun <T> synthesized(text: String, voiceId: String, block: () -> T): T {
+        telemetry.event("speech-begin", listOf("chars" to text.length, "voice" to voiceId))
+        return try {
+            block()
+        } finally {
+            telemetry.event("speech-end", listOf("chars" to text.length, "voice" to voiceId))
+        }
     }
 
     private fun playbackFrames(track: AudioTrack): Long = track.playbackHeadPosition.toLong() and 0xFFFFFFFFL

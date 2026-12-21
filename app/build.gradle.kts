@@ -125,7 +125,7 @@ android {
         targetSdk = 29
         // versionName 从 DiKa 独立品牌起重新计数（上游 BYDMate 沿用的 3.x–5.x 到此为止），
         // versionCode 仍单调递增，保证已装 557 的车机能覆盖升级。
-        versionCode = 559
+        versionCode = 561
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

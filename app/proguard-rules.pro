@@ -35,9 +35,12 @@
 -keep class com.k2fsa.sherpa.** { *; }
 -dontwarn com.k2fsa.sherpa.**
 
-# Our TTS sample callback (com.dika.app.voice.TtsSamplesCallback) is
-# instantiated in Kotlin and invoked from sherpa native code -- keep name+members.
--keep class com.dika.app.voice.TtsSamplesCallback { *; }
+# Our TTS sample callback is instantiated in Kotlin and invoked from sherpa native code by
+# class name + `invoke([F)Ljava/lang/Integer;` (see TtsSamplesCallback) -- keep name+members.
+# The class lives in voice-tts, so this must name com.dika.voice.tts, not the retired
+# com.dika.app.voice package: the stale package let R8 rename it in release builds, and the
+# JNI lookup failed with SIGABRT on every read-aloud (field 2026-12-22, build 560).
+-keep class com.dika.voice.tts.TtsSamplesCallback { *; }
 
 # The helper package runs under app_process via reflection (the dika_helper
 # binder daemon: HelperDaemon.main entry + HelperBinderProtocol transaction codes).

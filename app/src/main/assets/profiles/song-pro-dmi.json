@@ -5,6 +5,6 @@
     "add": ["WINDOW_METHOD_CHANNEL", "HYBRID_POWERTRAIN"],
     "remove": ["WINDOW_FID_POSITION"]
   },
-  "strategies": { "windows": "METHOD_AREA" },
+  "strategies": { "windows": "METHOD_AREA", "windowEncoding": "BINARY" },
   "notes": "Song Pro DM-i (AutoType 90, debug code 2YNVNG, DiLink 3.0 / qti trinket, Android 10 SDK 29): the passenger and rear window fid channels are blind (writes accepted, no state events, positions read as sentinels) and those panes move only through BYDAutoBodyworkDevice's area methods, so the side windows use the method channel. Manual tailgate: the trunk fid has no position feedback; VehicleApiImpl already refuses on the missing state channel."
 }

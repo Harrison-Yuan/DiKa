@@ -2,16 +2,85 @@ package com.dika.app.diagnostics
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BootScribeTest {
 
-    @Test
-    fun `a stabilized boot resets the strike count`() {
+    @Test fun `a stabilized boot resets the strike count`() {
         assertEquals(0 to false, BootScribe.decide(prevStable = true, prevDeaths = 1, quickDeath = true))
         // even a quick-death verdict cannot strike a process that reported itself stable
         assertEquals(0 to false, BootScribe.decide(prevStable = true, prevDeaths = 2, quickDeath = false))
+    }
+
+    /**
+     * 557: the wake-state report re-fires on a changed state, not on the clock. RAGJ76 uploaded one
+     * snapshot per day, taken 120 s into the boot — before the car profile had published its block —
+     * so the site read `profile=- windows=FID_POSITION` next to a car that had long since applied
+     * `song-pro-dmi`, and a switch flipped after boot never reached us at all.
+     */
+    @Test fun `the wake snapshot goes up on the first post of a process`() {
+        assertTrue(BootScribe.wakeReportDue(
+            firstOfProcess = true, abnormal = false, newDay = false, changed = false, due = false,
+        ))
+    }
+
+    @Test fun `a repeated snapshot of the same state stays local`() {
+        // The 60 s beat and the profile revisions land constantly; an unchanged state must not upload.
+        assertFalse(BootScribe.wakeReportDue(
+            firstOfProcess = false, abnormal = false, newDay = false, changed = false, due = true,
+        ))
+    }
+
+    @Test fun `a changed state reports once the gap has passed`() {
+        assertFalse(BootScribe.wakeReportDue(
+            firstOfProcess = false, abnormal = false, newDay = false, changed = true, due = false,
+        ))
+        assertTrue(BootScribe.wakeReportDue(
+            firstOfProcess = false, abnormal = false, newDay = false, changed = true, due = true,
+        ))
+    }
+
+    @Test fun `a rough boot or a new day always reports`() {
+        assertTrue(BootScribe.wakeReportDue(
+            firstOfProcess = false, abnormal = true, newDay = false, changed = false, due = false,
+        ))
+        assertTrue(BootScribe.wakeReportDue(
+            firstOfProcess = false, abnormal = false, newDay = true, changed = false, due = false,
+        ))
+    }
+
+    /**
+     * 557: sherpa-onnx answers a request its own C++ frontend rejects with `exit(-1)`. That is not a
+     * Java throwable — no CrashLog entry, no uncaught handler, and past the 120 s stability mark not
+     * even a strike — so the in-flight stamp is the ONLY trace a read-aloud crash leaves.
+     */
+    @Test fun `an in-flight speech stamp from the previous lifetime is strike evidence`() {
+        val start = 1_770_000_000_000L
+        assertTrue(BootScribe.speechInFlightEvidence(stampWall = start + 5_000L, lastStartWall = start))
+        // whole-second stamps: slightly before the recorded start is still the same death
+        assertTrue(BootScribe.speechInFlightEvidence(stampWall = start - 1_000L, lastStartWall = start))
+        assertFalse(BootScribe.speechInFlightEvidence(stampWall = start - 10 * 60_000L, lastStartWall = start))
+        assertFalse(BootScribe.speechInFlightEvidence(stampWall = 0L, lastStartWall = start))
+        assertFalse(BootScribe.speechInFlightEvidence(stampWall = start, lastStartWall = 0L))
+    }
+
+    @Test fun `a cleared speech stamp reports nothing`() {
+        assertNull(BootScribe.speechDeathLine(chars = 0, voice = "aishell3-m", atWall = 1L, nowWall = 2L))
+    }
+
+    @Test fun `an uncleared speech stamp names the reply that killed the process`() {
+        val line = BootScribe.speechDeathLine(
+            chars = 412, voice = "aishell3-f", atWall = 1_000_000L, nowWall = 1_005_000L,
+        )
+        assertEquals("speech in flight at death: chars=412 voice=aishell3-f held=5s", line)
+    }
+
+    @Test fun `a stamp without a clock still names the speech`() {
+        val line = BootScribe.speechDeathLine(chars = 20, voice = "-", atWall = 0L, nowWall = 9_000L)
+        assertTrue(line.orEmpty(), line!!.contains("chars=20"))
+        assertTrue(line, line.contains("held=0s"))
     }
 
     @Test

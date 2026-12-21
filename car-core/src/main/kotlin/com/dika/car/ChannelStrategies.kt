@@ -76,6 +76,23 @@ enum class HvCurrentStrategy {
 }
 
 /**
+ * The state code `setBodyWindowCtrlState(area, state)` accepts on this firmware.
+ *
+ * The two vendors' own apps disagree, and which one a given firmware honours can only be settled
+ * on the car (Song Pro DM-i 2026-12-22: every WINDOW_* detent write answered rc=0 and moved
+ * nothing while the car's `getWindowOpenPercent` read 255 and `getWindowState` read 65535). The
+ * method channel is therefore parameterised here as data, so a configuration block can select the
+ * other encoding for field testing without a model branch in the channel code.
+ */
+enum class WindowStateEncoding {
+    /** The car's own WINDOW_* control detents (open full / close / half / breath) from the catalog dump. */
+    DETENT,
+
+    /** Plain BODYWORK_STATE_* open/closed (1 = open, 0 = closed) — the OEM reference implementations. */
+    BINARY,
+}
+
+/**
  * The behaviour variants a car can select between, resolved once with the profile.
  *
  * Core code reads these fields to pick an implementation; it never inspects the model. The
@@ -84,6 +101,7 @@ enum class HvCurrentStrategy {
  */
 data class ChannelStrategies(
     val windows: WindowStrategy = WindowStrategy.FID_POSITION,
+    val windowEncoding: WindowStateEncoding = WindowStateEncoding.DETENT,
     val tpms: TpmsSourceStrategy = TpmsSourceStrategy.TYRE_PREFERRED,
     val seatHeat: SeatHeatStrategy = SeatHeatStrategy.AUTO,
     val hvCurrent: HvCurrentStrategy = HvCurrentStrategy.FLOAT,

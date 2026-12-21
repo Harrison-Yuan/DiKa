@@ -769,6 +769,7 @@ object AppModule {
         com.dika.app.data.vehicle.WindowMethodChannel(
             helper, { fidCatalogManager.catalog }, windowChannelStore, ctx,
             strategy = { carProfile.profile.strategies.windows },
+            stateEncoding = { carProfile.profile.strategies.windowEncoding },
         )
 
     /** The wake microphone energy probe (wake breakthrough): the coexistence verdict for system-uid cars, fed by

@@ -18,7 +18,8 @@ object CarProfileFormat {
             "override=${profile.identity.overrideId ?: "(none)"}"
 
     fun strategiesLine(profile: CarProfile): String =
-        "strategies: windows=${profile.strategies.windows} tpms=${profile.strategies.tpms} " +
+        "strategies: windows=${profile.strategies.windows} " +
+            "windowEncoding=${profile.strategies.windowEncoding} tpms=${profile.strategies.tpms} " +
             "seatHeat=${profile.strategies.seatHeat} hvCurrent=${profile.strategies.hvCurrent}"
 
     fun capabilitiesLine(profile: CarProfile): String =
@@ -40,6 +41,6 @@ object CarProfileFormat {
 
     /** Stable machine-readable strategies string for the upload headers. */
     fun strategySummary(strategies: ChannelStrategies): String =
-        "windows=${strategies.windows},tpms=${strategies.tpms}," +
+        "windows=${strategies.windows},windowEncoding=${strategies.windowEncoding},tpms=${strategies.tpms}," +
             "seatHeat=${strategies.seatHeat},hvCurrent=${strategies.hvCurrent}"
 }

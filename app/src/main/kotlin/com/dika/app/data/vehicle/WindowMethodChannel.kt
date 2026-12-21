@@ -4,6 +4,7 @@ import android.util.Log
 import com.dika.app.data.nativestack.FidCatalog
 import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceArea
+import com.dika.car.WindowStateEncoding
 import com.dika.car.WindowStrategy
 
 /**
@@ -48,6 +49,14 @@ class WindowMethodChannel(
      * switch stays for cars the shipped blocks do not describe yet.
      */
     private val strategy: () -> WindowStrategy = { WindowStrategy.FID_POSITION },
+    /**
+     * The state code the firmware accepts for a pane command. [WindowStateEncoding.DETENT] is the
+     * firmware's own WINDOW_* grid; [WindowStateEncoding.BINARY] is 1 = open / 0 = closed. A
+     * configuration block picks it so the field can settle which encoding a given firmware honours
+     * without a model branch here (Song Pro DM-i, 2026-12-22: every detent write answered rc=0 and
+     * moved nothing, so the block selects BINARY for the next test round).
+     */
+    private val stateEncoding: () -> WindowStateEncoding = { WindowStateEncoding.DETENT },
 ) {
 
     /** Null until the probe ran. True = the daemon reported a callable write method. */
@@ -56,6 +65,17 @@ class WindowMethodChannel(
     /** The firmware declares getWindowState too — the read-back channel worth sampling on a pane
      *  the fid events never cover. Parsed from the probe line. */
     @Volatile private var readOk: Boolean = false
+
+    /** getWindowOpenPercent(area) (557): the position read the OEM reference implementations use,
+     *  and the only candidate feedback on a car whose getWindowState answers the link-error sentinel. */
+    @Volatile private var percentOk: Boolean = false
+
+    /** getWindowPermitState() (557): the car's own window-move permission (the driver's window-lock
+     *  switch). Read once per process and carried in every report — without it a side pane that
+     *  accepts every command and moves nothing is undiagnosable. */
+    @Volatile private var permitOk: Boolean = false
+
+    @Volatile private var permitState: Int? = null
 
     /** One-line description of the channel state, for the trace and the diagnostic dump. */
     @Volatile var status: String = "unprobed"
@@ -81,9 +101,13 @@ class WindowMethodChannel(
         val ok = info != null
         probeOk = ok
         readOk = info?.contains("read=true") == true
+        percentOk = info?.contains("percent=true") == true
+        permitOk = info?.contains("permit=true") == true
         status = if (ok) "probe: $info" else "probe: daemon absent"
-        Log.i(TAG, "window method: $status")
-        Trace.event(TraceArea.CAR, "window-method-probe", "ok" to ok, "info" to (info ?: "none"))
+        if (permitOk) permitState = runCatching { helper.windowMethodPermit() }.getOrNull()
+        Log.i(TAG, "window method: $status permit=$permitState")
+        Trace.event(TraceArea.CAR, "window-method-probe", "ok" to ok, "info" to (info ?: "none"),
+            "permit" to permitState)
         return ok
     }
 
@@ -107,6 +131,10 @@ class WindowMethodChannel(
      */
     fun stateOf(targetPercent: Int): Int? {
         val cat = catalog() ?: return null
+        if (stateEncoding() == WindowStateEncoding.BINARY) {
+            // Plain open/closed: half and vent have no code here and degrade to OPEN.
+            return cat.fidOf(if (targetPercent <= 0) STATE_CLOSED_SYMBOL else STATE_OPEN_SYMBOL)
+        }
         val ctrl = when {
             targetPercent <= 0 -> cat.fidOf(CTRL_CLOSE_SYMBOL)
             targetPercent <= 25 -> cat.fidOf(CTRL_VENT_SYMBOL)
@@ -122,33 +150,64 @@ class WindowMethodChannel(
             areaOf(pane) != null && stateOf(targetPercent) != null
 
     /** True once the daemon said the WINDOW_* control family resolved — which encoding went out. */
-    fun usesControlFamily(): Boolean = catalog()?.fidOf(CTRL_CLOSE_SYMBOL) != null
+    fun usesControlFamily(): Boolean =
+        stateEncoding() == WindowStateEncoding.DETENT && catalog()?.fidOf(CTRL_CLOSE_SYMBOL) != null
+
+    /** Family marker for the report line: which encoding this write went out in. */
+    private fun familyLabel(): String = when {
+        stateEncoding() == WindowStateEncoding.BINARY -> "binary"
+        usesControlFamily() -> "ctrl"
+        else -> "state"
+    }
 
     /**
-     * Send the detent for [targetPercent] to [pane]. Returns the raw method return code (0 and
-     * friends are the firmware's own acceptance semantics — logged, never reinterpreted), or null
-     * when nothing went out: not ready, daemon absent, or the call itself failed.
+     * Everything one dispatched method write learned. The firmware's acceptance code alone proved to
+     * be worthless as a verdict (Song Pro DM-i, 2026-12-21: `rc=0` on every pane, glass standing
+     * still), so the channel also carries what the method's OWN reads answered — and on a car where
+     * both reads are absent, "no feedback exists" is itself the answer the caller must report.
      */
-    suspend fun write(pane: WindowPane, targetPercent: Int): Int? {
+    data class Verdict(val rc: Int, val state: Int?, val percent: Int?)
+
+    /**
+     * Send the detent for [targetPercent] to [pane]. Null when nothing went out: not ready, daemon
+     * absent, or the call itself failed — the caller then keeps the fid write exactly as before.
+     * Every dispatched write is recorded for the auto-report with both read-backs and the car's
+     * window-permit state, because the verdict a driver gets must not depend on a stick.
+     */
+    suspend fun write(pane: WindowPane, targetPercent: Int): Verdict? {
         if (!readyFor(pane, targetPercent)) return null
         val area = areaOf(pane) ?: return null
         val state = stateOf(targetPercent) ?: return null
+        val name = pane.name.lowercase()
         val rc = runCatching { helper.windowMethodWrite(area, state) }.getOrNull()
-        Log.i(TAG, "window method write: pane=$pane target=$targetPercent area=$area " +
-            "state=$state rc=$rc")
-        Trace.event(TraceArea.CAR, "window-method-write", "pane" to pane.name.lowercase(),
-            "target" to targetPercent, "area" to area, "state" to state, "rc" to (rc ?: "none"))
-        record("write pane=${pane.name.lowercase()} target=$targetPercent area=$area state=$state " +
-            "rc=${rc ?: "none"} family=${if (usesControlFamily()) "ctrl" else "state"}")
-        // One read-back per dispatched write: on a pane the fid stream never covers, the method's
-        // own getWindowState value (raw, semantics still unknown) is the only candidate signal —
-        // the report carries it so the next build can decide whether to trust or drop it.
-        if (rc != null && readOk) {
-            val stateNow = runCatching { helper.windowMethodRead(area) }.getOrNull()
-            record("read pane=${pane.name.lowercase()} area=$area getWindowState=${stateNow ?: "none"}")
-        }
+        Log.i(TAG, "window method write: pane=$name target=$targetPercent area=$area " +
+            "state=$state rc=$rc permit=${permitState ?: "-"}")
+        Trace.event(TraceArea.CAR, "window-method-write", "pane" to name,
+            "target" to targetPercent, "area" to area, "state" to state, "rc" to (rc ?: "none"),
+            "permit" to permitState)
+        record("write pane=$name target=$targetPercent area=$area state=$state " +
+            "rc=${rc ?: "none"} family=${familyLabel()} " +
+            "permit=${permitState ?: "-"}")
+        val (stateNow, percent) = readBack(name, area, rc)
         maybeReport()
-        return rc
+        return rc?.let { Verdict(it, stateNow, percent) }
+    }
+
+    /**
+     * Read-backs of a dispatched write. On a pane the fid stream never covers, the method's own reads
+     * are the only candidate signal: getWindowState (raw, semantics unknown, 65535 on the Song Pro)
+     * and getWindowOpenPercent (557), which the OEM reference implementations treat as the position.
+     * Each is asked only when the probe says the firmware declares it, and both ride the report so the
+     * next build can decide whether to trust either — a read that never happened is never recorded as
+     * a read that answered nothing.
+     */
+    private suspend fun readBack(name: String, area: Int, rc: Int?): Pair<Int?, Int?> {
+        if (rc == null) return null to null
+        val state = if (readOk) runCatching { helper.windowMethodRead(area) }.getOrNull() else null
+        if (readOk) record("read pane=$name area=$area getWindowState=${state ?: "none"}")
+        val percent = if (percentOk) runCatching { helper.windowMethodPercent(area) }.getOrNull() else null
+        if (percentOk) record("percent pane=$name area=$area getWindowOpenPercent=${percent ?: "none"}")
+        return state to percent
     }
 
     /** One verdict line into the ring (capped), for the auto-report body. */
@@ -204,8 +263,9 @@ class WindowMethodChannel(
         val areas = SIDE_PANES.joinToString(" ") { pane ->
             "${pane.name.lowercase()}=${areaOf(pane) ?: "-"}"
         }
-        return "$status family=${if (usesControlFamily()) "ctrl" else "state"} " +
-            "states=${stateOf(100) ?: "-"}/${stateOf(0) ?: "-"} areas=$areas"
+        return "$status family=${familyLabel()} " +
+            "states=${stateOf(100) ?: "-"}/${stateOf(0) ?: "-"} areas=$areas " +
+            "percent_read=$percentOk permit=${permitState?.toString() ?: "-"}"
     }
 
     companion object {

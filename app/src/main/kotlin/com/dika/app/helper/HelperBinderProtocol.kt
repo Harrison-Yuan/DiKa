@@ -806,11 +806,14 @@ object HelperBinderProtocol {
 
     /**
      * Invoke one method-level window call (549). Request: [int op (WINDOW_METHOD_WRITE = 1:
-     * setBodyWindowCtrlState(area, state); WINDOW_METHOD_READ = 2: getWindowState(area)),
-     * int area, int state]. Reply: [int status (0 = the method ran, -1 = class/method absent,
-     * -2 = the invoke threw), int value (the raw method return), String detail]. The area and
-     * state numbers come from the firmware's own constants (catalog dump), never from guesses.
-     * An old daemon answers false → the app falls back to the fid path.
+     * setBodyWindowCtrlState(area, state); WINDOW_METHOD_READ = 2: getWindowState(area);
+     * WINDOW_METHOD_PERCENT = 3: getWindowOpenPercent(area); WINDOW_METHOD_PERMIT = 4:
+     * getWindowPermitState()), int area, int state]. Reply: [int status (0 = the method ran,
+     * -1 = class/method absent, -2 = the invoke threw), int value (the raw method return),
+     * String detail]. The area and state numbers come from the firmware's own constants
+     * (catalog dump), never from guesses. An old daemon answers false → the app falls back to the
+     * fid path, and an old daemon that never saw op 3/4 answers -1 ("method absent"), which the
+     * channel simply records as "no read-back on this car".
      */
     val TX_WINDOW_METHOD_CALL: Int = IBinder.FIRST_CALL_TRANSACTION + 82     // 83
 
@@ -841,6 +844,8 @@ object HelperBinderProtocol {
 
     const val WINDOW_METHOD_WRITE = 1
     const val WINDOW_METHOD_READ = 2
+    const val WINDOW_METHOD_PERCENT = 3
+    const val WINDOW_METHOD_PERMIT = 4
 
     const val GUARD_DISARM = 0
     const val GUARD_ARM = 1

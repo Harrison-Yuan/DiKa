@@ -288,12 +288,25 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
             val channel = windowMethod?.takeIf { it.enabled() }
             if (channel != null && target != null && pane != WindowPane.DRIVER) {
                 channel.probe()
-                val rc = channel.write(pane, target)
-                if (rc != null) {
+                val verdict = channel.write(pane, target)
+                if (verdict != null) {
+                    // 557: an accepted method call is NOT a moved window. On the car this channel
+                    // exists for, every write answered rc=0 and the glass never moved (Song Pro
+                    // DM-i, RAGJ76 2026-12-21), while both feedback reads the firmware offers —
+                    // getWindowState and the fid stream — answer the link-error sentinel or nothing.
+                    // Reporting success there is the exact "车窗谎报执行完成" class of bug, so the
+                    // verdict is honest: sent, unconfirmable. The driver hears 未确认, the audit row
+                    // carries the raw numbers, and the auto-report carries the permit state.
+                    val detail = "rc=${verdict.rc} getWindowState=${verdict.state ?: "absent"} " +
+                        "getWindowOpenPercent=${verdict.percent ?: "absent"}"
                     Log.i(TAG, "doWrite: action=$actionName value=$value went out as window method " +
-                        "pane=$pane target=$target rc=$rc (no readback exists on this channel)")
-                    logWrite(actionName, entry.dev, entry.writeFid, value, rc, true, "window_method", entry.validated)
-                    return Result.success(Unit)
+                        "pane=$pane target=$target $detail — no position feedback, unconfirmed")
+                    logWrite(actionName, entry.dev, entry.writeFid, value,
+                        verdict.percent ?: verdict.state ?: verdict.rc, false,
+                        "window_method_unconfirmed", entry.validated)
+                    return Result.failure(
+                        VehicleWriteError.Unconfirmed(actionName, "window method accepted ($detail)"),
+                    )
                 }
                 Log.i(TAG, "window method: ${pane.name.lowercase()} not dispatched (${channel.statusLine()}), " +
                     "keeping the fid write")

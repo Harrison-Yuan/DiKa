@@ -70,7 +70,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -351,6 +353,10 @@ class TrackingService : Service(), LocationListener {
         private const val GUIDANCE_GRANT_REARM_MS = 600_000L
         // After a listener rebind (#325): when to look whether the framework bound it.
         private const val NOTIF_REBIND_RECHECK_MS = 5_000L
+        // Wake-state auto-report beat: the wake loop's own flips (takeover landed, first frame,
+        // coexistence verdict) are not flows the service subscribes to, so the snapshot re-fires on
+        // this tick as well as on a profile publication or a switch. Uploads stay keyed on the state.
+        private const val WAKE_STATE_TICK_MS = 60_000L
 
         /** Per process, not per service instance: MAX_ATTEMPTS counts this process's rebinds (#325). */
         @Volatile private var notifListenerRebinder: com.dika.app.media.NotificationListenerRebinder? = null
@@ -616,26 +622,15 @@ class TrackingService : Service(), LocationListener {
         serviceScope.launch {
             kotlinx.coroutines.delay(com.dika.app.diagnostics.BootScribe.stableDelayMs())
             com.dika.app.diagnostics.BootScribe.markStable(this@TrackingService)
-            // Auto wake-state report (owner ask 2026-12-20): one snapshot per stable boot, so
-            // "迪卡听不见" is diagnosable without the UI or a stick.
-            val assistant = runCatching {
-                packageManager.getApplicationEnabledSetting(
-                    com.dika.app.data.vehicle.NativeAssistant.AUTOVOICE,
-                ).toString()
-            }.getOrDefault("?")
-            val choice = runCatching {
-                settingsRepository.getString(
-                    SettingsRepository.KEY_DISABLE_NATIVE_ASSISTANT, "")
-            }.getOrDefault("?")
-            val wakePref = voiceSettings.current().wakeWordEnabled
-            val windowLine = runCatching { windowMethod.statusLine() }.getOrDefault("?")
-            val micLine = runCatching { wakeWord.micProbeLine() }.getOrDefault("mic_probe ?")
-            com.dika.app.diagnostics.BootScribe.wakeSnapshot(
-                this@TrackingService,
-                "${wakeWord.debugLine()}\nassistant: system_setting=$assistant stored_choice=$choice " +
-                    "wake_pref=$wakePref\nwindow_method: $windowLine\n$micLine",
-            )
+            postWakeSnapshot()
         }
+        // Auto wake-state report (owner ask 2026-12-20): "迪卡听不见" must be diagnosable without the
+        // UI or a stick. One snapshot at stability was not enough (RAGJ76, 2026-12-21): the car
+        // profile publishes LATER than the 120 s mark — autoType and the powertrain verdict arrive
+        // with the fid catalog — so the only report on the site read `profile=-
+        // windows=FID_POSITION` next to a block that had already applied, and a switch the driver
+        // flips after boot never reached us at all. The same snapshot now re-fires on a state change.
+        serviceScope.launch { reportWakeState() }
         startLocationUpdates()
         registerWifiRestoreCallback()
         // HUD output resumes with the service on cars where the user enabled it.
@@ -1120,6 +1115,52 @@ class TrackingService : Service(), LocationListener {
         serviceScope.launch(Dispatchers.IO) {
             runCatching { File(filesDir, "vosk").deleteRecursively() }
         }
+    }
+
+    /**
+     * Re-posts the wake-state snapshot on every fact it contains: a car profile publication (the
+     * configuration block, autoType, the powertrain verdict — all of which can land after the
+     * 120-second stability mark), the driver flipping the wake switch, and a slow beat for the wake
+     * loop's own flips (a takeover that finally landed, the first microphone frame). [postWakeSnapshot]
+     * is idempotent per state — BootScribe keys the upload on the stable half of the snapshot, so a
+     * burst of profile revisions stays one report.
+     */
+    private suspend fun reportWakeState() {
+        val profile = carProfile.updates.map { Unit }
+        val wakeSwitch = voiceSettings.config.map { it.wakeWordEnabled }
+        val beat = kotlinx.coroutines.flow.flow {
+            while (true) {
+                delay(WAKE_STATE_TICK_MS)
+                emit(Unit)
+            }
+        }
+        merge(profile, wakeSwitch, beat).collect { postWakeSnapshot() }
+    }
+
+    /** The wake-state auto-report body: the loop line, the stock assistant's effective state, the
+     *  method window channel and the coexistence microphone verdict. */
+    private suspend fun postWakeSnapshot() {
+        val assistant = runCatching {
+            packageManager.getApplicationEnabledSetting(
+                com.dika.app.data.vehicle.NativeAssistant.AUTOVOICE,
+            ).toString()
+        }.getOrDefault("?")
+        val choice = runCatching {
+            settingsRepository.getString(SettingsRepository.KEY_DISABLE_NATIVE_ASSISTANT, "")
+        }.getOrDefault("?")
+        val wakePref = voiceSettings.current().wakeWordEnabled
+        val windowLine = runCatching { windowMethod.statusLine() }.getOrDefault("?")
+        val micLine = runCatching { wakeWord.micProbeLine() }.getOrDefault("mic_probe ?")
+        val profileLine = com.dika.app.car.CarProfileFormat.summary(carProfile.profile)
+        com.dika.app.diagnostics.BootScribe.wakeSnapshot(
+            this,
+            "${wakeWord.debugLine()}\nassistant: system_setting=$assistant stored_choice=$choice " +
+                "wake_pref=$wakePref\nwindow_method: $windowLine\n$micLine",
+            // The dedupe key: everything the report is a verdict ABOUT, with the counters — hit
+            // counts, frame energies — left out, or every tick would read as a new state.
+            "${wakeWord.stateKey()}|pref=$wakePref|assistant=$assistant|choice=$choice|" +
+                "window=$windowLine|mic=${wakeWord.micProbeStateKey()}|$profileLine",
+        )
     }
 
     /**

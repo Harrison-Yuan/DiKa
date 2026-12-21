@@ -68,6 +68,7 @@ object CarProfileMerge {
         }
         val strategies = base.strategies.copy(
             windows = block.windowStrategy ?: base.strategies.windows,
+            windowEncoding = block.windowEncoding ?: base.strategies.windowEncoding,
             tpms = block.tpmsStrategy ?: base.strategies.tpms,
             seatHeat = block.seatHeatStrategy ?: base.strategies.seatHeat,
             hvCurrent = block.hvCurrentStrategy ?: base.strategies.hvCurrent,

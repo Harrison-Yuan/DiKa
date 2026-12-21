@@ -672,6 +672,21 @@ interface HelperClient {
     suspend fun windowMethodRead(area: Int): Int?
 
     /**
+     * getWindowOpenPercent([area]) over TX_WINDOW_METHOD_CALL (557). The position read-back the
+     * method channel has never had: on the Song Pro DM-i every getWindowState answer was the 65535
+     * link-error sentinel, so a command that moved nothing still looked accepted. Null like
+     * [windowMethodWrite] — an old daemon or a firmware without the method answers null, and the
+     * channel then reports honestly that the pane has no feedback.
+     */
+    suspend fun windowMethodPercent(area: Int): Int? = null
+
+    /**
+     * getWindowPermitState() over TX_WINDOW_METHOD_CALL (557): the car's own permission to move
+     * windows (the driver's window-lock switch). Null when unreadable, like [windowMethodWrite].
+     */
+    suspend fun windowMethodPermit(): Int? = null
+
+    /**
      * Returns the windowing state of the top root task on the primary display via the daemon's
      * TX_GET_TOP_TASK handler (Q3 / F-3). Used by SplitSessionManager to detect when a foreign
      * fullscreen app has covered the active split session.
@@ -1314,6 +1329,12 @@ open class HelperClientImpl @Inject constructor(
 
     override suspend fun windowMethodRead(area: Int): Int? =
         windowMethodCall(HelperBinderProtocol.WINDOW_METHOD_READ, area, 0)
+
+    override suspend fun windowMethodPercent(area: Int): Int? =
+        windowMethodCall(HelperBinderProtocol.WINDOW_METHOD_PERCENT, area, 0)
+
+    override suspend fun windowMethodPermit(): Int? =
+        windowMethodCall(HelperBinderProtocol.WINDOW_METHOD_PERMIT, 0, 0)
 
     /** status 0 = the daemon ran the method; the raw return code travels in `value`. Any other
      *  answer (absent class/method, threw, no reply, old daemon) is null — the fid path stays. */

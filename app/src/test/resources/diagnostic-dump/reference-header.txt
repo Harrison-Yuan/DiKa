@@ -57,7 +57,7 @@ hybrid table: source=constants resolved: 7 const, 0 catalog, 0 rejected, 1 no-sy
 car_autotype=? source=none
 --- car profile ---
 identity: autoType=? powertrain=UNKNOWN override=(none)
-strategies: windows=FID_POSITION tpms=TYRE_PREFERRED seatHeat=AUTO hvCurrent=FLOAT
+strategies: windows=FID_POSITION windowEncoding=DETENT tpms=TYRE_PREFERRED seatHeat=AUTO hvCurrent=FLOAT
 capabilities: THEME_DAY_NIGHT_READ,TPMS_IDS,WINDOW_FID_POSITION
 override applied: (none)
 override skipped: (none)

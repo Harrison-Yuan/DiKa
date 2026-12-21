@@ -109,7 +109,7 @@ class LogUploaderTest {
         assertEquals("song-pro-dmi", recorded.getHeader("X-Car-Profile"))
         assertEquals("qti/trinket/trinket:10/abc", recorded.getHeader("X-Car-Fingerprint"))
         assertEquals(
-            "windows=METHOD_AREA,tpms=TYRE_PREFERRED,seatHeat=AUTO,hvCurrent=CAN_INT",
+            "windows=METHOD_AREA,windowEncoding=DETENT,tpms=TYRE_PREFERRED,seatHeat=AUTO,hvCurrent=CAN_INT",
             recorded.getHeader("X-Car-Strategies"),
         )
     }

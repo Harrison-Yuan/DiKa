@@ -44,6 +44,23 @@ class WakeMicProbeTest {
         assertTrue(probe.statusLine(), probe.statusLine().contains("verdict=A_live"))
     }
 
+    /**
+     * 557: the wake-state auto-report keys on this line, not on [WakeMicProbe.statusLine]. Frames,
+     * energy and the verdict's frame count move every 100 ms — keying the upload on them would make
+     * every tick look like a new state and bury the site in identical reports.
+     */
+    @Test fun `the state key ignores the counters that move on their own`() {
+        val (probe, _) = probeAt()
+        probe.setCoexist(true)
+        val before = probe.stateKey()
+        repeat(40) { probe.observe(frame(0)) }
+        assertEquals("quiet frames alone are not a state change", before, probe.stateKey())
+        probe.noteWake()
+        assertTrue("a wake hit IS a state", probe.stateKey() != before)
+        probe.setCoexist(false)
+        assertTrue("leaving coexistence IS a state", probe.stateKey().startsWith("coexist=false"))
+    }
+
     @Test fun `a wake hit proves A even when every frame was silent`() {
         val (probe, _) = probeAt()
         probe.setCoexist(true)

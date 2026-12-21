@@ -394,13 +394,23 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
         return present
     }
 
+    /**
+     * The stable half of the wake state: what the loop is doing right now, without the counters that
+     * move on their own. This is what an auto-report compares between two attempts — a snapshot must
+     * re-fire when the loop starts listening or flips to coexistence, not every time it counts a hit.
+     */
+    internal fun stateKey(): String =
+        "listening=$streamOpen takeover=$takeoverHeld guard=$guardArmed coexist=$coexistHeld reason=$reason"
+
     /** One line for the diagnostic dump: what the wake loop is doing, and if not, why. */
     internal fun debugLine(): String =
-        "wake_word: listening=$streamOpen takeover=$takeoverHeld guard=$guardArmed coexist=$coexistHeld " +
-            "wakes=$wakes blocked=${detector?.blockedCount ?: 0} reason=$reason"
+        "wake_word: ${stateKey()} wakes=$wakes blocked=${detector?.blockedCount ?: 0}"
 
     /** The coexistence energy verdict, for the wake snapshot and the diagnostic dump (wake breakthrough). */
     internal fun micProbeLine(): String = micProbe.statusLine()
+
+    /** The stable half of the mic verdict, for the snapshot's dedupe key. */
+    internal fun micProbeStateKey(): String = micProbe.stateKey()
 
     companion object {
         private const val TAG = "WakeWord"

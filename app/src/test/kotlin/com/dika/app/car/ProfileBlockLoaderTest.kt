@@ -7,6 +7,7 @@ import com.dika.car.CarIdentity
 import com.dika.car.CarProfile
 import com.dika.car.CarProfileMerge
 import com.dika.car.Powertrain
+import com.dika.car.WindowStateEncoding
 import com.dika.car.WindowStrategy
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -50,6 +51,7 @@ class ProfileBlockLoaderTest {
 
         assertEquals(listOf("song-pro-dmi"), merged.applied)
         assertEquals(WindowStrategy.METHOD_AREA, merged.profile.strategies.windows)
+        assertEquals(WindowStateEncoding.BINARY, merged.profile.strategies.windowEncoding)
         assertTrue(Capability.WINDOW_METHOD_CHANNEL in merged.profile.capabilities)
         assertTrue(Capability.HYBRID_POWERTRAIN in merged.profile.capabilities)
         assertFalse(Capability.WINDOW_FID_POSITION in merged.profile.capabilities)

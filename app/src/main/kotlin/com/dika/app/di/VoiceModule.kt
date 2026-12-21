@@ -13,6 +13,7 @@ import com.dika.app.data.remote.HttpPrewarm
 import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.data.settings.voiceSettingsStore
 import com.dika.app.data.vehicle.HelperClient
+import com.dika.app.diagnostics.BootScribe
 import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceArea
 import com.dika.app.helper.HelperBinderProtocol
@@ -167,6 +168,26 @@ object VoiceModule {
         Trace.event(TraceArea.NET, what, *fields.toTypedArray())
     }
 
+    /**
+     * The only event bridged outside the trace: sherpa-onnx answers a request its C++ frontend
+     * rejects with `exit(-1)`, which ends the process with no Java throwable, so CrashLog, the
+     * uncaught handler and the young-death watchdog all report a clean boot (owner report
+     * 2026-12-21: a read-aloud agent reply closing DiKa, `deaths=0`, no bootreport). The pair
+     * [BootScribe.noteSpeechBegin] / [BootScribe.noteSpeechDone] leaves an on-disk in-flight stamp
+     * instead, which the next start prints into its boot report and uploads.
+     */
+    private fun speechWatchdog(context: Context) = TtsTelemetry { what, fields ->
+        when (what) {
+            "speech-begin" -> BootScribe.noteSpeechBegin(
+                context,
+                fields.firstOrNull { it.first == "chars" }?.second as? Int ?: 0,
+                fields.firstOrNull { it.first == "voice" }?.second as? String ?: "-",
+            )
+            "speech-end" -> BootScribe.noteSpeechDone(context)
+            else -> Unit
+        }
+    }
+
     /** Direct offline-engine builder, kept as a non-Hilt entry point for the Android 10 head-unit tests. */
     fun provideContinuousAsr(mm: AsrModelManager, guard: ModelLoadGuard): ContinuousAsr =
         SherpaAsrEngine(
@@ -239,6 +260,7 @@ object VoiceModule {
             loadGuard = ttsGuard,
             voiceLanguage = { VoiceLanguage.fromCode(voiceSettings.config.value.language.value) },
             legacyHeadUnit = { LegacyHeadUnit.isAndroid10 },
+            telemetry = speechWatchdog(ctx),
         )
         // Tells the driver why the online voice went quiet, once per voice and reason.
         val failureNotifier = OnlineTtsFailureNotifier { kind, spokenOffline ->
