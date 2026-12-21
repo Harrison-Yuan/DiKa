@@ -1,6 +1,7 @@
 package com.dika.app.data.push
 
-import com.dika.app.data.nativestack.FidAddresses
+import com.dika.app.car.AppCarProfileSource
+import com.dika.app.data.nativestack.profileWithConstants
 import com.dika.app.data.vehicle.HelperClient
 import com.dika.app.helper.push.FID_PUSH_OK
 import com.dika.app.helper.push.FidPushResult
@@ -25,13 +26,14 @@ class FidPushChannelTest {
 
     private val helper: HelperClient = mockk(relaxed = true)
     private lateinit var channel: FidPushChannel
+    private lateinit var source: AppCarProfileSource
 
     private fun okTable(subs: List<FidPushSub>) =
         subs.map { FidPushResult(it.fid, it.device, FID_PUSH_OK) }
 
     @Before fun setUp() {
-        FidAddresses.resetToConstants()
-        channel = FidPushChannel(helper)
+        source = profileWithConstants()
+        channel = FidPushChannel(helper, source)
     }
 
     @Test fun `a fresh daemon is subscribed with the whole wave`() = runTest {
@@ -42,8 +44,8 @@ class FidPushChannelTest {
 
         assertEquals(FidPushApplier.PUSH_FIELDS.size, captured.captured.size)
         val turnSignal = captured.captured[FidPushApplier.PUSH_FIELDS.indexOf("turnSignal")]
-        assertEquals(FidAddresses.fid("turnSignal"), turnSignal.fid)
-        assertEquals(FidAddresses.device("turnSignal"), turnSignal.device)
+        assertEquals(source.profile.reads.fid("turnSignal"), turnSignal.fid)
+        assertEquals(source.profile.reads.device("turnSignal"), turnSignal.device)
         assertEquals(FidPushApplier.PUSH_FIELDS.size, channel.results.size)
         assertEquals(1, channel.resubscribes)
     }
@@ -85,7 +87,7 @@ class FidPushChannelTest {
         val lines = channel.diagnosticsSnapshot()
 
         assertEquals("subscribed=${FidPushApplier.PUSH_FIELDS.size} ok=${FidPushApplier.PUSH_FIELDS.size} failed=0", lines.first())
-        assertTrue(lines.any { it.startsWith("turnSignal ${FidAddresses.fid("turnSignal")} dev=1004 OK") })
+        assertTrue(lines.any { it.startsWith("turnSignal ${source.profile.reads.fid("turnSignal")} dev=1004 OK") })
         assertTrue(lines.contains("callback: dead deliver errors=3"))
         assertTrue(lines.contains("delivery: packets=0 events=0 coalesced=0"))
         assertTrue(lines.contains("resubscribes=1"))

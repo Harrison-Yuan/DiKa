@@ -15,11 +15,11 @@ import android.net.Uri
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.test.core.app.ApplicationProvider
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.car.CarPresetId
 import com.dika.app.data.car.CustomPhotoDownscaler
 import com.dika.app.data.car.DashboardBackgroundStore
 import com.dika.app.data.car.DashboardBgMode
-import com.dika.app.data.dtc.CarAutoType
 import com.dika.app.data.local.LocalePreferences
 import com.dika.app.data.vehicle.HelperClient
 import com.dika.app.ui.settings.AppearanceViewModel
@@ -68,7 +68,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * R1-07 (SplitPillView Light vs Dark colors via splitPillColors),
  * R1-09 (CustomPhotoDownscaler.importFromFile EXIF orientation & bounded streaming),
  * R1-10 (DashboardBackgroundStore serialized import vs mode switch/clear & concurrent imports),
- * R1-11 (DashboardBackgroundStore late CarAutoType.detected observation),
+ * R1-11 (DashboardBackgroundStore late car identity observation),
  * R1-13 (dashboardHeaderStatus ONLINE / DATA_OFFLINE / OFFLINE),
  * Read 2 #3 (dead carTint / photoScrim / dayNightDecision removed).
  */
@@ -86,7 +86,6 @@ class CodexR1Batch2ThemeAndBgTest {
     fun setUp() {
         savedUiMode = app.resources.configuration.uiMode
         clearPrefsAndFiles()
-        resetCarAutoType()
     }
 
     @After
@@ -101,7 +100,6 @@ class CodexR1Batch2ThemeAndBgTest {
         activeScopes.clear()
         setAppNightMode(savedUiMode)
         clearPrefsAndFiles()
-        resetCarAutoType()
     }
 
     private fun clearPrefsAndFiles() {
@@ -126,22 +124,6 @@ class CodexR1Batch2ThemeAndBgTest {
         controller.stop()
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun resetCarAutoType() {
-        val clazz = CarAutoType::class.java
-        clazz.getDeclaredField("known").apply {
-            isAccessible = true
-            set(CarAutoType, null)
-        }
-        clazz.getDeclaredField("source").apply {
-            isAccessible = true
-            set(CarAutoType, "none")
-        }
-        val detectedField = clazz.getDeclaredField("_detected").apply { isAccessible = true }
-        val flow = detectedField.get(CarAutoType) as MutableStateFlow<Int?>
-        flow.value = null
-    }
-
     private suspend fun waitUntil(timeoutMs: Long = 3_500L, condition: () -> Boolean): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
@@ -163,7 +145,7 @@ class CodexR1Batch2ThemeAndBgTest {
             val helperClient = mockk<HelperClient>(relaxed = true)
             coEvery { helperClient.readBatch(any()) } coAnswers { fidGate.await() }
 
-            val controller = ThemeModeController(app, LocalePreferences(app), helperClient)
+            val controller = ThemeModeController(app, LocalePreferences(app), helperClient, AppCarProfileSource())
                 .also { startedControllers += it }
             controller.start(newScope())
 
@@ -193,7 +175,7 @@ class CodexR1Batch2ThemeAndBgTest {
         val helperClient = mockk<HelperClient>(relaxed = true)
         coEvery { helperClient.readBatch(any()) } returns null
 
-        val controller = ThemeModeController(app, LocalePreferences(app), helperClient)
+        val controller = ThemeModeController(app, LocalePreferences(app), helperClient, AppCarProfileSource())
             .also { startedControllers += it }
         controller.start(newScope())
         runBlocking {
@@ -256,7 +238,7 @@ class CodexR1Batch2ThemeAndBgTest {
             val helperClient = mockk<HelperClient>(relaxed = true)
             coEvery { helperClient.readBatch(any()) } returns null
 
-            val controller = ThemeModeController(app, LocalePreferences(app), helperClient)
+            val controller = ThemeModeController(app, LocalePreferences(app), helperClient, AppCarProfileSource())
                 .also { startedControllers += it }
             controller.start(newScope())
 
@@ -441,7 +423,7 @@ class CodexR1Batch2ThemeAndBgTest {
     @Test
     fun `R1-10 in-flight importCustomPhoto does not overwrite mode switches or resurrect cleared photo`() =
         runBlocking {
-            val store = DashboardBackgroundStore(app)
+            val store = DashboardBackgroundStore(app, AppCarProfileSource())
             val pngBytes = syntheticPngBytes(120, 80)
 
             runBlockedImportThen(store, "content://test.dika.bg/photo1", pngBytes) { store.setAutoMode() }
@@ -493,7 +475,7 @@ class CodexR1Batch2ThemeAndBgTest {
     @Test
     fun `R1-10 concurrent custom photo imports never corrupt via shared tmp and latest generation wins`() =
         runBlocking {
-            val store = DashboardBackgroundStore(app)
+            val store = DashboardBackgroundStore(app, AppCarProfileSource())
             val landscapeBytes = syntheticPngBytes(160, 80)
             val portraitBytes = syntheticPngBytes(80, 160)
 
@@ -538,22 +520,24 @@ class CodexR1Batch2ThemeAndBgTest {
             assertFalse("No leftover .tmp files allowed", leftoverTmp)
         }
 
-    // ── R1-11: DashboardBackgroundStore observes CarAutoType.detected ────────
+    // ── R1-11: DashboardBackgroundStore observes the profile identity ────────
 
     @Test
-    fun `R1-11 DashboardBackgroundStore automatically observes late CarAutoType detected updates`() =
+    fun `R1-11 DashboardBackgroundStore automatically observes late profile identity updates`() =
         runBlocking {
-            assertNull(CarAutoType.detected.value)
+            val profile = AppCarProfileSource()
+            assertNull(profile.profile.identity.autoType)
             assertNull(LocalePreferences(app).getLastDetectedAutoType())
 
-            val store = DashboardBackgroundStore(app)
+            val store = DashboardBackgroundStore(app, profile)
             assertNull(store.state.value.detectedAutoType)
 
             val helper = mockk<HelperClient>(relaxed = true)
             coEvery { helper.readBatch(any()) } returns listOf(0 to 260)
 
-            assertEquals(260, CarAutoType.read(helper))
-            assertEquals(260, CarAutoType.detected.value)
+            val reader = com.dika.app.data.dtc.CarAutoTypeReader(helper, profile)
+            assertEquals(260, reader.read())
+            assertEquals(260, profile.profile.identity.autoType)
 
             assertTrue(
                 "DashboardBackgroundStore must update detectedAutoType=260 automatically",

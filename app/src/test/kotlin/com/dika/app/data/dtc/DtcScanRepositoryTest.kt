@@ -2,8 +2,8 @@ package com.dika.app.data.dtc
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.loop.TimedSnapshot
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.remote.diParsData
 import com.dika.app.data.vehicle.HelperClient
 import com.dika.app.helper.dtc.DtcAddressResult
@@ -44,6 +44,9 @@ class DtcScanRepositoryTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val prefs = context.getSharedPreferences("dtc_scan", Context.MODE_PRIVATE)
 
+    /** The car the repository resolves gear/speed through; the coVerify expectations read the same table. */
+    private val profile = AppCarProfileSource()
+
     private val helper = mockk<HelperClient>()
 
     private var startReply: Int? = 0
@@ -72,6 +75,9 @@ class DtcScanRepositoryTest {
         serviceRunning = { true },
         elapsedNow = { 100_000L },
         wallNow = { wall },
+        gearAddress = { profile.profile.read("gear").address },
+        speedAddress = { profile.profile.read("speed").address },
+        autoType = { null },
     )
 
     private suspend fun TestScope.finishScan(r: DtcScanRepository) {
@@ -105,7 +111,7 @@ class DtcScanRepositoryTest {
         val r = repo(this)
         r.start()
         runCurrent()
-        val gearAddress = FidAddresses.of("gear")
+        val gearAddress = profile.profile.read("gear").address
         coVerify(exactly = 1) { helper.dtcScanStart(gearAddress.device, gearAddress.fid) }
         assertEquals(DtcScanPhase.SCANNING, r.state.value.phase)
         assertEquals(38, r.state.value.total)

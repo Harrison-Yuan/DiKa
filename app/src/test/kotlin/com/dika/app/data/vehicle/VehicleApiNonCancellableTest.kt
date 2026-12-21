@@ -1,7 +1,10 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.local.dao.VehicleWriteLogDao
+import com.dika.car.BuiltinWrites
+import com.dika.car.WriteTable
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
@@ -27,10 +30,10 @@ class VehicleApiNonCancellableTest {
     private val helper: HelperClient = mockk()
     private val writeLogDao: VehicleWriteLogDao = mockk(relaxed = true)
 
-    private val allowlist = WriteAllowlist(
-        (WriteAllowlist.LIVE_VALIDATED + WriteAllowlist.CANDIDATE_UNVALIDATED)
-            .associateBy { it.actionName.lowercase() }
+    private val writes = WriteTable.build(
+        BuiltinWrites.LIVE_VALIDATED + BuiltinWrites.CANDIDATE_UNVALIDATED
     )
+    private val profile = AppCarProfileSource().apply { publishWrites(writes) }
 
     private val seatStore = object : SeatChannelStore {
         override fun winner() = SeatChannel.UNKNOWN
@@ -46,7 +49,7 @@ class VehicleApiNonCancellableTest {
         override fun setCtrlCandidateAtMs(ts: Long) {}
     }
 
-    private val api: VehicleApi = VehicleApiImpl(autoservice, helper, allowlist, writeLogDao, seatStore, windowStore)
+    private val api: VehicleApi = VehicleApiImpl(autoservice, helper, writeLogDao, seatStore, windowStore, carProfile = profile)
 
     /**
      * Composite window command (后排车窗全开 = rear windows fully open) fans out to two
@@ -56,8 +59,8 @@ class VehicleApiNonCancellableTest {
      * complete before the cancellation is observed.
      */
     @Test fun `composite write completes both sub-writes even when calling job is cancelled after first write starts`() = runTest {
-        val rl = allowlist.find("window_rear_left_open")!!
-        val rr = allowlist.find("window_rear_right_open")!!
+        val rl = writes.find("window_rear_left_open")!!
+        val rr = writes.find("window_rear_right_open")!!
         val writeCount = AtomicInteger(0)
 
         // Gate: lets the test cancel the dispatch job while the first write is in progress.
@@ -94,8 +97,8 @@ class VehicleApiNonCancellableTest {
      * job between the two writes must not leave the seat with heat on but level unset.
      */
     @Test fun `seat write completes both switch and level writes even when calling job is cancelled between them`() = runTest {
-        val sw = allowlist.find("driver_seat_heat_switch")!!
-        val lv = allowlist.find("driver_seat_heat_level")!!
+        val sw = writes.find("driver_seat_heat_switch")!!
+        val lv = writes.find("driver_seat_heat_level")!!
         val writeCount = AtomicInteger(0)
 
         val switchWriteInProgress = CompletableDeferred<Unit>()

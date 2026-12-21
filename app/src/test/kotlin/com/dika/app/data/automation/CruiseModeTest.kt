@@ -2,12 +2,12 @@ package com.dika.app.data.automation
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.local.dao.RuleDao
 import com.dika.app.data.local.dao.RuleLogDao
 import com.dika.app.data.local.entity.ActionDef
 import com.dika.app.data.local.entity.RuleEntity
 import com.dika.app.data.local.entity.TriggerDef
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.push.FidPushApplier
 import com.dika.app.data.push.FidPushChannel
 import com.dika.app.data.remote.DiParsData
@@ -24,9 +24,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -40,13 +38,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [33])
 class CruiseModeTest {
 
-    @Before fun setUp() {
-        FidAddresses.resetToConstants()
-    }
-
-    @After fun tearDown() {
-        FidAddresses.resetToConstants()
-    }
+    /** Every case builds its own car, so no address state can leak between tests. */
+    private val profile = AppCarProfileSource()
 
     private fun cruiseTrigger(operator: String = "==", value: String = "1") = TriggerDef(
         param = "cruise_active",
@@ -129,13 +122,13 @@ class CruiseModeTest {
         coEvery { helper.pushSubscribe(any(), capture(subs)) } answers {
             subs.captured.map { FidPushResult(it.fid, it.device, FID_PUSH_OK) }
         }
-        val channel = FidPushChannel(helper)
+        val channel = FidPushChannel(helper, profile)
         channel.resubscribe("binder accepted") { null }
 
         val field = checkNotNull(channel.fieldFor(852492340)) {
             "fid 852492340 must be mapped in FidMap for push subscription"
         }
-        val patched = FidPushApplier.apply(diParsData(), field, intValue = 3, doubleValue = 0.0)
+        val patched = FidPushApplier.apply(diParsData(), profile.profile, field, intValue = 3, doubleValue = 0.0)
         assertEquals(3, patched?.cruiseMode)
     }
 }

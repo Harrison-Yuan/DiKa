@@ -4,7 +4,7 @@ import com.dika.app.data.autoservice.FidRegistry.TX_GET_INT
 import com.dika.app.data.nativestack.VehicleKindDetector
 import com.dika.app.data.vehicle.BatchReadItem
 import com.dika.app.data.vehicle.BatteryPreheatChannel
-import com.dika.app.data.vehicle.WriteAllowlist
+import com.dika.car.WriteConstants
 import com.dika.app.util.readSystemProperty
 
 /**
@@ -15,16 +15,16 @@ import com.dika.app.util.readSystemProperty
  */
 internal object BatteryPreheatDiagnostics {
 
-    private const val DEV = WriteAllowlist.BATTERY_PREHEAT_DEV
+    private const val DEV = WriteConstants.BATTERY_PREHEAT_DEV
     private const val CAR_DEV = VehicleKindDetector.DEV
 
     /** Printed label to (dev, fid), all tx=5, in print order. */
     private val FIDS: List<Pair<String, Pair<Int, Int>>> = listOf(
-        "config" to (DEV to WriteAllowlist.BATTERY_PREHEAT_CONFIG_FID),     // 0 = fitted
-        "permit" to (DEV to WriteAllowlist.BATTERY_PREHEAT_PERMIT_FID),     // 0 = the car lets it start
-        "status" to (DEV to WriteAllowlist.BATTERY_PREHEAT_STATUS_FID),     // 1 = heating, 2 = finished
-        "gun" to (DEV to WriteAllowlist.CHARGE_GUN_STATE_FID),              // 2, 3, 4 = connected
-        "heat_power" to (DEV to WriteAllowlist.BATTERY_HEATING_POWER_FID),  // raw
+        "config" to (DEV to WriteConstants.BATTERY_PREHEAT_CONFIG_FID),     // 0 = fitted
+        "permit" to (DEV to WriteConstants.BATTERY_PREHEAT_PERMIT_FID),     // 0 = the car lets it start
+        "status" to (DEV to WriteConstants.BATTERY_PREHEAT_STATUS_FID),     // 1 = heating, 2 = finished
+        "gun" to (DEV to WriteConstants.CHARGE_GUN_STATE_FID),              // 2, 3, 4 = connected
+        "heat_power" to (DEV to WriteConstants.BATTERY_HEATING_POWER_FID),  // raw
         "hev" to (CAR_DEV to VehicleKindDetector.MILEAGE_HEV_FID),          // 1048575 = a pure EV
         "fuel" to (CAR_DEV to VehicleKindDetector.FUEL_PERCENT_FID),        // raw
     )

@@ -1,8 +1,11 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.local.dao.VehicleWriteLogDao
 import com.dika.app.data.local.entity.VehicleWriteLogEntity
+import com.dika.car.BuiltinWrites
+import com.dika.car.WriteConstants
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -16,7 +19,7 @@ import org.junit.Test
 /** dispatch() sends every drive mode command through DriveModeChannel on the dev=1023 carve-out. */
 class VehicleApiDriveModeTest {
     private val helper: HelperClient = mockk()
-    private val allowlist = WriteAllowlist.loadProduction { "{}" }
+    private val writes = BuiltinWrites.loadProduction { "{}" }
     private val seatStore = object : SeatChannelStore {
         override fun winner() = SeatChannel.UNKNOWN
         override fun setWinner(channel: SeatChannel) = Unit
@@ -35,11 +38,12 @@ class VehicleApiDriveModeTest {
     private val autoservice = mockk<AutoserviceClient>(relaxed = true).also {
         coEvery { it.getFloat(1013, any()) } answers { kmh }
     }
+    private val profile = AppCarProfileSource().apply { publishWrites(writes) }
     private val impl = VehicleApiImpl(
-        autoservice, helper, allowlist,
+        autoservice, helper,
         dao, seatStore, windowStore,
-    )
-    private val target = WriteAllowlist.DRIVE_MODE_TARGET_FID
+        carProfile = profile)
+    private val target = WriteConstants.DRIVE_MODE_TARGET_FID
 
     private fun verdictRow() = audit.single { it.error?.startsWith("verdict=") == true }
 

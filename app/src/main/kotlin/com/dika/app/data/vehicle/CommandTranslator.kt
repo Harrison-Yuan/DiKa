@@ -13,7 +13,7 @@ data class SeatCommand(val group: SeatGroup, val level: Int)
  * (same vocabulary). Some callers historically prefixed "迪加"; that prefix is stripped
  * here if present.
  *
- * Crowd validation strategy: actions not present here OR not in WriteAllowlist will
+ * Crowd validation strategy: actions not present here OR not in the builtin write table will
  * fail-soft at dispatch(). User files issue → we add the mapping in a follow-up.
  *
  * Window aggregates (车窗全开/关闭/半开/通风, 前排/后排车窗全开/关闭/半开/通风) fan out per door —
@@ -24,7 +24,7 @@ data class SeatCommand(val group: SeatGroup, val level: Int)
  * Interior/cabin light (打开/关闭车内灯), ambient light (氛围灯打开/关闭), DRL
  * (打开/关闭日行灯) and mirror heat = rear-window defrost (后视镜加热/关闭后视镜加热)
  * route to LIVE_VALIDATED entries on dev=1023/1004/1000 — the channel D+ used via
- * BYDAutoSettingDevice. dev=1023/1004 are carved out per-fid in WriteAllowlist.
+ * BYDAutoSettingDevice. dev=1023/1004 are carved out per-fid in WritePolicy.
  * All four groups validated on Leopard 3 2026-05-29 (write+readback snap).
  *
  * Drive modes (ECO模式 = the old D+ string, 普通模式, 运动模式, 雪地模式 …) write the

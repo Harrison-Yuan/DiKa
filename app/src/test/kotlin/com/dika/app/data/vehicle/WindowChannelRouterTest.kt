@@ -1,9 +1,8 @@
 package com.dika.app.data.vehicle
 
-import com.dika.app.data.nativestack.FidAddress
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.nativestack.FidMap
-import com.dika.app.data.nativestack.ResolvedFidTable
+import com.dika.app.data.nativestack.tableOf
+import com.dika.car.FidAddress
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -70,8 +69,6 @@ class WindowChannelRouterTest {
             return answers[fid]
         }
     }
-
-    @After fun restoreConstants() = FidAddresses.resetToConstants()
 
     private fun router(helper: HelperClient, store: WindowChannelStore, clock: () -> Long = { BASE_MS }) =
         WindowChannelRouter(helper, store, clock)
@@ -471,14 +468,18 @@ class WindowChannelRouterTest {
     /** The probe picks the WRITE family, and write fids are not catalog-resolved, so it must
      *  read the compiled constant even when the catalog moved that address for telemetry. */
     @Test fun `probe reads the compiled constant when the catalog moved the address`() = runTest {
-        val moved = FidMap.all.associate { entry ->
-            entry.field to if (entry.field == "windowFL") {
-                FidAddress(entry.device, entry.fid + 1)
-            } else {
-                FidAddress(entry.device, entry.fid)
-            }
-        }
-        FidAddresses.install(ResolvedFidTable(moved, emptyList(), "test"))
+        val moved = tableOf(
+            *FidMap.all.map { entry ->
+                entry.field to if (entry.field == "windowFL") {
+                    FidAddress(entry.device, entry.fid + 1)
+                } else {
+                    FidAddress(entry.device, entry.fid)
+                }
+            }.toTypedArray(),
+        )
+        // The premise the old global install implied: the resolved table really does point
+        // windowFL somewhere else than the compiled constant the probe must keep using.
+        assertTrue("catalog table must move windowFL", moved.fid("windowFL") != FL_FID)
         val helper = CountingHelper(PERCENT_FIDS.associateWith { 40L })
         val store = FakeStore()
 

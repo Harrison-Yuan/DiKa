@@ -2,12 +2,12 @@ package com.dika.app.data.push
 
 import android.os.IBinder
 import android.os.Parcel
-import com.dika.app.data.nativestack.FidAddress
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.nativestack.FidCatalog
 import com.dika.app.data.nativestack.FidMap
-import com.dika.app.data.nativestack.ResolvedFidTable
+import com.dika.app.data.nativestack.profileWithConstants
+import com.dika.app.data.nativestack.tableOf
 import com.dika.app.data.vehicle.HelperClient
+import com.dika.car.FidAddress
 import com.dika.app.diagnostics.TraceRecorder
 import com.dika.app.helper.HelperBinderProtocol
 import com.dika.app.helper.push.FID_PUSH_NOT_IN_FEATURE_MAP
@@ -27,7 +27,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -53,22 +52,18 @@ class PushStateTraceTest {
     private val subs = slot<List<FidPushSub>>()
     private val binder = slot<IBinder>()
     private lateinit var channel: FidPushChannel
+    private val source = profileWithConstants()
 
     /** Every fid accepted except the ones listed. */
     private var refused: Set<Int> = emptySet()
 
     @Before fun setUp() {
-        FidAddresses.resetToConstants()
-        channel = FidPushChannel(helper)
+        channel = FidPushChannel(helper, source)
         coEvery { helper.pushSubscribe(capture(binder), capture(subs)) } answers {
             subs.captured.map {
                 FidPushResult(it.fid, it.device, if (it.fid in refused) FID_PUSH_NOT_IN_FEATURE_MAP else FID_PUSH_OK)
             }
         }
-    }
-
-    @After fun tearDown() {
-        FidAddresses.resetToConstants()
     }
 
     private fun events() = trace.events().map { it.replace(ID, "").replace(SPACES, " ") }
@@ -90,7 +85,7 @@ class PushStateTraceTest {
     @Test fun `the ADAS states the catalog confirms ride after the FidMap wave, on the ADAS device`() = runTest {
         channel.resubscribe("binder accepted") { CATALOG }
 
-        val wave = FidPushApplier.PUSH_FIELDS.map { FidPushSub(FidAddresses.fid(it), FidAddresses.device(it)) }
+        val wave = FidPushApplier.PUSH_FIELDS.map { FidPushSub(source.profile.reads.fid(it), source.profile.reads.device(it)) }
         assertEquals(wave, subs.captured.take(wave.size))
         assertEquals(ADAS.keys.map { FidPushSub(it, 1038) }, subs.captured.drop(wave.size))
         assertEquals(wave.size + ADAS.size, subs.captured.size)
@@ -125,7 +120,7 @@ class PushStateTraceTest {
     @Test fun `without a catalog no ADAS state is subscribed or traced`() = runTest {
         channel.resubscribe("binder accepted") { null }
 
-        val wave = FidPushApplier.PUSH_FIELDS.map { FidPushSub(FidAddresses.fid(it), FidAddresses.device(it)) }
+        val wave = FidPushApplier.PUSH_FIELDS.map { FidPushSub(source.profile.reads.fid(it), source.profile.reads.device(it)) }
         assertEquals(wave, subs.captured)
         assertEquals(123, subs.captured.size)
 
@@ -185,7 +180,7 @@ class PushStateTraceTest {
         channel.resubscribe("binder accepted") { null }
         channel.resubscribe("fid catalog resolved") { nothing }
 
-        val wave = FidPushApplier.PUSH_FIELDS.map { FidPushSub(FidAddresses.fid(it), FidAddresses.device(it)) }
+        val wave = FidPushApplier.PUSH_FIELDS.map { FidPushSub(source.profile.reads.fid(it), source.profile.reads.device(it)) }
         coVerify(exactly = 2) { helper.pushSubscribe(any(), any()) }
         coVerify(exactly = 2) { helper.pushSubscribe(any(), wave) }
         assertEquals(wave.map { FidPushResult(it.fid, it.device, FID_PUSH_OK) }, channel.results)
@@ -230,10 +225,9 @@ class PushStateTraceTest {
 
     @Test fun `an ADAS fid a FidMap field already holds on this car is left to that field`() = runTest {
         val lane = ADAS.keys.first()
-        FidAddresses.install(ResolvedFidTable(
-            FidMap.all.associate { it.field to FidAddress(it.device, if (it.field == "bsdLeft") lane else it.fid) },
-            emptyList(), "test",
-        ))
+        source.publishMain(tableOf(*FidMap.all.associate {
+            it.field to FidAddress(it.device, if (it.field == "bsdLeft") lane else it.fid)
+        }.toList().toTypedArray()))
 
         channel.resubscribe("fid catalog resolved") { CATALOG }
 
@@ -246,7 +240,7 @@ class PushStateTraceTest {
         channel.resubscribe("binder accepted") { CATALOG }
 
         ADAS.keys.forEach { assertNull(channel.fieldFor(it)) }
-        assertEquals("turnSignal", channel.fieldFor(FidAddresses.fid("turnSignal")))
+        assertEquals("turnSignal", channel.fieldFor(source.profile.reads.fid("turnSignal")))
     }
 
     @Test fun `ADAS fids this car refuses cost nothing`() = runTest {
@@ -354,7 +348,7 @@ class PushStateTraceTest {
     @Test fun `other push fields are not traced`() = runTest {
         channel.resubscribe("binder accepted") { CATALOG }
 
-        push(FidAddresses.fid("gear") to 4, FidAddresses.fid("bsdLeft") to 2)
+        push(source.profile.reads.fid("gear") to 4, source.profile.reads.fid("bsdLeft") to 2)
 
         assertEquals(emptyList<String>(), changes())
     }

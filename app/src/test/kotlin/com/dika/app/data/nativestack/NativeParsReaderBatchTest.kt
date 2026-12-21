@@ -4,6 +4,7 @@ import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.remote.DiParsData
 import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.data.vehicle.HelperClient
+import com.dika.car.AddressSource
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -12,7 +13,6 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.test.runTest
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -25,6 +25,8 @@ import org.junit.Test
  * fallback whenever the batch path is unavailable or dead-on-arrival.
  */
 class NativeParsReaderBatchTest {
+
+    private val source = profileWithConstants()
 
     private fun fid(field: String) = FidMap.entries.first { it.field == field }
 
@@ -87,7 +89,7 @@ class NativeParsReaderBatchTest {
         coEvery { helper.readBatch(any()) } returns allOkPairs()
         val gate = gateFixedAt(BatchMode.ACTIVE)
 
-        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor())
+        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source)
         val data = reader.fetch()
 
         assertNotNull("fetch() returned null", data)
@@ -107,7 +109,7 @@ class NativeParsReaderBatchTest {
         coEvery { helper.readBatch(any()) } returns null
         val gate = gateFixedAt(BatchMode.ACTIVE)
 
-        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor())
+        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source)
         val data = reader.fetch()
 
         assertNotNull("fetch() returned null", data)
@@ -123,7 +125,7 @@ class NativeParsReaderBatchTest {
         coEvery { helper.readBatch(any()) } returns allFailedPairs()
         val gate = gateFixedAt(BatchMode.ACTIVE)
 
-        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor())
+        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source)
         val data = reader.fetch()
 
         assertNotNull("fetch() returned null", data)
@@ -141,11 +143,11 @@ class NativeParsReaderBatchTest {
 
         // Reference: what fetchViaAdb alone (via OFF dispatch) would have produced, from the
         // exact same autoservice + settings mocks.
-        val referenceReader = NativeParsReader(auto, settings, helper, gateFixedAt(BatchMode.OFF), kindMonitor())
+        val referenceReader = NativeParsReader(auto, settings, helper, gateFixedAt(BatchMode.OFF), kindMonitor(), source)
         val expectedAdb = referenceReader.fetch()
         assertNotNull(expectedAdb)
 
-        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor())
+        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source)
         val data = reader.fetch()
 
         assertEquals("VALIDATING must still return the proven ADB snapshot", expectedAdb, data)
@@ -174,7 +176,7 @@ class NativeParsReaderBatchTest {
         )
         val gate = gateFixedAt(BatchMode.ACTIVE)
 
-        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor())
+        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source)
         val data = reader.fetch()
 
         assertNotNull("fetch() returned null", data)
@@ -199,7 +201,7 @@ class NativeParsReaderBatchTest {
         )
         val gate = gateFixedAt(BatchMode.ACTIVE)
 
-        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor())
+        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source)
         val data = reader.fetch()
 
         assertNotNull("fetch() returned null", data)
@@ -225,7 +227,7 @@ class NativeParsReaderBatchTest {
         )
         val gate = gateFixedAt(BatchMode.ACTIVE)
 
-        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor())
+        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source)
         val data = reader.fetch()
 
         assertNotNull("fetch() returned null", data)
@@ -250,7 +252,7 @@ class NativeParsReaderBatchTest {
         )
         val gate = gateFixedAt(BatchMode.ACTIVE)
 
-        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor())
+        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source)
         val data = reader.fetch()
 
         assertNotNull("fetch() returned null", data)
@@ -275,7 +277,7 @@ class NativeParsReaderBatchTest {
         )
         val gate = gateFixedAt(BatchMode.ACTIVE)
 
-        val data = NativeParsReader(auto, settings, helper, gate, kindMonitor()).fetch()
+        val data = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source).fetch()
 
         assertNotNull("fetch() returned null", data)
         assertNull("a transient sentinel must not borrow the other generation's fid", data!!.windowRR)
@@ -298,7 +300,7 @@ class NativeParsReaderBatchTest {
         coEvery { helper.readBatch(any()) } returns pairs
         val gate = gateFixedAt(BatchMode.ACTIVE)
 
-        val data = NativeParsReader(auto, settings, helper, gate, kindMonitor()).fetch()
+        val data = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source).fetch()
 
         assertNotNull("fetch() returned null", data)
         assertNull(data!!.windowRR)
@@ -319,7 +321,7 @@ class NativeParsReaderBatchTest {
         )
         val gate = gateFixedAt(BatchMode.ACTIVE)
 
-        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor())
+        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source)
         val data = reader.fetch()
 
         assertNotNull("fetch() returned null", data)
@@ -343,7 +345,7 @@ class NativeParsReaderBatchTest {
         )
         val gate = gateFixedAt(BatchMode.ACTIVE)
 
-        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor())
+        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source)
         val data = reader.fetch()
 
         assertNotNull("fetch() returned null", data)
@@ -365,7 +367,7 @@ class NativeParsReaderBatchTest {
         )
         val gate = gateFixedAt(BatchMode.ACTIVE)
 
-        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor())
+        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source)
         val data = reader.fetch()
 
         assertNotNull("fetch() returned null", data)
@@ -387,7 +389,7 @@ class NativeParsReaderBatchTest {
                 fid("driveMode").field to driveMode,
             ),
         )
-        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor())
+        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source)
 
         coEvery { helper.readBatch(any()) } returns pairs(3)
         assertEquals(3, reader.fetch()!!.driveMode)
@@ -409,7 +411,7 @@ class NativeParsReaderBatchTest {
         val settings = settingsWithCapacity()
         val helper = mockk<HelperClient>()
         val gate = gateFixedAt(BatchMode.ACTIVE)
-        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor())
+        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source)
 
         coEvery { helper.readBatch(any()) } returns mostlySentinelPairs(
             mapOf(
@@ -433,7 +435,7 @@ class NativeParsReaderBatchTest {
         val helper = mockk<HelperClient>()
         val gate = gateFixedAt(BatchMode.OFF)
 
-        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor())
+        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source)
         val data = reader.fetch()
 
         assertNotNull(data)
@@ -455,7 +457,7 @@ class NativeParsReaderBatchTest {
         val helper = mockk<HelperClient>()
         val gate = gateFixedAt(BatchMode.OFF)
 
-        val data = NativeParsReader(auto, settings, helper, gate, kindMonitor()).fetch()
+        val data = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source).fetch()
 
         assertNotNull("fetch() returned null", data)
         assertEquals("the fallback must come from that same sample", 80, data!!.windowRR)
@@ -477,7 +479,7 @@ class NativeParsReaderBatchTest {
                 fid("driveMode").field to driveMode,
             ),
         )
-        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor())
+        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source)
 
         coEvery { helper.readBatch(any()) } returns pairs(3)
         assertNull("VALIDATING returns the ADB snapshot, which has no driveMode", reader.fetch()!!.driveMode)
@@ -502,7 +504,7 @@ class NativeParsReaderBatchTest {
         coEvery { helper.readBatch(any()) } returns null
         val gate = gateFixedAt(BatchMode.ACTIVE)
 
-        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor())
+        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source)
         assertNull(reader.fetch())
     }
 
@@ -534,7 +536,7 @@ class NativeParsReaderBatchTest {
         )
         val gate = gateFixedAt(BatchMode.ACTIVE)
 
-        val data = NativeParsReader(auto, settings, helper, gate, kindMonitor()).fetch()
+        val data = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source).fetch()
 
         assertNotNull("fetch() returned null", data)
         checkNotNull(data)
@@ -578,7 +580,7 @@ class NativeParsReaderBatchTest {
         )
         val gate = gateFixedAt(BatchMode.ACTIVE)
 
-        val data = checkNotNull(NativeParsReader(auto, settings, helper, gate, kindMonitor()).fetch())
+        val data = checkNotNull(NativeParsReader(auto, settings, helper, gate, kindMonitor(), source).fetch())
 
         assertEquals(-39, data.motorTempFront)
         assertEquals(12, data.inverterTempFront)
@@ -624,7 +626,7 @@ class NativeParsReaderBatchTest {
         )
         val gate = gateFixedAt(BatchMode.ACTIVE)
 
-        val data = NativeParsReader(auto, settings, helper, gate, kindMonitor()).fetch()
+        val data = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source).fetch()
 
         assertNotNull("fetch() returned null", data)
         checkNotNull(data)
@@ -644,7 +646,7 @@ class NativeParsReaderBatchTest {
         coEvery { helper.readBatch(capture(items)) } returns allOkPairs()
         val gate = gateFixedAt(BatchMode.ACTIVE)
 
-        NativeParsReader(auto, settings, helper, gate, kindMonitor()).fetch()
+        NativeParsReader(auto, settings, helper, gate, kindMonitor(), source).fetch()
 
         coVerify(exactly = 1) { helper.readBatch(any()) }
         // Every decoder indexes the reply by FidMap position, so the request is the map itself.
@@ -668,7 +670,8 @@ class NativeParsReaderBatchTest {
         )
 
         val data = NativeParsReader(
-            mockk<AutoserviceClient>(), settingsWithCapacity(), helper, gateFixedAt(BatchMode.ACTIVE), kindMonitor()
+            mockk<AutoserviceClient>(), settingsWithCapacity(), helper, gateFixedAt(BatchMode.ACTIVE),
+            kindMonitor(), source,
         ).fetch()
 
         assertEquals(2, data?.chargerConnectState)
@@ -703,7 +706,8 @@ class NativeParsReaderBatchTest {
         )
         val polled = checkNotNull(
             NativeParsReader(
-                mockk<AutoserviceClient>(), settingsWithCapacity(), helper, gateFixedAt(BatchMode.ACTIVE), kindMonitor()
+                mockk<AutoserviceClient>(), settingsWithCapacity(), helper, gateFixedAt(BatchMode.ACTIVE),
+                kindMonitor(), source,
             ).fetch()
         )
 
@@ -712,6 +716,7 @@ class NativeParsReaderBatchTest {
             val pushed = checkNotNull(
                 com.dika.app.data.push.FidPushApplier.apply(
                     com.dika.app.data.remote.diParsData(),
+                    source.profile,
                     field,
                     intValue = raw,
                     doubleValue = if (entry.transact == 7) {
@@ -739,8 +744,8 @@ class NativeParsReaderBatchTest {
             requests.map { if (it.transact == 7) java.lang.Float.floatToRawIntBits(5.0f) else 5 }
         }
         val resolved = FidResolver.resolve(FidMap.all, catalog, plausible, "test").table
-        assertEquals(FidResolution.CATALOG, resolved.notes.first { it.field == "mileage" }.outcome)
-        FidAddresses.install(resolved)
+        assertEquals(AddressSource.CATALOG, resolved.notes.first { it.field == "mileage" }.source)
+        source.publishMain(resolved)
 
         val helper = mockk<HelperClient>()
         coEvery { helper.readBatch(any()) } returns mostlySentinelPairs(
@@ -750,14 +755,11 @@ class NativeParsReaderBatchTest {
             )
         )
         val reader = NativeParsReader(
-            mockk<AutoserviceClient>(), settingsWithCapacity(), helper, gateFixedAt(BatchMode.ACTIVE), kindMonitor()
+            mockk<AutoserviceClient>(), settingsWithCapacity(), helper, gateFixedAt(BatchMode.ACTIVE),
+            kindMonitor(), source,
         )
 
         val data = reader.fetch()
         assertEquals(86472.0, data!!.mileage!!, 0.001)
-    }
-
-    @After fun restoreConstants() {
-        FidAddresses.resetToConstants()
     }
 }

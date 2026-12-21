@@ -305,7 +305,7 @@ object BootScribe {
                 .format(java.util.Date())
             val body = "wake_state $stamp ver=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) " +
                 "model=${Build.MODEL} code=${DeviceCode.get(context)} deaths=${p.getInt(KEY_DEATHS, 0)} " +
-                "skip=${p.getBoolean(KEY_SKIP, false)}\n$snapshot\n"
+                "skip=${p.getBoolean(KEY_SKIP, false)} ${profileTag(context)}\n$snapshot\n"
             try {
                 val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                 val file = if (dir != null && dir.isDirectory) File(dir, KEY_REPORT_NAME)
@@ -314,7 +314,7 @@ object BootScribe {
             } catch (e: Exception) {
                 Log.w(TAG, "wake snapshot file failed: ${e.javaClass.simpleName}")
             }
-            upload(body, "wakereport_${DeviceCode.get(context)}_${stamp}.txt", DeviceCode.get(context))
+            upload(context, body, "wakereport_${DeviceCode.get(context)}_${stamp}.txt", DeviceCode.get(context))
         }, "wake-scribe").also { it.isDaemon = true }.start()
     }
 
@@ -333,14 +333,14 @@ object BootScribe {
                 .format(java.util.Date())
             val code = DeviceCode.get(context)
             val text = "window_state $stamp ver=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) " +
-                "model=${Build.MODEL} code=$code\n$body\n"
+                "model=${Build.MODEL} code=$code ${profileTag(context)}\n$body\n"
             runCatching {
                 val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                 val file = if (dir != null && dir.isDirectory) File(dir, KEY_REPORT_NAME)
                     else File("/storage/emulated/0/Download", KEY_REPORT_NAME)
                 file.appendText(text)
             }.onFailure { Log.w(TAG, "window report file failed: ${it.javaClass.simpleName}") }
-            upload(text, "windowreport_${code}_${stamp}.txt", code)
+            upload(context, text, "windowreport_${code}_${stamp}.txt", code)
         }.also { it.isDaemon = true }.start()
     }
 
@@ -357,14 +357,14 @@ object BootScribe {
                 .format(java.util.Date())
             val code = DeviceCode.get(context)
             val text = "mic_probe $stamp ver=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) " +
-                "model=${Build.MODEL} code=$code\n$body\n"
+                "model=${Build.MODEL} code=$code ${profileTag(context)}\n$body\n"
             runCatching {
                 val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                 val file = if (dir != null && dir.isDirectory) File(dir, KEY_REPORT_NAME)
                     else File("/storage/emulated/0/Download", KEY_REPORT_NAME)
                 file.appendText(text)
             }.onFailure { Log.w(TAG, "wake mic probe file failed: ${it.javaClass.simpleName}") }
-            upload(text, "wakeprobe_${code}_${stamp}.txt", code)
+            upload(context, text, "wakeprobe_${code}_${stamp}.txt", code)
         }.also { it.isDaemon = true }.start()
     }
 
@@ -392,7 +392,7 @@ object BootScribe {
                     java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
                         .format(java.util.Date()) +
                     " ver=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})" +
-                    " model=${Build.MODEL} android=${Build.VERSION.SDK_INT} code=$code")
+                    " model=${Build.MODEL} android=${Build.VERSION.SDK_INT} code=$code ${profileTag(context)}")
                 appendLine("deaths=$deaths skip=${p.getBoolean(KEY_SKIP, false)}" +
                     " prev_stage=${prevStage.ifEmpty { "-" }}" +
                     " clean_stop=$cleanStop bg_restricted=$bgRestricted" +
@@ -414,7 +414,7 @@ object BootScribe {
             // No USB round-trip needed to see a crash loop: a boot that follows a death (or carries
             // a recorded crash) is small, rare and worth its POST. Quiet boots stay local-only.
             if (deaths >= 1 || crash != null) {
-                val id = upload(text, "bootreport_${code}_${stamp}.txt", code)
+                val id = upload(context, text, "bootreport_${code}_${stamp}.txt", code)
                 if (id != null) file.appendText("site: ${LogUploader.DEFAULT_BASE_URL}/?log=$id\n\n")
             }
         } catch (e: Exception) {
@@ -422,10 +422,14 @@ object BootScribe {
         }
     }
 
+    /** The compact profile tag every local report line and upload carries. */
+    private fun profileTag(context: Context): String =
+        debugCarProfile(context)?.let { com.dika.app.car.CarProfileFormat.summary(it) } ?: "profile=-"
+
     /** POST to the same endpoint LogUploader uses. Returns the stored id, null on any failure —
      *  the boot path must never block or die on the network. */
     @Suppress("TooGenericExceptionCaught") // any upload failure is a silent local-only fallback
-    private fun upload(body: String, name: String, code: String): String? = try {
+    private fun upload(context: Context, body: String, name: String, code: String): String? = try {
         val conn = java.net.URL("${LogUploader.DEFAULT_BASE_URL}/api/logs")
             .openConnection() as javax.net.ssl.HttpsURLConnection
         conn.connectTimeout = 8_000
@@ -437,6 +441,9 @@ object BootScribe {
         conn.setRequestProperty("X-App-Version", BuildConfig.VERSION_NAME)
         conn.setRequestProperty("X-Device-Model", Build.MODEL ?: "")
         conn.setRequestProperty("X-Device-Code", code)
+        debugCarProfile(context)?.let { profile ->
+            DebugUploadHeaders.of(profile).forEach { (key, value) -> conn.setRequestProperty(key, value) }
+        }
         conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
         val ok = conn.responseCode in 200..299
         val reply = if (ok) conn.inputStream.bufferedReader().use { it.readText() } else ""

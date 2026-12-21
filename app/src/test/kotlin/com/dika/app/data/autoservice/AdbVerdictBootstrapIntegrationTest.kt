@@ -2,6 +2,7 @@ package com.dika.app.data.autoservice
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.dika.app.data.nativestack.profileWithConstants
 import com.dika.app.data.vehicle.HelperBootstrap
 import com.dika.app.data.vehicle.HelperClientImpl
 import com.dika.app.helper.HelperBinderHolder
@@ -80,7 +81,7 @@ class AdbVerdictBootstrapIntegrationTest {
     private class FakeHelper(
         @Volatile var alive: Boolean = false,
         @Volatile var version: Long? = null,
-    ) : HelperClientImpl() {
+    ) : HelperClientImpl(profileWithConstants()) {
         override suspend fun isAlive(): Boolean = alive
         override suspend fun daemonVersion(): Long? = version
     }

@@ -269,7 +269,7 @@ object FidMap {
      * DM-i hybrid READ set (#184). NativeParsReader appends it to the poll batch only when the
      * car is confirmed HYBRID, so an EV batch keeps its exact length and order. Kept out of
      * [all] so the main resolution, the push fields and every EV read stay as they were; it has
-     * its own table ([FidAddresses.hybrid]), which moves a field to its catalog address only
+     * its own table ([com.dika.car.CarProfile.hybrid]), which moves a field to its catalog address only
      * where the compiled one answers an error (old fid numbering, Tang DM 2021, #394).
      * engineRpm has no symbol: Engine.ENGINE_SPEED is a different number on the Tang.
      * Order is part of the batch contract: the reply tail lines up with this list.
@@ -296,8 +296,8 @@ object FidMap {
 
     /**
      * Day/Night theme READ entry, resolved apart from [all] (like [hybrid]) so the main EV table
-     * size and push subscriptions stay unchanged while [FidAddresses.of] still serves the resolved
-     * address for this head unit.
+     * size and push subscriptions stay unchanged while [com.dika.car.CarProfile.read] still serves
+     * the resolved address for this head unit.
      */
     val theme: List<FidEntry> = listOf(
         FidEntry("lightDayNightMode", 1004, 0x3A700042, 5, Decoder.INT_ENUM,

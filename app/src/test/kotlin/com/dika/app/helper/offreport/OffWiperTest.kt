@@ -1,6 +1,6 @@
 package com.dika.app.helper.offreport
 
-import com.dika.app.data.vehicle.WriteAllowlist
+import com.dika.car.WriteConstants
 import com.dika.app.helper.push.FID_PUSH_OK
 import com.dika.app.helper.push.FidPushSink
 import org.junit.After
@@ -46,13 +46,13 @@ class OffWiperTest {
         OffWiper.reader = { _, _, fid -> reads[fid] }
         OffWiper.writer = { dev, fid, value ->
             writes += Triple(dev, fid, value)
-            reads[WriteAllowlist.WIPER_SERVICE_STATE_FID] = value
+            reads[WriteConstants.WIPER_SERVICE_STATE_FID] = value
             1
         }
-        reads[WriteAllowlist.WIPER_SERVICE_HAS_FID] = 2
+        reads[WriteConstants.WIPER_SERVICE_HAS_FID] = 2
         reads[gearFid] = 1
         reads[speedFid] = 0f.toRawBits()
-        reads[WriteAllowlist.WIPER_SERVICE_STATE_FID] = 2
+        reads[WriteConstants.WIPER_SERVICE_STATE_FID] = 2
     }
 
     @After fun tearDown() {
@@ -79,7 +79,7 @@ class OffWiperTest {
         runTasks()
     }
 
-    private val raise = Triple(WriteAllowlist.WIPER_DEV, WriteAllowlist.WIPER_SERVICE_SET_FID, 1)
+    private val raise = Triple(WriteConstants.WIPER_DEV, WriteConstants.WIPER_SERVICE_SET_FID, 1)
 
     @Test fun `an arm listens for the power-off`() {
         arm()
@@ -120,7 +120,7 @@ class OffWiperTest {
     }
 
     @Test fun `a car without the function gets nothing`() {
-        reads[WriteAllowlist.WIPER_SERVICE_HAS_FID] = 65535
+        reads[WriteConstants.WIPER_SERVICE_HAS_FID] = 65535
         arm()
         powerOff()
 
@@ -160,14 +160,14 @@ class OffWiperTest {
     @Test fun `one arm covers one power-off, a stale arm cannot raise the wipers again and again`() {
         arm()
         powerOff()
-        reads[WriteAllowlist.WIPER_SERVICE_STATE_FID] = 2
+        reads[WriteConstants.WIPER_SERVICE_STATE_FID] = 2
         powerOff()
 
         assertEquals(listOf(raise), writes)
     }
 
     @Test fun `wipers already raised are left alone`() {
-        reads[WriteAllowlist.WIPER_SERVICE_STATE_FID] = 1
+        reads[WriteConstants.WIPER_SERVICE_STATE_FID] = 1
         arm()
         powerOff()
 

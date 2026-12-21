@@ -1,6 +1,7 @@
 package com.dika.app.data.nativestack
 
 import androidx.test.core.app.ApplicationProvider
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.push.PushStateTrace
 import com.dika.app.data.vehicle.BatchReadItem
@@ -32,6 +33,7 @@ class FidCatalogManagerTest {
     private class FakeHelper(
         private val answers: List<DumpFidsResult>,
         private val probeAnswers: Boolean = true,
+        private val probeValue: Int = 50,
     ) : HelperClient by mockk(relaxed = true) {
         var dumps = 0
         var batches = 0
@@ -42,7 +44,7 @@ class FidCatalogManagerTest {
         }
         override suspend fun readBatch(items: List<BatchReadItem>): List<Pair<Int, Int>>? {
             batches++
-            return if (probeAnswers) items.map { 0 to 50 } else null
+            return if (probeAnswers) items.map { 0 to probeValue } else null
         }
     }
 
@@ -54,14 +56,14 @@ class FidCatalogManagerTest {
         coEvery { it.getFloat(any(), any()) } returns null
     }
 
-    private fun manager(helper: HelperClient) = FidCatalogManager(
+    private fun manager(helper: HelperClient, source: AppCarProfileSource) = FidCatalogManager(
         ApplicationProvider.getApplicationContext(),
         helper,
         silentAutoservice(),
+        source,
     )
 
-    @After fun restoreConstants() {
-        FidAddresses.resetToConstants()
+    @After fun clearCache() {
         java.io.File(
             ApplicationProvider.getApplicationContext<android.content.Context>().filesDir,
             "fid-catalog.txt",
@@ -69,40 +71,79 @@ class FidCatalogManagerTest {
     }
 
     @Test fun `an unreachable daemon leaves the constants and allows a later retry`() = runTest {
+        val source = profileWithConstants()
         val helper = FakeHelper(listOf(DumpFidsResult.BinderAbsent, DumpFidsResult.Success(dump)))
-        val subject = manager(helper)
+        val subject = manager(helper, source)
 
         subject.ensureResolved()
-        assertEquals("constants", FidAddresses.table.source)
+        assertEquals("constants", source.mainTable.origin)
+        assertFalse(source.resolved)
         assertEquals(null, subject.catalog)
 
         // The watchdog respawned the daemon: the second call must do the work.
         subject.ensureResolved()
-        assertTrue(FidAddresses.table.source.startsWith("daemon"))
-        assertTrue(FidAddresses.table.catalogCount > 0)
+        assertTrue(source.mainTable.origin.startsWith("daemon"))
+        assertTrue(source.mainTable.catalogCount > 0)
+        assertTrue(source.resolved)
 
         // A third call is a no-op: the catalog is in force.
         subject.ensureResolved()
         assertEquals(2, helper.dumps)
     }
 
+    @Test fun `a profile block matched after resolution reapplies the tpms source strategy`() = runTest {
+        val block = com.dika.car.ProfileOverride.parse(
+            """{ "id": "inst", "match": { "autoTypes": [1] }, "strategies": { "tpms": "INSTRUMENT_PREFERRED" } }""",
+        )
+        val source = AppCarProfileSource(
+            com.dika.car.WriteTable.EMPTY,
+            com.dika.car.ProfileBlocks.Loaded(listOf(block), emptyList()),
+        )
+        val tyreDump = listOf(
+            "BYDAutoConstants.BYDAUTO_DEVICE_TYRE=1016",
+            "BYDAutoConstants.BYDAUTO_DEVICE_INSTRUMENT=1007",
+            "Tyre.TYRE_PRESSURE_VALUE_LEFT_FRONT=-1728052956",
+            "Tyre.TYRE_PRESSURE_VALUE_RIGHT_FRONT=-1728052952",
+            "Tyre.TYRE_PRESSURE_VALUE_LEFT_REAR=-1728052948",
+            "Tyre.TYRE_PRESSURE_VALUE_RIGHT_REAR=-1728052944",
+            "Instrument.INSTRUMENT_2IN1_LF_TYRE_PRESSURE=1246781456",
+            "Instrument.INSTRUMENT_2IN1_RF_TYRE_PRESSURE=1246781468",
+            "Instrument.INSTRUMENT_2IN1_LB_TYRE_PRESSURE=1246781480",
+            "Instrument.INSTRUMENT_2IN1_RB_TYRE_PRESSURE=1246781492",
+        ).joinToString("\n")
+        val subject = manager(FakeHelper(listOf(DumpFidsResult.Success(tyreDump)), probeValue = 250), source)
+
+        subject.ensureResolved()
+        assertEquals(1016, source.mainTable.device("tirePressFL"))
+
+        source.publishAutoType(1)
+        subject.reapplyTpmsStrategyIfNeeded()
+
+        assertEquals(1007, source.mainTable.device("tirePressFL"))
+        assertEquals(1246781456, source.mainTable.fid("tirePressFL"))
+    }
+
     @Test fun `a failing dump also allows a later retry`() = runTest {
+        val source = profileWithConstants()
         val helper = FakeHelper(listOf(DumpFidsResult.ReadError("status=2"), DumpFidsResult.Success(dump)))
-        val subject = manager(helper)
+        val subject = manager(helper, source)
 
         subject.ensureResolved()
-        assertEquals("constants", FidAddresses.table.source)
+        assertEquals("constants", source.mainTable.origin)
+        assertFalse(source.resolved)
 
         subject.ensureResolved()
-        assertTrue(FidAddresses.table.source.startsWith("daemon"))
+        assertTrue(source.mainTable.origin.startsWith("daemon"))
+        assertTrue(source.resolved)
     }
 
     /** The push channel confirms the ADAS states by symbol, so a catalog read back from the cache must still carry them. */
     @Test fun `the cached catalog keeps the ADAS symbols the push channel confirms`() = runTest {
         val adas = PushStateTrace.ADAS_STATES.joinToString("\n") { "${it.symbol}=${it.fid}" }
-        manager(FakeHelper(listOf(DumpFidsResult.Success("$dump\n$adas")))).ensureResolved()
+        val source = profileWithConstants()
+        manager(FakeHelper(listOf(DumpFidsResult.Success("$dump\n$adas"))), source).ensureResolved()
 
-        val fromFile = manager(FakeHelper(listOf(DumpFidsResult.BinderAbsent)))
+        val fromFile = manager(FakeHelper(listOf(DumpFidsResult.BinderAbsent)), source)
         fromFile.ensureResolved()
 
         val catalog = fromFile.catalog!!
@@ -119,9 +160,10 @@ class FidCatalogManagerTest {
             Setting.SET_REAR_LEFT_SEAT_HEATING_STATE_SET=1125122091
             Setting.SET_REAR_RIGHT_SEAT_HEATING_STATE_SET=1125122099
         """.trimIndent()
-        manager(FakeHelper(listOf(DumpFidsResult.Success("$dump\n$rear")))).ensureResolved()
+        val source = profileWithConstants()
+        manager(FakeHelper(listOf(DumpFidsResult.Success("$dump\n$rear"))), source).ensureResolved()
 
-        val fromFile = manager(FakeHelper(listOf(DumpFidsResult.BinderAbsent)))
+        val fromFile = manager(FakeHelper(listOf(DumpFidsResult.BinderAbsent)), source)
         fromFile.ensureResolved()
 
         val catalog = fromFile.catalog!!
@@ -133,7 +175,7 @@ class FidCatalogManagerTest {
     /** #443: a firmware that dumps only the flat namespace is installed and cached with nested keys. */
     @Test fun `a flat-only dump is installed and cached with nested keys`() = runTest {
         val flat = javaClass.classLoader!!.getResource("fid-catalog-yuanpro-flat.txt")!!.readText()
-        val subject = manager(FakeHelper(listOf(DumpFidsResult.Success(flat))))
+        val subject = manager(FakeHelper(listOf(DumpFidsResult.Success(flat))), profileWithConstants())
         subject.ensureResolved()
 
         assertTrue(subject.resolveStatus, subject.resolveStatus.contains("installed"))
@@ -146,7 +188,7 @@ class FidCatalogManagerTest {
         assertTrue(cache.contains("Statistic.STATISTIC_ELEC_PERCENTAGE=1033543720"))
         assertFalse(cache.contains("BYDAutoFeatureIds."))
 
-        val fromFile = manager(FakeHelper(listOf(DumpFidsResult.BinderAbsent)))
+        val fromFile = manager(FakeHelper(listOf(DumpFidsResult.BinderAbsent)), profileWithConstants())
         fromFile.ensureResolved()
         assertEquals(1033543720, fromFile.catalog!!.fidOf("Statistic.STATISTIC_ELEC_PERCENTAGE"))
     }
@@ -158,7 +200,8 @@ class FidCatalogManagerTest {
             Gb.GB_BATTERY_CCURRENT=677380120
             Instrument.INSTRUMENT_PSPK_BATTERY_CURRENT=1298153504
         """.trimIndent()
-        manager(FakeHelper(listOf(DumpFidsResult.Success("$dump\n$candidates")))).ensureResolved()
+        manager(FakeHelper(listOf(DumpFidsResult.Success("$dump\n$candidates"))), profileWithConstants())
+            .ensureResolved()
 
         val cache = java.io.File(
             ApplicationProvider.getApplicationContext<android.content.Context>().filesDir,
@@ -184,18 +227,22 @@ class FidCatalogManagerTest {
                 return if (probeSilent) null else items.map { 0 to 50 }
             }
         }
-        val subject = manager(helper)
+        val source = profileWithConstants()
+        val subject = manager(helper, source)
 
         subject.ensureResolved()
-        assertEquals("constants", FidAddresses.table.source)
+        assertEquals("constants", source.mainTable.origin)
+        assertFalse(source.resolved)
         assertTrue("a silent car must leave the resolution pending", subject.resolvePending)
         assertTrue(subject.resolveStatus.contains("pending"))
 
         probeSilent = false
         subject.ensureResolved()
         // Source is "file" here, not "daemon": the first attempt already cached the catalog.
-        assertTrue(FidAddresses.table.source != "constants")
-        assertTrue(FidAddresses.table.catalogCount > 0)
+        assertTrue(source.mainTable.origin != "constants")
+        assertTrue(source.mainTable.origin.startsWith("file"))
+        assertTrue(source.mainTable.catalogCount > 0)
+        assertTrue(source.resolved)
         assertFalse("an installed table ends the pending state", subject.resolvePending)
         assertTrue(subject.resolveStatus.contains("installed"))
     }
@@ -207,7 +254,8 @@ class FidCatalogManagerTest {
      */
     @Test fun `the pending retries stop once the budget is spent`() = runTest {
         val helper = FakeHelper(listOf(DumpFidsResult.Success(dump)), probeAnswers = false)
-        val subject = manager(helper)
+        val source = profileWithConstants()
+        val subject = manager(helper, source)
 
         var rounds = 0
         do {
@@ -219,7 +267,8 @@ class FidCatalogManagerTest {
         assertFalse("a spent budget closes the retry timer too", subject.resolveOpen)
         assertTrue("the budget must be a small number of attempts, was $rounds", rounds <= 10)
         assertTrue(subject.resolveStatus, subject.resolveStatus.contains("gave up"))
-        assertEquals("constants", FidAddresses.table.source)
+        assertEquals("constants", source.mainTable.origin)
+        assertFalse(source.resolved)
     }
 
     /**
@@ -234,7 +283,7 @@ class FidCatalogManagerTest {
             override suspend fun readBatch(items: List<BatchReadItem>): List<Pair<Int, Int>>? =
                 if (probeSilent) null else items.map { 0 to 50 }
         }
-        val subject = manager(helper)
+        val subject = manager(helper, profileWithConstants())
 
         assertTrue("open before any attempt ran", subject.resolveOpen)
         assertFalse("nothing is pending before the first attempt", subject.resolvePending)
@@ -252,10 +301,12 @@ class FidCatalogManagerTest {
      *  next call probes again instead of freezing this car on constants for the session. */
     @Test fun `a silent probe leaves the constants and is retried`() = runTest {
         val helper = FakeHelper(listOf(DumpFidsResult.Success(dump)), probeAnswers = false)
-        val subject = manager(helper)
+        val source = profileWithConstants()
+        val subject = manager(helper, source)
 
         subject.ensureResolved()
-        assertEquals("constants", FidAddresses.table.source)
+        assertEquals("constants", source.mainTable.origin)
+        assertFalse(source.resolved)
         // The catalog itself was read, so the diagnostic dump can still show it.
         assertTrue(subject.catalog!!.symbols.isNotEmpty())
         val firstRound = helper.batches
@@ -263,6 +314,7 @@ class FidCatalogManagerTest {
 
         subject.ensureResolved()
         assertTrue(helper.batches > firstRound)
-        assertEquals("constants", FidAddresses.table.source)
+        assertEquals("constants", source.mainTable.origin)
+        assertFalse(source.resolved)
     }
 }

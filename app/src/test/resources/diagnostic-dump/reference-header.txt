@@ -55,6 +55,13 @@ hybrid table: source=constants resolved: 7 const, 0 catalog, 0 rejected, 1 no-sy
   evRangeKm Statistic.STATISTIC_ELEC_DRIVING_RANGE dev=1014 fid=1246765118 const now=0
 
 car_autotype=? source=none
+--- car profile ---
+identity: autoType=? powertrain=UNKNOWN override=(none)
+strategies: windows=FID_POSITION tpms=TYRE_PREFERRED seatHeat=AUTO hvCurrent=FLOAT
+capabilities: THEME_DAY_NIGHT_READ,TPMS_IDS,WINDOW_FID_POSITION
+override applied: (none)
+override skipped: (none)
+override rejected: (none)
 service_start: fixed
 --- rules ---
 rule id=7 "Morning" enabled=true logic=AND park=false once=false confirm=false cooldown=60s fired=0 last=2023-11-14 22:13:20

@@ -1,9 +1,11 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.local.dao.VehicleWriteLogDao
 import com.dika.app.data.local.entity.VehicleWriteLogEntity
-import com.dika.app.data.nativestack.FidAddresses
+import com.dika.car.BuiltinWrites
+import com.dika.car.WriteTable
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -26,7 +28,7 @@ import org.junit.Test
 /**
  * Unit tests for VehicleApi structured write methods (Task C.2 / C.5 / C.6).
  *
- * Allowlist built from LIVE_VALIDATED so tests don't depend on competitor JSON asset.
+ * Write table built from LIVE_VALIDATED so tests don't depend on competitor JSON asset.
  * All write methods now return Result<Unit>; assertions use isSuccess / isFailure.
  */
 class VehicleApiWriteTest {
@@ -35,10 +37,11 @@ class VehicleApiWriteTest {
     private val helper: HelperClient = mockk()
     private val writeLogDao: VehicleWriteLogDao = mockk(relaxed = true)
 
-    // Build allowlist from LIVE_VALIDATED — same data VehicleApiImpl uses at runtime.
-    private val allowlist = WriteAllowlist(
-        (WriteAllowlist.LIVE_VALIDATED + WriteAllowlist.CANDIDATE_UNVALIDATED)
+    // Build write table from LIVE_VALIDATED — same data VehicleApiImpl uses at runtime.
+    private val writes = WriteTable.build(
+        (BuiltinWrites.LIVE_VALIDATED + BuiltinWrites.CANDIDATE_UNVALIDATED)
             .associateBy { it.actionName.lowercase() }
+            .values.toList()
     )
 
     private val seatStore = object : SeatChannelStore {
@@ -55,12 +58,17 @@ class VehicleApiWriteTest {
         override fun setCtrlCandidateAtMs(ts: Long) {}
     }
 
-    private val api: VehicleApiImpl = VehicleApiImpl(autoservice, helper, allowlist, writeLogDao, seatStore, windowStore)
+    /** The car the api resolves its read addresses from; the readback stubs use the same table. */
+    private val profile = AppCarProfileSource().apply { publishWrites(writes) }
+
+    private val api: VehicleApiImpl = VehicleApiImpl(
+        autoservice, helper, writeLogDao, seatStore, windowStore, carProfile = profile,
+    )
 
     // ── Test 1: writeAcOn happy path ──────────────────────────────────────────
 
     @Test fun `writeAcOn calls helper write with dev=1000 fid=501219364 val=1 and returns success`() = runTest {
-        val entry = allowlist.find("ac_on")!!
+        val entry = writes.find("ac_on")!!
         // ac_on = ac_power (501219364) set to 1 (ON); no readbackFid
         coEvery { helper.write(entry.dev, entry.writeFid, 1) } returns true
 
@@ -89,9 +97,9 @@ class VehicleApiWriteTest {
     // ── Test 3: writeUnlockDoors calls helper with val=1 ─────────────────────
 
     @Test fun `writeUnlockDoors calls helper with val=1 and returns success`() = runTest {
-        val entry = allowlist.find("doors_unlock")!!
+        val entry = writes.find("doors_unlock")!!
         coEvery { helper.write(entry.dev, entry.writeFid, 1) } returns true
-        // No readback for doors_unlock (see WriteAllowlist comment).
+        // No readback for doors_unlock (see BuiltinWrites comment).
 
         assertTrue(api.doWrite("doors_unlock", 1).isSuccess)
         coVerify(exactly = 1) { helper.write(entry.dev, entry.writeFid, 1) }
@@ -100,18 +108,21 @@ class VehicleApiWriteTest {
     // ── Test 4: writeLockDoors calls helper with val=2 ────────────────────────
 
     @Test fun `writeLockDoors calls helper with val=2 and returns success`() = runTest {
-        val entry = allowlist.find("doors_lock")!!
+        val entry = writes.find("doors_lock")!!
         coEvery { helper.write(entry.dev, entry.writeFid, 2) } returns true
-        // No readback for doors_lock (see WriteAllowlist comment).
+        // No readback for doors_lock (see BuiltinWrites comment).
 
         assertTrue(api.doWrite("doors_lock", 2).isSuccess)
         coVerify(exactly = 1) { helper.write(entry.dev, entry.writeFid, 2) }
     }
 
-    // ── Test 5: allowlist miss returns failure without crash ──────────────────
+    // ── Test 5: missing entry returns failure without crash ───────────────────
 
-    @Test fun `write method with EMPTY allowlist returns failure AllowlistMiss without throwing`() = runTest {
-        val emptyApi: VehicleApiImpl = VehicleApiImpl(autoservice, helper, WriteAllowlist.EMPTY, writeLogDao, seatStore, windowStore)
+    @Test fun `write method with EMPTY write table returns failure AllowlistMiss without throwing`() = runTest {
+        val emptyApi: VehicleApiImpl = VehicleApiImpl(
+            autoservice, helper, writeLogDao, seatStore, windowStore,
+            carProfile = AppCarProfileSource().apply { publishWrites(WriteTable.EMPTY) },
+        )
         val result = emptyApi.doWrite("ac_on", 1)
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull() is VehicleWriteError.AllowlistMiss)
@@ -122,7 +133,7 @@ class VehicleApiWriteTest {
     // false-error case, field report 2026-06-25) must not affect the outcome ──
 
     @Test fun `writeLockDoors succeeds and never touches helper read (readback removed)`() = runTest {
-        val entry = allowlist.find("doors_lock")!!
+        val entry = writes.find("doors_lock")!!
         assertTrue(entry.readbackFid == null)
         coEvery { helper.write(entry.dev, entry.writeFid, 2) } returns true
         // Simulates the field bug: dev=1001 read of 1081081864 returns the old
@@ -137,7 +148,7 @@ class VehicleApiWriteTest {
     // ── Window pos: happy path + helper failure ───────────────────────────────
 
     @Test fun `writeWindowDriver with 50 percent calls helper write with correct fid and returns success`() = runTest {
-        val entry = allowlist.find("window_driver_pos")!!
+        val entry = writes.find("window_driver_pos")!!
         coEvery { helper.write(entry.dev, entry.writeFid, 50) } returns true
         // window_driver_pos has no readbackFid; an unreadable position means the movement
         // verification has no evidence and leaves the outcome alone (see the wave 3 block below).
@@ -152,7 +163,7 @@ class VehicleApiWriteTest {
     // Dispatchers.IO scope, so timing here is real wall-clock, bounded by
     // WINDOW_BEFORE_READ_BUDGET_MS (300 ms) — comfortably under the 1 s outer budget.
     @Test fun `writeWindowDriver does not wait for a hung readback read`() = runBlocking {
-        val entry = allowlist.find("window_driver_pos")!!
+        val entry = writes.find("window_driver_pos")!!
         coEvery { helper.write(entry.dev, entry.writeFid, 50) } returns true
         coEvery { autoservice.getIntRaw(any(), any()) } coAnswers { awaitCancellation() }
 
@@ -166,8 +177,10 @@ class VehicleApiWriteTest {
     // runs to completion before doWrite's await() resumes, deterministically, instead of
     // racing the WINDOW_BEFORE_READ_BUDGET_MS timeout against the real IO scheduler.
     @Test fun `writeWindowDriver reads the before position ahead of the write when the read is fast`() = runBlocking {
-        val entry = allowlist.find("window_driver_pos")!!
-        val impl = VehicleApiImpl(autoservice, helper, allowlist, writeLogDao, seatStore, windowStore)
+        val entry = writes.find("window_driver_pos")!!
+        val impl = VehicleApiImpl(
+            autoservice, helper, writeLogDao, seatStore, windowStore, carProfile = profile,
+        )
         impl.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val calls = mutableListOf<String>()
         coEvery { autoservice.getIntRaw(any(), any()) } coAnswers { calls.add("read"); null }
@@ -184,11 +197,11 @@ class VehicleApiWriteTest {
     // Unconfined readback scope so the "before" sample is taken deterministically before the
     // write; runTest's virtual clock makes the two 400 ms verification waits free.
     private fun verifyingApi() = VehicleApiImpl(
-        autoservice, helper, allowlist, writeLogDao, seatStore, windowStore,
+        autoservice, helper, writeLogDao, seatStore, windowStore, carProfile = profile,
     ).also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
 
     @Test fun `window write that does not move the pane is reported as a failure`() = runTest {
-        val entry = allowlist.find("window_driver_pos")!!
+        val entry = writes.find("window_driver_pos")!!
         coEvery { helper.write(entry.dev, entry.writeFid, 0) } returns true
         coEvery { autoservice.getIntRaw(any(), any()) } returns 100
 
@@ -202,7 +215,7 @@ class VehicleApiWriteTest {
     }
 
     @Test fun `window write that starts the pane moving is a success`() = runTest {
-        val entry = allowlist.find("window_driver_pos")!!
+        val entry = writes.find("window_driver_pos")!!
         coEvery { helper.write(entry.dev, entry.writeFid, 0) } returns true
         coEvery { autoservice.getIntRaw(any(), any()) } returnsMany listOf(100, 82)
 
@@ -212,7 +225,7 @@ class VehicleApiWriteTest {
     // A read we could not take is not evidence against the write: fail open, never invent a
     // failure out of a dead read channel.
     @Test fun `unreadable position after the write leaves the outcome successful`() = runTest {
-        val entry = allowlist.find("window_driver_pos")!!
+        val entry = writes.find("window_driver_pos")!!
         coEvery { helper.write(entry.dev, entry.writeFid, 0) } returns true
         coEvery { autoservice.getIntRaw(any(), any()) } returnsMany listOf(100, null)
 
@@ -220,7 +233,7 @@ class VehicleApiWriteTest {
     }
 
     @Test fun `pane already at the requested position is not verified at all`() = runTest {
-        val entry = allowlist.find("window_driver_pos")!!
+        val entry = writes.find("window_driver_pos")!!
         coEvery { helper.write(entry.dev, entry.writeFid, 100) } returns true
         coEvery { autoservice.getIntRaw(any(), any()) } returns 100
 
@@ -230,7 +243,7 @@ class VehicleApiWriteTest {
 
     // The sentinel classes mean "no data", not "position 0".
     @Test fun `sentinel position before the write leaves the outcome successful`() = runTest {
-        val entry = allowlist.find("window_driver_pos")!!
+        val entry = writes.find("window_driver_pos")!!
         coEvery { helper.write(entry.dev, entry.writeFid, 0) } returns true
         coEvery { autoservice.getIntRaw(any(), any()) } returns -10011
 
@@ -238,7 +251,7 @@ class VehicleApiWriteTest {
     }
 
     @Test fun `writeWindowDriver returns failure HelperUnreachable when helper write fails (validated entry)`() = runTest {
-        val entry = allowlist.find("window_driver_pos")!!
+        val entry = writes.find("window_driver_pos")!!
         coEvery { helper.write(entry.dev, entry.writeFid, 50) } returns false
         val result = api.doWrite("window_driver_pos", 50)
         assertTrue(result.isFailure)
@@ -248,7 +261,7 @@ class VehicleApiWriteTest {
     // ── writeSunroof: enum maps to correct action name ────────────────────────
 
     @Test fun `writeSunroof TILT calls helper with sunroof_tilt entry fid and val=3`() = runTest {
-        val entry = allowlist.find("sunroof_tilt")!!
+        val entry = writes.find("sunroof_tilt")!!
         coEvery { helper.write(entry.dev, entry.writeFid, 3) } returns true
         assertTrue(api.doWrite("sunroof_tilt", 3).isSuccess)
         coVerify(exactly = 1) { helper.write(entry.dev, entry.writeFid, 3) }
@@ -257,14 +270,14 @@ class VehicleApiWriteTest {
     // ── writeSunshade: open vs close ──────────────────────────────────────────
 
     @Test fun `writeSunshade open=true calls sunshade_open entry with val=1`() = runTest {
-        val entry = allowlist.find("sunshade_open")!!
+        val entry = writes.find("sunshade_open")!!
         coEvery { helper.write(entry.dev, entry.writeFid, 1) } returns true
         assertTrue(api.doWrite("sunshade_open", 1).isSuccess)
         coVerify(exactly = 1) { helper.write(entry.dev, entry.writeFid, 1) }
     }
 
     @Test fun `writeSunshade open=false calls sunshade_close entry with val=2`() = runTest {
-        val entry = allowlist.find("sunshade_close")!!
+        val entry = writes.find("sunshade_close")!!
         coEvery { helper.write(entry.dev, entry.writeFid, 2) } returns true
         assertTrue(api.doWrite("sunshade_close", 2).isSuccess)
         coVerify(exactly = 1) { helper.write(entry.dev, entry.writeFid, 2) }
@@ -273,8 +286,8 @@ class VehicleApiWriteTest {
     // ── Composite dispatch: rear windows fan out to both rear open fids ───────
 
     @Test fun `dispatch rear windows open writes both rear open fids and returns success`() = runTest {
-        val rl = allowlist.find("window_rear_left_open")!!
-        val rr = allowlist.find("window_rear_right_open")!!
+        val rl = writes.find("window_rear_left_open")!!
+        val rr = writes.find("window_rear_right_open")!!
         coEvery { helper.write(rl.dev, rl.writeFid, 1) } returns true
         coEvery { helper.write(rr.dev, rr.writeFid, 1) } returns true
         // Fan-out is what this checks; an unreadable position keeps the movement verdict out of it.
@@ -287,8 +300,8 @@ class VehicleApiWriteTest {
     }
 
     @Test fun `dispatch rear windows open returns failure but still attempts both when one fid fails`() = runTest {
-        val rl = allowlist.find("window_rear_left_open")!!
-        val rr = allowlist.find("window_rear_right_open")!!
+        val rl = writes.find("window_rear_left_open")!!
+        val rr = writes.find("window_rear_right_open")!!
         coEvery { helper.write(rl.dev, rl.writeFid, 1) } returns true
         coEvery { helper.write(rr.dev, rr.writeFid, 1) } returns false // rear-right fails
 
@@ -301,12 +314,12 @@ class VehicleApiWriteTest {
     // ── Wave 3 follow-up: one verification window for a whole burst ───────────
 
     private fun rearWindowFids() = Pair(
-        allowlist.find("window_rear_left_open")!!, allowlist.find("window_rear_right_open")!!)
+        writes.find("window_rear_left_open")!!, writes.find("window_rear_right_open")!!)
 
     /** Both rear panes answer [before] until the write, then [after] — per pane, in order. */
     private fun stubRearPositions(before: Int, afterLeft: Int, afterRight: Int) {
-        val rl = FidAddresses.of("windowRL")
-        val rr = FidAddresses.of("windowRR")
+        val rl = profile.profile.read("windowRL").address
+        val rr = profile.profile.read("windowRR").address
         coEvery { autoservice.getIntRaw(rl.device, rl.fid) } returnsMany listOf(before, afterLeft, afterLeft)
         coEvery { autoservice.getIntRaw(rr.device, rr.fid) } returnsMany listOf(before, afterRight, afterRight)
     }
@@ -361,7 +374,7 @@ class VehicleApiWriteTest {
     // "Open" and "close" are their own fids on the car but still name a position, so the
     // commands the driver actually uses are judged too — not just explicit percentages.
     @Test fun `an open command that moves nothing is reported as a failure`() = runTest {
-        val entry = allowlist.find("window_driver_open")!!
+        val entry = writes.find("window_driver_open")!!
         coEvery { helper.write(entry.dev, entry.writeFid, 1) } returns true
         coEvery { autoservice.getIntRaw(any(), any()) } returns 0
 
@@ -375,7 +388,7 @@ class VehicleApiWriteTest {
     // that ~1 s window must still get the outcome instead of an exception for a command the
     // car already obeyed — the same protection the composite burst has.
     @Test fun `a cancel during the window verdict still returns the outcome`() = runTest {
-        val entry = allowlist.find("window_driver_open")!!
+        val entry = writes.find("window_driver_open")!!
         coEvery { helper.write(entry.dev, entry.writeFid, 1) } returns true
         coEvery { autoservice.getIntRaw(any(), any()) } returns 0
         val rows = mutableListOf<VehicleWriteLogEntity>()
@@ -425,8 +438,8 @@ class VehicleApiWriteTest {
     // ── Task 7: seat dispatch routes through adaptive channel ─────────────────
 
     @Test fun `dispatch routes seat command through adaptive channel primary REAL`() = runTest {
-        val sw = allowlist.find("driver_seat_vent_switch")!!
-        val lv = allowlist.find("driver_seat_vent_level")!!
+        val sw = writes.find("driver_seat_vent_switch")!!
+        val lv = writes.find("driver_seat_vent_level")!!
         coEvery { helper.writeStatus(sw.dev, sw.writeFid, 1) } returns 1
         coEvery { helper.writeStatus(lv.dev, lv.writeFid, 1) } returns 1
         // resolveSeat → DRIVER_VENT level 1; UNKNOWN store → primary

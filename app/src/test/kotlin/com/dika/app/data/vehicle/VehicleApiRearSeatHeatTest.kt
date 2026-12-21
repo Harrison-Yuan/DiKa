@@ -1,9 +1,15 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.local.dao.VehicleWriteLogDao
 import com.dika.app.data.local.entity.VehicleWriteLogEntity
 import com.dika.app.data.nativestack.FidCatalog
+import com.dika.car.BuiltinWrites
+import com.dika.car.ProfileBlocks
+import com.dika.car.ProfileOverride
+import com.dika.car.SeatHeatStrategy
+import com.dika.car.WriteTable
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -15,7 +21,8 @@ import org.junit.Test
 /** dispatch() routes the rear seat heat commands (#327) through the gate, the write and the readback. */
 class VehicleApiRearSeatHeatTest {
     private val helper: HelperClient = mockk()
-    private val allowlist = WriteAllowlist.loadProduction { "{}" }
+    private val writes = BuiltinWrites.loadProduction { "{}" }
+    private val profile = AppCarProfileSource().apply { publishWrites(writes) }
     private val seatStore = object : SeatChannelStore {
         override fun winner() = SeatChannel.UNKNOWN
         override fun setWinner(channel: SeatChannel) = Unit
@@ -31,10 +38,23 @@ class VehicleApiRearSeatHeatTest {
     private val audit = mutableListOf<VehicleWriteLogEntity>()
     private val dao = mockk<VehicleWriteLogDao> { coEvery { insert(capture(audit)) } returns Unit }
 
-    private fun api(catalog: FidCatalog? = RearSeatCatalogs.dl4) = VehicleApiImpl(
-        mockk<AutoserviceClient>(relaxed = true), helper, allowlist,
+    private fun api(
+        catalog: FidCatalog? = RearSeatCatalogs.dl4,
+        source: AppCarProfileSource = profile,
+    ) = VehicleApiImpl(
+        mockk<AutoserviceClient>(relaxed = true), helper,
         dao, seatStore, windowStore, rearCatalog = { catalog },
-    )
+        carProfile = source)
+
+    private fun trimProfile(strategy: SeatHeatStrategy): AppCarProfileSource {
+        val block = ProfileOverride.parse(
+            """{ "id": "trim", "match": { "autoTypes": [1] }, "strategies": { "seatHeat": "${strategy.name}" } }""",
+        )
+        return AppCarProfileSource(WriteTable.EMPTY, ProfileBlocks.Loaded(listOf(block), emptyList())).apply {
+            publishAutoType(1)
+            publishWrites(writes)
+        }
+    }
 
     private fun verdictRow() = audit.single { it.error?.startsWith("verdict=") == true }
 
@@ -72,9 +92,9 @@ class VehicleApiRearSeatHeatTest {
 
     @Test fun `the default constructor has no catalog and writes nothing`() = runTest {
         val plain = VehicleApiImpl(
-            mockk<AutoserviceClient>(relaxed = true), helper, allowlist,
+            mockk<AutoserviceClient>(relaxed = true), helper,
             dao, seatStore, windowStore,
-        )
+            carProfile = profile)
         assertTrue(plain.dispatch("后左座椅加热1档").isFailure)
         coVerify(exactly = 0) { helper.writeStatus(any(), any(), any()) }
     }
@@ -85,6 +105,22 @@ class VehicleApiRearSeatHeatTest {
         api().dispatch("主驾座椅加热1档")
         coVerify(exactly = 0) { helper.read(1023, -933232629, any()) }
         coVerify(exactly = 0) { helper.read(1023, 1214251019, any()) }
+    }
+
+    @Test fun `a front-only profile reports no rear heat and refuses the write without probing`() = runTest {
+        val api = api(source = trimProfile(SeatHeatStrategy.FRONT_ONLY))
+        assertEquals(emptySet<RearSeat>(), api.rearSeatHeatSides())
+        val err = api.dispatch("后左座椅加热1档").exceptionOrNull()
+        assertTrue("got $err", err is VehicleWriteError.NotEquipped)
+        coVerify(exactly = 0) { helper.read(1023, -933232629, any()) }
+        coVerify(exactly = 0) { helper.writeStatus(any(), any(), any()) }
+    }
+
+    @Test fun `an unavailable seat profile refuses front seat commands too`() = runTest {
+        val api = api(source = trimProfile(SeatHeatStrategy.UNAVAILABLE))
+        val err = api.dispatch("主驾座椅加热1档").exceptionOrNull()
+        assertTrue("got $err", err is VehicleWriteError.NotEquipped)
+        coVerify(exactly = 0) { helper.writeStatus(any(), any(), any()) }
     }
 
     @Test fun `only the sides whose has reads 1 are offered`() = runTest {

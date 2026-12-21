@@ -2,6 +2,8 @@ package com.dika.app.data.vehicle
 
 import android.util.Log
 import com.dika.app.data.autoservice.SentinelDecoder
+import com.dika.car.CarProfileSource
+import com.dika.car.WriteConstants
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -14,7 +16,7 @@ fun interface SpoilerReader {
 
 /** The device a spoiler fid is read on: the Setting device, except the pilot state on the ADAS one. */
 internal fun spoilerDev(fid: Int): Int =
-    if (fid == WriteAllowlist.SPOILER_PILOT_FID) WriteAllowlist.SPOILER_PILOT_DEV else WriteAllowlist.SPOILER_DEV
+    if (fid == WriteConstants.SPOILER_PILOT_FID) WriteConstants.SPOILER_PILOT_DEV else WriteConstants.SPOILER_DEV
 
 /** The verdict of a spoiler the anti-pinch stopped; ActionDispatcher words it apart from a refusal. */
 internal const val SPOILER_ANTI_PINCH = "anti-pinch"
@@ -54,6 +56,7 @@ class SpoilerChannel(
     /** Speed now, km/h rounded up; null = unknown. */
     private val speed: suspend () -> Int?,
     private val reader: SpoilerReader,
+    private val profile: CarProfileSource,
 ) {
     enum class Result { OK, NOT_EQUIPPED, BLOCKED, NO_EFFECT, ANTI_PINCH, UNREACHABLE, UNCONFIRMED }
 
@@ -75,10 +78,10 @@ class SpoilerChannel(
     private suspend fun move(move: Move): Outcome {
         val entry = enter(move.want)
         entry.stop?.let { return it }
-        val before = read(WriteAllowlist.SPOILER_STATUS_FID)
+        val before = read(WriteConstants.SPOILER_STATUS_FID)
         val guarded = move == Move.DOWN
         if (guarded) first.standing(before)?.let { return blocked(entry.head, it) }
-        val autoBefore = read(WriteAllowlist.SPOILER_AUTO_MODE_FID)
+        val autoBefore = read(WriteConstants.SPOILER_AUTO_MODE_FID)
         var held: String? = null
         val status = writer.write(move.action, move.value) { locked -> lastCheck(locked, guarded).also { held = it } == null }
         held?.let { return blocked("${entry.head} at-send", it) }
@@ -87,13 +90,13 @@ class SpoilerChannel(
         suspend fun log(verdict: String) = Log.i(
             TAG,
             "${entry.head} before=${render(before)} status=$status after=[${after.joinToString(",") { render(it) }}] " +
-                "auto=${render(autoBefore)}->${render(read(WriteAllowlist.SPOILER_AUTO_MODE_FID))} -> $verdict",
+                "auto=${render(autoBefore)}->${render(read(WriteConstants.SPOILER_AUTO_MODE_FID))} -> $verdict",
         )
         if (status == WriteOutcome.TRANSIENT) {
             log("unreachable")
             return Outcome(Result.UNREACHABLE, "unreachable", false, null)
         }
-        val outcome = readBack(WriteAllowlist.SPOILER_STATUS_FID, after) { value ->
+        val outcome = readBack(WriteConstants.SPOILER_STATUS_FID, after) { value ->
             when (value) {
                 in move.done -> Outcome(Result.OK, "OK", true, value)
                 STATE_ANTI_PINCH -> Outcome(Result.ANTI_PINCH, SPOILER_ANTI_PINCH, true, value)
@@ -107,13 +110,13 @@ class SpoilerChannel(
     private suspend fun automatic(): Outcome {
         val entry = enter("auto")
         entry.stop?.let { return it }
-        val before = read(WriteAllowlist.SPOILER_AUTO_MODE_FID)
+        val before = read(WriteConstants.SPOILER_AUTO_MODE_FID)
         if (before == MODE_AUTOMATIC) {
             Log.i(TAG, "${entry.head} mode=$before -> OK, already automatic, nothing written")
             return Outcome(Result.OK, "OK", false, before)
         }
         // Automatic mode lowers a raised spoiler when the car stands, so the same guard holds it.
-        first.standing(read(WriteAllowlist.SPOILER_STATUS_FID))?.let { return blocked(entry.head, it) }
+        first.standing(read(WriteConstants.SPOILER_STATUS_FID))?.let { return blocked(entry.head, it) }
         var held: String? = null
         val status = writer.write("spoiler_auto_on", CMD_AUTO_ON) { locked -> lastCheck(locked, true).also { held = it } == null }
         held?.let { return blocked("${entry.head} at-send", it) }
@@ -126,7 +129,7 @@ class SpoilerChannel(
             log("unreachable")
             return Outcome(Result.UNREACHABLE, "unreachable", false, null)
         }
-        val outcome = readBack(WriteAllowlist.SPOILER_AUTO_MODE_FID, after) { value ->
+        val outcome = readBack(WriteConstants.SPOILER_AUTO_MODE_FID, after) { value ->
             if (value == MODE_AUTOMATIC) Outcome(Result.OK, "OK", true, value) else null
         } ?: unsettled(before, after.last())
         log(outcome.verdict)
@@ -138,7 +141,7 @@ class SpoilerChannel(
 
     /** The config and the car's own refusals: [Entry.stop] ends the attempt, else [Entry.head] starts its log line. */
     private suspend fun enter(want: String): Entry {
-        val config = read(WriteAllowlist.SPOILER_CONFIG_FID)
+        val config = read(WriteConstants.SPOILER_CONFIG_FID)
         if (config != CONFIG_FITTED) return Entry(refused(want, config), "")
         val refusal = first.refusal()
         val head = "Spoiler: want=$want config=$config checks=[${refusal.seen}]"
@@ -153,8 +156,8 @@ class SpoilerChannel(
      */
     private suspend fun lastCheck(locked: LockedReader, guarded: Boolean): String? {
         val readLocked: suspend (Int) -> Int? = { fid -> read(fid) { locked.readInt(spoilerDev(fid), fid) } }
-        val last = Checks(readLocked) { lockedGuardSpeedKmh(locked) }
-        return last.refusal().verdict ?: if (guarded) last.standing(readLocked(WriteAllowlist.SPOILER_STATUS_FID)) else null
+        val last = Checks(readLocked) { lockedGuardSpeedKmh(locked, profile) }
+        return last.refusal().verdict ?: if (guarded) last.standing(readLocked(WriteConstants.SPOILER_STATUS_FID)) else null
     }
 
     private fun blocked(head: String, verdict: String): Outcome {
@@ -212,7 +215,7 @@ class SpoilerChannel(
          */
         suspend fun standing(status: Int?): String? {
             if (status == STATE_CLOSING) return null
-            val position = read(WriteAllowlist.SPOILER_POSITION_FID)?.let(SentinelDecoder::decodeInt) ?: return null
+            val position = read(WriteConstants.SPOILER_POSITION_FID)?.let(SentinelDecoder::decodeInt) ?: return null
             if (position <= RAISED_ABOVE) return null
             val kmh = runCatching { speed() }.onFailure { if (it is CancellationException) throw it }.getOrNull()
             if (kmh != null && kmh > STANDING_MAX_KMH) return null
@@ -235,10 +238,10 @@ class SpoilerChannel(
     private companion object {
         const val TAG = "SpoilerChannel"
         val CHECKS = listOf(
-            Check("repair", WriteAllowlist.SPOILER_REPAIR_FID, setOf(1)),
-            Check("warning", WriteAllowlist.SPOILER_WARNING_FID, setOf(1, 2, 3, 4)),
-            Check("thermal", WriteAllowlist.SPOILER_THERMAL_FID, setOf(1)),
-            Check("pilot", WriteAllowlist.SPOILER_PILOT_FID, setOf(4, 6, 8)),
+            Check("repair", WriteConstants.SPOILER_REPAIR_FID, setOf(1)),
+            Check("warning", WriteConstants.SPOILER_WARNING_FID, setOf(1, 2, 3, 4)),
+            Check("thermal", WriteConstants.SPOILER_THERMAL_FID, setOf(1)),
+            Check("pilot", WriteConstants.SPOILER_PILOT_FID, setOf(4, 6, 8)),
         )
         const val CONFIG_FITTED = 2
         const val CMD_AUTO_ON = 1

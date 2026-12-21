@@ -2,8 +2,9 @@ package com.dika.app.data.vehicle
 
 import android.util.Log
 import com.dika.app.data.autoservice.SentinelDecoder
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.nativestack.VehicleKindDetector
+import com.dika.car.CarProfileSource
+import com.dika.car.WriteConstants
 import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceArea
 import com.dika.app.util.readSystemProperty
@@ -59,6 +60,7 @@ class BatteryPreheatChannel(
     private val reader: PreheatReader,
     private val audit: PreheatAudit,
     private val systemProperty: (String) -> String? = ::readSystemProperty,
+    private val carProfile: CarProfileSource,
 ) {
     enum class Result { OK, NOT_EQUIPPED, GUN_CONNECTED, NOT_NEEDED, DENIED, NO_EFFECT, UNREACHABLE, UNCONFIRMED }
 
@@ -93,8 +95,8 @@ class BatteryPreheatChannel(
         val outcome = actuate(on)
         audit.write(
             PreheatAuditRow(
-                action, if (outcome.written) WriteAllowlist.BATTERY_PREHEAT_DEV else 0,
-                WriteAllowlist.BATTERY_PREHEAT_SET_FID, if (on) SET_ON else SET_OFF, outcome.state,
+                action, if (outcome.written) WriteConstants.BATTERY_PREHEAT_DEV else 0,
+                WriteConstants.BATTERY_PREHEAT_SET_FID, if (on) SET_ON else SET_OFF, outcome.state,
                 outcome.result == Result.OK, "verdict=${outcome.verdict}",
             )
         )
@@ -123,9 +125,9 @@ class BatteryPreheatChannel(
                 waited = atMs
                 Trace.event(
                     TraceArea.CAR, "preheat_late", "want" to (if (on) "on" else "off"), "after_s" to (atMs / 1000).toInt(),
-                    "status" to render(readCharging(WriteAllowlist.BATTERY_PREHEAT_STATUS_FID)),
-                    "permit" to render(readCharging(WriteAllowlist.BATTERY_PREHEAT_PERMIT_FID)),
-                    "power" to render(readCharging(WriteAllowlist.BATTERY_HEATING_POWER_FID)),
+                    "status" to render(readCharging(WriteConstants.BATTERY_PREHEAT_STATUS_FID)),
+                    "permit" to render(readCharging(WriteConstants.BATTERY_PREHEAT_PERMIT_FID)),
+                    "power" to render(readCharging(WriteConstants.BATTERY_HEATING_POWER_FID)),
                     "tmin" to temperature("minBatTemp"), "tmax" to temperature("maxBatTemp"), by = cause,
                 )
             }
@@ -134,7 +136,7 @@ class BatteryPreheatChannel(
 
     /** The checks of the stock toggle, in its order; the refusal, or null when the write may go. */
     private suspend fun refusal(on: Boolean, line: StringBuilder): Outcome? {
-        val config = readCharging(WriteAllowlist.BATTERY_PREHEAT_CONFIG_FID)
+        val config = readCharging(WriteConstants.BATTERY_PREHEAT_CONFIG_FID)
         line.append(" config=${render(config)}")
         if (config != CONFIG_FITTED) {
             // 65535 (no CAN link) is how a firmware without the fid answers; the other sentinels are read errors.
@@ -143,8 +145,8 @@ class BatteryPreheatChannel(
             return if (absent) Outcome(Result.NOT_EQUIPPED, "no preheat", false, null)
                 else Outcome(Result.UNREACHABLE, "config unreadable", false, null)
         }
-        val gun = readCharging(WriteAllowlist.CHARGE_GUN_STATE_FID)
-        val before = readCharging(WriteAllowlist.BATTERY_PREHEAT_STATUS_FID)
+        val gun = readCharging(WriteConstants.CHARGE_GUN_STATE_FID)
+        val before = readCharging(WriteConstants.BATTERY_PREHEAT_STATUS_FID)
         line.append(" gun=${render(gun)} before=${render(before)}")
         line.append(" tmin=${temperature("minBatTemp")} tmax=${temperature("maxBatTemp")}")
         // A cable may be connected behind a failed read or a sentinel, so only a real value lets the write go.
@@ -154,7 +156,7 @@ class BatteryPreheatChannel(
         if (gun in GUN_CONNECTED) return Outcome(Result.GUN_CONNECTED, "gun connected", false, before)
         if (!on) return null
         if (before == STATUS_HEATING) return Outcome(Result.OK, "already heating", false, before)
-        val permit = readCharging(WriteAllowlist.BATTERY_PREHEAT_PERMIT_FID)
+        val permit = readCharging(WriteConstants.BATTERY_PREHEAT_PERMIT_FID)
         line.append(" permit=${render(permit)}")
         return when {
             permit == null || SentinelDecoder.decodeInt(permit) == null ->
@@ -193,7 +195,7 @@ class BatteryPreheatChannel(
         var settled: Outcome? = null
         while (settled == null && after.size < READBACK_ATTEMPTS) {
             delay(READBACK_DELAY_MS)
-            val raw = readCharging(WriteAllowlist.BATTERY_PREHEAT_STATUS_FID)
+            val raw = readCharging(WriteConstants.BATTERY_PREHEAT_STATUS_FID)
             after += raw
             settled = settledBy(on, raw?.let(SentinelDecoder::decodeInt))
         }
@@ -217,11 +219,11 @@ class BatteryPreheatChannel(
         else -> null
     }
 
-    private suspend fun readCharging(fid: Int): Int? = read(WriteAllowlist.BATTERY_PREHEAT_DEV, fid)
+    private suspend fun readCharging(fid: Int): Int? = read(WriteConstants.BATTERY_PREHEAT_DEV, fid)
 
     /** Battery temperature in °C of the FidMap field [name] (raw value minus 40), or `err`. */
     private suspend fun temperature(name: String): String {
-        val address = FidAddresses.of(name)
+        val address = carProfile.profile.read(name).address
         val raw = read(address.device, address.fid)?.let(SentinelDecoder::decodeInt) ?: return "err"
         return (raw - TEMPERATURE_OFFSET).toString()
     }

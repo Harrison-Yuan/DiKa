@@ -1,7 +1,10 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.local.dao.VehicleWriteLogDao
+import com.dika.car.BuiltinWrites
+import com.dika.car.WriteTable
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -47,9 +50,9 @@ class WindowPercentNudgeTest {
         }
     }
 
-    private val allowlist = WriteAllowlist(
-        (WriteAllowlist.LIVE_VALIDATED + WriteAllowlist.CANDIDATE_UNVALIDATED)
-            .associateBy { it.actionName.lowercase() }
+    private val writesTable = WriteTable.build(
+        (BuiltinWrites.LIVE_VALIDATED + BuiltinWrites.CANDIDATE_UNVALIDATED)
+            .associateBy { it.actionName.lowercase() }.values.toList()
     )
 
     private val seatStore = object : SeatChannelStore {
@@ -67,9 +70,13 @@ class WindowPercentNudgeTest {
     }
 
     /** Unconfined readback scope so every "before" sample is taken before its write. */
-    private fun api(channel: WindowChannel = WindowChannel.PERCENT): VehicleApiImpl = VehicleApiImpl(
-        autoservice, helper, allowlist, writeLogDao, seatStore, fixedStore(channel),
-    ).also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
+    private fun api(channel: WindowChannel = WindowChannel.PERCENT): VehicleApiImpl {
+        val profile = AppCarProfileSource().apply { publishWrites(writesTable) }
+        return VehicleApiImpl(
+            autoservice, helper, writeLogDao, seatStore, fixedStore(channel),
+            carProfile = profile,
+        ).also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
+    }
 
     /** Window positions the readback sees, in order; the last one repeats once used up. */
     private fun positions(vararg samples: Int?) {

@@ -67,6 +67,7 @@ object CarVisualCatalog {
         bind(CarPresetId.LEOPARD_5, 153, 222, 237, 304, 376)
         bind(CarPresetId.LEOPARD_8, 155, 279, 313, 340, 381, 447)
         bind(CarPresetId.SONG_PLUS, 162, 173, 243, 330)
+        bind(CarPresetId.SONG_PRO, 90)
         bind(CarPresetId.SONG_L, 265)
         bind(CarPresetId.YUAN_PLUS, 91)
         bind(CarPresetId.YUAN_UP, 345, 418)

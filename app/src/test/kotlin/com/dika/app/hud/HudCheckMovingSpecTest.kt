@@ -2,6 +2,7 @@ package com.dika.app.hud
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.vehicle.BatchReadItem
 import com.dika.app.data.vehicle.HelperBootstrap
 import com.dika.app.data.vehicle.HelperClient
@@ -86,7 +87,7 @@ class HudCheckMovingSpecTest {
             coEvery { it.bind() } returns true
             every { it.startService(any()) } returns 0
         }
-        val s = Setup(HudCheck(context, car.helper, bootstrap, ctl), car, bridge, ctl)
+        val s = Setup(HudCheck(context, car.helper, bootstrap, ctl, AppCarProfileSource()), car, bridge, ctl)
         val clear = HudProtobufBuilder.buildClearFrame(0)
         every { bridge.fireEvent(any(), any()) } answers {
             if (!secondArg<ByteArray>().contentEquals(clear)) s.testFrames += testScheduler.currentTime

@@ -1,7 +1,11 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.local.dao.VehicleWriteLogDao
+import com.dika.car.BuiltinWrites
+import com.dika.car.WriteAction
+import com.dika.car.WriteTable
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -20,9 +24,8 @@ class VehicleApiFailSoftTest {
     private val helper: HelperClient = mockk()
     private val dao: VehicleWriteLogDao = mockk(relaxed = true)
 
-    private val allowlist = WriteAllowlist(
-        WriteAllowlist.LIVE_VALIDATED.associateBy { it.actionName.lowercase() }
-    )
+    private val writes = WriteTable.build(BuiltinWrites.LIVE_VALIDATED)
+    private val profile = AppCarProfileSource().apply { publishWrites(writes) }
 
     private val seatStore = object : SeatChannelStore {
         override fun winner() = SeatChannel.UNKNOWN
@@ -38,11 +41,11 @@ class VehicleApiFailSoftTest {
         override fun setCtrlCandidateAtMs(ts: Long) {}
     }
 
-    private val api: VehicleApiImpl = VehicleApiImpl(autoservice, helper, allowlist, dao, seatStore, windowStore)
+    private val api: VehicleApiImpl = VehicleApiImpl(autoservice, helper, dao, seatStore, windowStore, carProfile = profile)
 
-    // ── Test 1: allowlist miss returns Result failure AllowlistMiss ───────────
+    // ── Test 1: write-table miss returns Result failure AllowlistMiss ─────────
 
-    @Test fun `allowlist miss returns Result failure AllowlistMiss`() = runTest {
+    @Test fun `write-table miss returns Result failure AllowlistMiss`() = runTest {
         val result = api.dispatch("nonsense_action_42")
         assertTrue(result.isFailure)
         // CommandTranslator has no "nonsense_action_42" → no_translator_mapping path
@@ -64,10 +67,10 @@ class VehicleApiFailSoftTest {
 
     @Test fun `readback sentinel returns Result failure Unconfirmed`() = runTest {
         // No production entry has a readbackFid anymore (doors_lock dropped it —
-        // see WriteAllowlist), so the sentinel path is exercised via a synthetic
+        // see BuiltinWrites), so the sentinel path is exercised via a synthetic
         // validated entry with a readbackFid.
-        val customAllowlist = WriteAllowlist(mapOf(
-            "synthetic_readback_action" to WriteEntry(
+        val customWrites = WriteTable.build(listOf(
+            WriteAction(
                 actionName = "synthetic_readback_action",
                 dev = 1001,
                 writeFid = 999000003,
@@ -79,7 +82,8 @@ class VehicleApiFailSoftTest {
                 source = "test",
             )
         ))
-        val customApi = VehicleApiImpl(autoservice, helper, customAllowlist, dao, seatStore, windowStore)
+        val customProfile = AppCarProfileSource().apply { publishWrites(customWrites) }
+        val customApi = VehicleApiImpl(autoservice, helper, dao, seatStore, windowStore, carProfile = customProfile)
         coEvery { helper.write(1001, 999000003, 2) } returns true
         coEvery { helper.read(1001, 999000004) } returns -10011L
 
@@ -95,8 +99,8 @@ class VehicleApiFailSoftTest {
     // to bypass the translator and exercise the Unsupported path cleanly.
 
     @Test fun `non-validated entry helper-false returns Unsupported`() = runTest {
-        val customAllowlist = WriteAllowlist(mapOf(
-            "nonvalidated_action_test" to WriteEntry(
+        val customWrites = WriteTable.build(listOf(
+            WriteAction(
                 actionName = "nonvalidated_action_test",
                 dev = 1001,
                 writeFid = 999999999,
@@ -108,7 +112,8 @@ class VehicleApiFailSoftTest {
                 source = "competitor-v80",
             )
         ))
-        val customApi = VehicleApiImpl(autoservice, helper, customAllowlist, dao, seatStore, windowStore)
+        val customProfile = AppCarProfileSource().apply { publishWrites(customWrites) }
+        val customApi = VehicleApiImpl(autoservice, helper, dao, seatStore, windowStore, carProfile = customProfile)
 
         coEvery { helper.write(1001, 999999999, 1) } returns false
 
@@ -132,8 +137,8 @@ class VehicleApiFailSoftTest {
     @Test fun `non-validated sentinel returns Unsupported not Unconfirmed`() = runTest {
         // A neutral action name on purpose: a real trunk action is answered earlier by the r5
         // tailgate-existence gate (NotEquipped), which says nothing about this generic path.
-        val customAllowlist = WriteAllowlist(mapOf(
-            "generic_sentinel_test" to WriteEntry(
+        val customWrites = WriteTable.build(listOf(
+            WriteAction(
                 actionName = "generic_sentinel_test",
                 dev = 1001,
                 writeFid = 999000001,
@@ -145,7 +150,8 @@ class VehicleApiFailSoftTest {
                 source = "competitor-v80",
             )
         ))
-        val customApi = VehicleApiImpl(autoservice, helper, customAllowlist, dao, seatStore, windowStore)
+        val customProfile = AppCarProfileSource().apply { publishWrites(customWrites) }
+        val customApi = VehicleApiImpl(autoservice, helper, dao, seatStore, windowStore, carProfile = customProfile)
         coEvery { helper.write(any(), any(), any()) } returns true
         coEvery { helper.writeStatus(any(), any(), any(), any()) } returns 0
         coEvery { helper.read(any(), any()) } returns -10011L

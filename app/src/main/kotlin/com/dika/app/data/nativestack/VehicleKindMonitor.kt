@@ -1,10 +1,13 @@
 package com.dika.app.data.nativestack
 
 import android.util.Log
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.FidRegistry.TX_GET_INT
 import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.data.vehicle.BatchReadItem
 import com.dika.app.data.vehicle.HelperClient
+import com.dika.car.AddressTable
+import com.dika.car.Powertrain
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,12 +23,13 @@ import javax.inject.Singleton
  * at most every [VehicleKindConfirmation.MIN_GAP_MS] until two identical results confirm the
  * type or [MAX_ATTEMPTS] reads are spent; the next round starts [RECHECK_MS] after the last one,
  * or at once when a round ended unconfirmed and the catalog has since moved the three fids
- * ([FidAddresses.hybrid], old fid numbering, #394).
+ * ([com.dika.car.CarProfile.hybrid], old fid numbering, #394).
  */
 @Singleton
 class VehicleKindMonitor @Inject constructor(
     private val settings: SettingsRepository,
     private val helperClient: HelperClient,
+    private val carProfile: AppCarProfileSource,
 ) {
     private val _kind = MutableStateFlow(VehicleKind.UNKNOWN)
     val kind: StateFlow<VehicleKind> = _kind.asStateFlow()
@@ -68,6 +72,9 @@ class VehicleKindMonitor @Inject constructor(
         true
     }
 
+    /** The three reads at the hybrid table in force right now. */
+    private fun items(): List<BatchReadItem> = items(carProfile.profile.hybrid)
+
     /** One batch read of the three fids; persists the type when it confirms. */
     @Suppress("TooGenericExceptionCaught") // runs on serviceScope, which has no exception handler
     suspend fun probe(nowMs: Long) {
@@ -92,6 +99,7 @@ class VehicleKindMonitor @Inject constructor(
                     )
                 )
                 _kind.value = confirmed
+                carProfile.publishPowertrain(confirmed.toPowertrain())
                 synchronized(lock) {
                     roundDone = true
                     roundConfirmed = true
@@ -130,8 +138,18 @@ class VehicleKindMonitor @Inject constructor(
         val cached = settings.getString(SettingsRepository.KEY_VEHICLE_KIND, "")
         val kind = VehicleKind.entries.firstOrNull { it.name == cached && it != VehicleKind.UNKNOWN }
         // A confirmation of this run may have landed while the cache was being read.
-        if (kind != null && _kind.value == VehicleKind.UNKNOWN) _kind.value = kind
+        if (kind != null && _kind.value == VehicleKind.UNKNOWN) {
+            _kind.value = kind
+            carProfile.publishPowertrain(kind.toPowertrain())
+        }
         cacheLoaded = true
+    }
+
+    /** The drivetrain as the profile reports it: the detector's answer, for the car profile. */
+    private fun VehicleKind.toPowertrain(): Powertrain = when (this) {
+        VehicleKind.EV -> Powertrain.ELECTRIC
+        VehicleKind.HYBRID -> Powertrain.HYBRID
+        VehicleKind.UNKNOWN -> Powertrain.UNKNOWN
     }
 
     private fun startRound(nowMs: Long) {
@@ -151,7 +169,7 @@ class VehicleKindMonitor @Inject constructor(
          * The three reads at the installed hybrid addresses, in [ITEMS] order; equal to [ITEMS]
          * while the hybrid table is on its constants.
          */
-        fun items(table: ResolvedFidTable = FidAddresses.hybrid): List<BatchReadItem> =
+        fun items(table: AddressTable): List<BatchReadItem> =
             listOf("mileageHevKm", "mileageEvKm", "fuelPercent").map {
                 BatchReadItem(TX_GET_INT, table.device(it), table.fid(it))
             }

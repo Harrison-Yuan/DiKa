@@ -1,8 +1,11 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.local.dao.VehicleWriteLogDao
 import com.dika.app.data.nativestack.FidCatalog
+import com.dika.car.BuiltinWrites
+import com.dika.car.WriteTable
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
@@ -55,8 +58,8 @@ class VehicleApiWindowNoPercentWriteTest {
     private val helper: HelperClient = mockk()
     private val autoservice: AutoserviceClient = mockk(relaxed = true)
     private val store = RecordingStore(WindowChannel.PERCENT)
-    private val allowlist = WriteAllowlist(
-        (WriteAllowlist.LIVE_VALIDATED + WriteAllowlist.CANDIDATE_UNVALIDATED).associateBy { it.actionName.lowercase() }
+    private val writesTable = WriteTable.build(
+        (BuiltinWrites.LIVE_VALIDATED + BuiltinWrites.CANDIDATE_UNVALIDATED).associateBy { it.actionName.lowercase() }.values.toList()
     )
     private val seatStore = object : SeatChannelStore {
         override fun winner() = SeatChannel.UNKNOWN
@@ -77,10 +80,14 @@ class VehicleApiWindowNoPercentWriteTest {
         coEvery { autoservice.getIntRaw(any(), any()) } returns null
     }
 
-    private fun api(catalog: FidCatalog?) = VehicleApiImpl(
-        autoservice, helper, allowlist, mockk<VehicleWriteLogDao>(relaxed = true), seatStore, store,
-        rearCatalog = { catalog },
-    ).also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
+    private fun api(catalog: FidCatalog?): VehicleApiImpl {
+        val profile = AppCarProfileSource().apply { publishWrites(writesTable) }
+        return VehicleApiImpl(
+            autoservice, helper, mockk<VehicleWriteLogDao>(relaxed = true), seatStore, store,
+            rearCatalog = { catalog },
+            carProfile = profile,
+        ).also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
+    }
 
     private fun absent() = FidCatalog(BASE_SYMBOLS, emptyMap())
     private fun present() = FidCatalog(BASE_SYMBOLS + (RF_SYMBOL to PASSENGER_POS), emptyMap())

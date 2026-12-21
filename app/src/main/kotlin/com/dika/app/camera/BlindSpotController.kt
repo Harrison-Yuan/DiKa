@@ -28,12 +28,13 @@ import com.dika.app.cluster.MAX_PROJECTION_PCT
 import com.dika.app.cluster.cameraNeedsCompositor
 import com.dika.app.cluster.geometryFor
 import com.dika.app.data.camera.CameraStateMonitor
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.push.FidPushChannel
 import com.dika.app.data.remote.DiParsData
 import com.dika.app.data.autoservice.SentinelDecoder
 import com.dika.app.data.vehicle.BatchReadItem
 import com.dika.app.data.vehicle.HelperClient
+import com.dika.car.AddressTable
+import com.dika.car.CarProfileSource
 import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceArea
 import com.dika.app.ui.widget.WidgetController
@@ -86,15 +87,15 @@ internal fun blindSpotBatchFields(withBsd: Boolean): List<Pair<String, Int>> =
     if (withBsd) BLIND_SPOT_BATCH_FIELDS + BLIND_SPOT_BSD_FIELDS else BLIND_SPOT_BATCH_FIELDS
 
 /**
- * The batch at the addresses in force right now. Read out of [FidAddresses] on every tick and
+ * The batch at the addresses of [table]. Read out of the car profile on every tick and
  * never cached: the firmware catalog can keep any of these fids somewhere else (Song DiLink 4.0,
  * dump 2026-09-18: speed moved to 303038472), and the resolved table is installed after the app
  * has already started — a loop holding the compiled constant reads a sentinel forever, which the
  * loss watchdog turns into a camera that never opens.
  */
-internal fun blindSpotBatchItems(withBsd: Boolean): List<BatchReadItem> =
+internal fun blindSpotBatchItems(table: AddressTable, withBsd: Boolean): List<BatchReadItem> =
     blindSpotBatchFields(withBsd).map { (field, tx) ->
-        val address = FidAddresses.of(field)
+        val address = table.address(field)
         BatchReadItem(tx, address.device, address.fid)
     }
 
@@ -160,7 +161,7 @@ fun blindSpotClusterDisplay(context: Context): Display? {
  * milliseconds. The two are never mixed — each hop is an explicit withContext.
  */
 @Singleton
-class BlindSpotController @Inject constructor(
+class BlindSpotController @Inject @Suppress("LongParameterList") constructor( // Hilt-injected dependencies
     @ApplicationContext private val context: Context,
     private val prefs: BlindSpotPreferences,
     private val helper: HelperClient,
@@ -170,6 +171,7 @@ class BlindSpotController @Inject constructor(
     private val cameraStateMonitor: CameraStateMonitor,
     /** Turn signal / gear / BSD events straight from the car, ahead of the 150 ms tick. */
     private val fidPush: FidPushChannel,
+    private val carProfile: CarProfileSource,
 ) {
     private val probe = AvmCameraProbe()
     private val telemetry = BlindSpotTelemetryGate()
@@ -266,7 +268,7 @@ class BlindSpotController @Inject constructor(
         pushWatcher = scope.launch {
             fidPush.events.collect { event ->
                 if (isWakeFid(event.fid)) wake.trySend(Unit)
-                if (event.fid == com.dika.app.data.nativestack.FidAddresses.fid("turnSignal")) {
+                if (event.fid == carProfile.profile.reads.fid("turnSignal")) {
                     lastTurnSignal = event.intValue
                     lastTurnSignalAt = SystemClock.elapsedRealtime()
                 }
@@ -330,7 +332,7 @@ class BlindSpotController @Inject constructor(
                 "last_turn_signal=(none)"
             },
             "batch=" + blindSpotBatchFields(prefs.bsdGlow).joinToString(" ") { (field, _) ->
-                val address = FidAddresses.of(field)
+                val address = carProfile.profile.read(field).address
                 "$field ${address.device}/${address.fid}"
             },
             "native_camera_foreground=${cameraStateMonitor.active.value}",
@@ -361,7 +363,7 @@ class BlindSpotController @Inject constructor(
 
     /** True for the fids whose change is worth a tick of its own, at the addresses in force now. */
     private fun isWakeFid(fid: Int): Boolean =
-        WAKE_FIELDS.any { com.dika.app.data.nativestack.FidAddresses.fid(it) == fid }
+        WAKE_FIELDS.any { carProfile.profile.reads.fid(it) == fid }
 
     private fun stopFastLoop() {
         val loop = fastLoop ?: return
@@ -413,7 +415,7 @@ class BlindSpotController @Inject constructor(
         }
 
         val glow = prefs.bsdGlow
-        val pairs = helper.readBatch(blindSpotBatchItems(glow))
+        val pairs = helper.readBatch(blindSpotBatchItems(carProfile.profile.reads, glow))
         val now = SystemClock.elapsedRealtime()
         val sample = pairs?.let {
             BlindSpotSample(it.intAt(INDEX_BLINK), it.floatAt(INDEX_SPEED), it.intAt(INDEX_GEAR))

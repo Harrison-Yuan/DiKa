@@ -1,8 +1,10 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.local.dao.VehicleWriteLogDao
 import com.dika.app.data.local.entity.VehicleWriteLogEntity
+import com.dika.car.BuiltinWrites
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -14,7 +16,7 @@ import org.junit.Test
 /** dispatch() routes both steering heat commands through the readback channel. */
 class VehicleApiSteeringHeatTest {
     private val helper: HelperClient = mockk()
-    private val allowlist = WriteAllowlist.loadProduction {
+    private val writes = BuiltinWrites.loadProduction {
         """{ "wheel_heat_on": { "featureId": 944767029, "deviceType": 1000, "value": 2 },
              "wheel_heat_off": { "featureId": 944767029, "deviceType": 1000, "value": 1 } }"""
     }
@@ -33,9 +35,9 @@ class VehicleApiSteeringHeatTest {
     private val audit = mutableListOf<VehicleWriteLogEntity>()
     private val dao = mockk<VehicleWriteLogDao> { coEvery { insert(capture(audit)) } returns Unit }
     private val impl = VehicleApiImpl(
-        mockk<AutoserviceClient>(relaxed = true), helper, allowlist,
+        mockk<AutoserviceClient>(relaxed = true), helper,
         dao, seatStore, windowStore,
-    )
+        carProfile = AppCarProfileSource().apply { publishWrites(writes) })
 
     /** The row that records the channel's verdict (the per-write rows carry no "verdict="). */
     private fun verdictRow() = audit.single { it.error?.startsWith("verdict=") == true }

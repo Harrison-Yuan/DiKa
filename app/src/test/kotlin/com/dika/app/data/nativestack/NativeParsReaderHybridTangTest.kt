@@ -1,5 +1,6 @@
 package com.dika.app.data.nativestack
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.data.vehicle.BatchReadItem
@@ -11,16 +12,13 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.test.runTest
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /** The hybrid tail of the poll batch follows the installed hybrid table (#394). */
 class NativeParsReaderHybridTangTest {
 
-    @After fun restoreConstants() = FidAddresses.resetToConstants()
-
-    private suspend fun hybridBatch(): List<BatchReadItem> {
+    private suspend fun hybridBatch(source: AppCarProfileSource): List<BatchReadItem> {
         val helper = mockk<HelperClient>()
         val items = slot<List<BatchReadItem>>()
         coEvery { helper.readBatch(capture(items)) } returns null
@@ -32,16 +30,17 @@ class NativeParsReaderHybridTangTest {
         coEvery { gate.recordComparison(any(), any()) } just Runs
         every { gate.recordBatchUnavailable() } just Runs
 
-        NativeParsReader(auto, settings, helper, gate, kindMonitor(VehicleKind.HYBRID)).fetch()
+        NativeParsReader(auto, settings, helper, gate, kindMonitor(VehicleKind.HYBRID), source).fetch()
         return items.captured
     }
 
     private fun triple(item: BatchReadItem) = Triple(item.tx, item.dev, item.fid)
 
     @Test fun `with the Tang table the hybrid tail reads the installed addresses and the EV part is unchanged`() = runTest {
-        val defaultBatch = hybridBatch()
-        FidAddresses.installHybrid(TangHybrid.table())
-        val tangBatch = hybridBatch()
+        val source = profileWithConstants()
+        val defaultBatch = hybridBatch(source)
+        source.publishHybrid(TangHybrid.table())
+        val tangBatch = hybridBatch(source)
 
         val evSize = FidMap.entries.size
         assertEquals(evSize + FidMap.hybrid.size, tangBatch.size)
@@ -56,7 +55,7 @@ class NativeParsReaderHybridTangTest {
     }
 
     @Test fun `with the default table the hybrid tail is the compiled addresses`() = runTest {
-        val batch = hybridBatch()
+        val batch = hybridBatch(profileWithConstants())
         assertEquals(
             FidMap.hybrid.map { Triple(it.transact, it.device, it.fid) },
             batch.drop(FidMap.entries.size).map(::triple),

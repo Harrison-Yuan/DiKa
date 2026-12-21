@@ -2,6 +2,7 @@ package com.dika.app.data.nativestack
 
 import com.dika.app.data.remote.diParsData
 import com.dika.app.data.vehicle.BatchReadItem
+import com.dika.car.FidAddress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

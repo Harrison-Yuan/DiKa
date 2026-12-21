@@ -1009,6 +1009,8 @@
     <string name="auto_act_steering_heat_on">Подогрев руля вкл</string>
     <string name="auto_act_steering_heat_off">Подогрев руля выкл</string>
     <string name="steering_heat_not_equipped">На этой машине нет подогрева руля</string>
+    <string name="window_not_equipped">На этой машине нет доступного управления окнами</string>
+    <string name="seat_not_equipped">На этой машине нет подогрева или вентиляции сидений</string>
     <string name="steering_heat_level_not_equipped">На этой машине нет выбора уровня подогрева руля</string>
     <string name="auto_act_hud_on">HUD: включить</string>
     <string name="auto_act_hud_off">HUD: выключить</string>
@@ -1304,6 +1306,7 @@
     <string name="settings_window_method_title">Метод-канал для окон пассажира и сзади</string>
     <string name="settings_window_method_desc">Для машин, где fid-каналы молчат: эти стёкла едут через методы состояния окон прошивки (открыть/закрыть, без позиции)</string>
     <string name="settings_window_method_help">На некоторых машинах (например Song Pro DM-i) окна пассажира и задние полностью молчат в fid-каналах: команда принимается, стекло стоит, даже физическая кнопка не даёт событий в шину. С этой опцией эти стёкла едут через собственные методы прошивки: полностью открыть или закрыть, промежуточная позиция недоступна. Окно водителя не затрагивается; выключение возвращает прежние каналы.</string>
+    <string name="settings_window_method_profile">Включено профилем автомобиля: для этого кузова метод-канал выбран автоматически</string>
     <string name="settings_fid_recorder_file">Файл: %1$s</string>
     <string name="settings_fid_recorder_error">Не записывает: %1$s</string>
     <string name="settings_quiet_notification_title">Тихое уведомление в шторке</string>

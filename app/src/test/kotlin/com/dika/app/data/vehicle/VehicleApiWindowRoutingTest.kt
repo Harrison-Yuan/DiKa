@@ -1,7 +1,10 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.local.dao.VehicleWriteLogDao
+import com.dika.car.BuiltinWrites
+import com.dika.car.WriteTable
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -31,10 +34,13 @@ class VehicleApiWindowRoutingTest {
     private val autoservice: AutoserviceClient = mockk(relaxed = true)
     private val writeLogDao: VehicleWriteLogDao = mockk(relaxed = true)
 
-    private val allowlist = WriteAllowlist(
-        (WriteAllowlist.LIVE_VALIDATED + WriteAllowlist.CANDIDATE_UNVALIDATED)
+    private val writes = WriteTable.build(
+        (BuiltinWrites.LIVE_VALIDATED + BuiltinWrites.CANDIDATE_UNVALIDATED)
             .associateBy { it.actionName.lowercase() }
+            .values.toList()
     )
+
+    private val profile = AppCarProfileSource().apply { publishWrites(writes) }
 
     private val seatStore = object : SeatChannelStore {
         override fun winner() = SeatChannel.UNKNOWN
@@ -57,7 +63,7 @@ class VehicleApiWindowRoutingTest {
     }
 
     private fun api(helper: HelperClient, channel: WindowChannel): VehicleApiImpl =
-        VehicleApiImpl(autoservice, helper, allowlist, writeLogDao, seatStore, fixedStore(channel))
+        VehicleApiImpl(autoservice, helper, writeLogDao, seatStore, fixedStore(channel), carProfile = profile)
 
     private fun writingHelper(): HelperClient {
         val helper = mockk<HelperClient>()

@@ -1,5 +1,7 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
+import com.dika.car.WriteConstants
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -7,7 +9,7 @@ import org.junit.Test
 
 /** Support flag, flotation refusal, "already there" and the target readback of a mode switch. */
 class DriveModeChannelTest {
-    private val target = WriteAllowlist.DRIVE_MODE_TARGET_FID
+    private val target = WriteConstants.DRIVE_MODE_TARGET_FID
     private val writes = mutableListOf<Pair<String, Int>>()
     private val flags = mutableMapOf<Int, Int?>()
     private val targets = ArrayDeque<Int?>()
@@ -34,6 +36,7 @@ class DriveModeChannelTest {
             else flags.getOrDefault(fid, 0)
         },
         speed = { speedCalls++; kmh },
+        profile = AppCarProfileSource(),
     )
 
     private fun targets(vararg values: Int?) = targets.addAll(values.toList())
@@ -176,6 +179,7 @@ class DriveModeChannelTest {
                 if (fid == target) { guardKmh = 20f; 1 } else 0
             },
             speed = { 10 },
+            profile = AppCarProfileSource(),
         )
         val out = localChannel.actuate(DriveMode.SNOW)
         assertEquals(DriveModeChannel.Result.SPEED, out.result)

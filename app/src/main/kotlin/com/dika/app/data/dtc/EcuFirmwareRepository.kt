@@ -3,9 +3,8 @@ package com.dika.app.data.dtc
 import android.content.SharedPreferences
 import android.util.Log
 import com.dika.app.data.loop.TimedSnapshot
-import com.dika.app.data.nativestack.FidAddress
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.vehicle.HelperClient
+import com.dika.car.FidAddress
 import com.dika.app.helper.dtc.DtcScanner
 import com.dika.app.helper.dtc.DtcWire
 import com.dika.app.helper.dtc.EcuFirmwareWire
@@ -47,7 +46,7 @@ class EcuFirmwareRepository(
     private val elapsedNow: () -> Long,
     private val wallNow: () -> Long,
     private val huBuild: () -> String,
-    private val gearAddress: () -> FidAddress = { FidAddresses.of("gear") },
+    private val gearAddress: () -> FidAddress,
 ) {
     private val _state = MutableStateFlow(initialState())
     val state: StateFlow<FirmwareUiState> get() = _state

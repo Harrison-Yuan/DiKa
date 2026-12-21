@@ -1,7 +1,7 @@
 package com.dika.app.agent
 
 import com.dika.app.data.vehicle.CommandTranslator
-import com.dika.app.data.vehicle.WriteAllowlist
+import com.dika.car.BuiltinWrites
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -24,7 +24,7 @@ class AgentCatalogAcAutoTest {
         val v = resolved[0].value
         assertEquals("$id: inverted semantics, value must be $expectedValue", expectedValue, v)
 
-        val e = WriteAllowlist.loadProduction { "{}" }.find(resolved[0].actionName)
+        val e = BuiltinWrites.loadProduction { "{}" }.find(resolved[0].actionName)
         assertNotNull("$id must be in allowlist", e)
         assertEquals("$id: dev must be 1000", 1000, e!!.dev)
         assertEquals("$id: writeFid must be 501219352", 501219352, e.writeFid)

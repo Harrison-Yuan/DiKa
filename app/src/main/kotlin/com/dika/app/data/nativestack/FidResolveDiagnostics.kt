@@ -1,5 +1,8 @@
 package com.dika.app.data.nativestack
 
+import com.dika.car.AddressSource
+import com.dika.car.AddressTable
+
 /** One WRITE address for the dump: which action(s) use it and where it writes. */
 data class WriteFidRow(val action: String, val device: Int, val fid: Int)
 
@@ -13,7 +16,7 @@ data class WriteFidRow(val action: String, val device: Int, val fid: Int)
 object FidResolveDiagnostics {
 
     fun format(
-        table: ResolvedFidTable,
+        table: AddressTable,
         catalog: FidCatalog?,
         writeFids: List<WriteFidRow>,
         resolveStatus: String = "",
@@ -24,12 +27,12 @@ object FidResolveDiagnostics {
         // reached the car at all.
         if (resolveStatus.isNotEmpty()) lines += resolveStatus
         lines += if (catalog == null) {
-            "catalog: none (source=${table.source})"
+            "catalog: none (source=${table.origin})"
         } else {
-            "catalog: source=${table.source} symbols=${catalog.totalSymbols} devices=${catalog.devices.size}"
+            "catalog: source=${table.origin} symbols=${catalog.totalSymbols} devices=${catalog.devices.size}"
         }
         lines += table.summary()
-        val moved = table.notes.filter { it.outcome != FidResolution.CONST }
+        val moved = table.notes.filter { it.source != AddressSource.CONSTANT }
         if (moved.isEmpty()) {
             lines += "(every entry on its constant)"
         } else {

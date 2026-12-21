@@ -7,13 +7,12 @@ import android.database.ContentObserver
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.test.core.app.ApplicationProvider
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AndroidAdbRestoreSystem
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.nativestack.FidCatalog
 import com.dika.app.data.nativestack.FidMap
 import com.dika.app.data.nativestack.FidProbe
 import com.dika.app.data.nativestack.FidProbeRequest
-import com.dika.app.data.nativestack.FidResolution
 import com.dika.app.data.nativestack.FidResolver
 import com.dika.app.data.push.FidPushChannel
 import com.dika.app.data.vehicle.HelperClient
@@ -21,6 +20,7 @@ import com.dika.app.helper.HelperBinderProtocol
 import com.dika.app.helper.push.FID_PUSH_OK
 import com.dika.app.helper.push.FidPushResult
 import com.dika.app.helper.push.FidPushSub
+import com.dika.car.AddressSource
 import com.dika.voice.asr.ContinuousAsrEvent
 import com.dika.voice.asr.SherpaAsrEngine
 import com.dika.voice.asr.AsrModelManager
@@ -32,12 +32,10 @@ import io.mockk.mockk
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -54,15 +52,8 @@ class YuanPlusPr518ReviewR1FixTest {
 
     private val ours = HelperBinderProtocol.ACCESSIBILITY_SERVICE_COMPONENT
 
-    @Before
-    fun setUp() {
-        FidAddresses.resetToConstants()
-    }
-
-    @After
-    fun tearDown() {
-        FidAddresses.resetToConstants()
-    }
+    /** The car under test; each case gets its own, so no address state leaks between tests. */
+    private val profile = AppCarProfileSource()
 
     private fun restoreSystem(context: Context): AndroidAdbRestoreSystem =
         AndroidAdbRestoreSystem(
@@ -252,7 +243,7 @@ class YuanPlusPr518ReviewR1FixTest {
         assertEquals(111111, outcome.table.fid("tirePressFL"))
         assertFalse(outcome.probeTransportDead)
         val note = outcome.table.notes.first { it.field == "tirePressFL" }
-        assertEquals(FidResolution.CATALOG, note.outcome)
+        assertEquals(AddressSource.CATALOG, note.source)
         assertEquals("Tyre.TYRE_PRESSURE_VALUE_LEFT_FRONT", note.symbol)
     }
 
@@ -276,14 +267,14 @@ class YuanPlusPr518ReviewR1FixTest {
         assertEquals(1016, outcome.table.device("tirePressFL"))
         assertEquals(111111, outcome.table.fid("tirePressFL"))
         val note = outcome.table.notes.first { it.field == "tirePressFL" }
-        assertEquals(FidResolution.CATALOG, note.outcome)
+        assertEquals(AddressSource.CATALOG, note.source)
     }
 
-    // ─── Y7: FidPushChannel re-subscribes when FidAddresses moves mid-call ─────
+    // ─── Y7: FidPushChannel re-subscribes when the car profile moves mid-call ───
 
     @Test
     @Config(sdk = [29])
-    fun `Y7 resubscribe runs a second pass when FidAddresses updates mid-call even with no ADAS catalog`() = runTest {
+    fun `Y7 resubscribe runs a second pass when the profile updates mid-call even with no ADAS catalog`() = runTest {
         val resolvedTable = FidResolver.resolve(
             FidMap.all,
             di150VcpCatalog(),
@@ -300,15 +291,15 @@ class YuanPlusPr518ReviewR1FixTest {
             if (calls.size == 1) {
                 val firstTire = subs.first { it.fid == -1728052956 }
                 assertEquals(1016, firstTire.device)
-                FidAddresses.install(resolvedTable)
+                profile.publishMain(resolvedTable)
             }
             subs.map { FidPushResult(it.fid, it.device, FID_PUSH_OK) }
         }
 
-        val channel = FidPushChannel(helper)
+        val channel = FidPushChannel(helper, profile)
         channel.resubscribe("binder accepted") { null }
 
-        assertEquals("pushSubscribe must be called twice when FidAddresses moved", 2, calls.size)
+        assertEquals("pushSubscribe must be called twice when the profile moved", 2, calls.size)
         assertEquals(2, channel.resubscribes)
         assertTrue(
             "2nd pass must subscribe tirePressFL at Instrument (1007, 1246781456)",

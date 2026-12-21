@@ -1,5 +1,6 @@
 package com.dika.app.agent
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.voice.agent.AgentTelemetry
 
 import android.app.Application
@@ -232,7 +233,7 @@ class CodexR2PolishTest {
             val helperClient = mockk<HelperClient>(relaxed = true)
             coEvery { helperClient.readBatch(any()) } returns listOf(0 to 2)
 
-            val controller = ThemeModeController(app, LocalePreferences(app), helperClient)
+            val controller = ThemeModeController(app, LocalePreferences(app), helperClient, AppCarProfileSource())
                 .also { startedControllers += it }
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also { activeScopes += it }
             controller.start(scope)
@@ -265,7 +266,7 @@ class CodexR2PolishTest {
     @Test
     fun `R1-10 DashboardBackgroundStore clearCustomPhoto preserves manual PRESET during blocked import`() =
         runBlocking {
-            val store = DashboardBackgroundStore(app)
+            val store = DashboardBackgroundStore(app, com.dika.app.car.AppCarProfileSource())
             val initialBytes = syntheticPngBytes(64, 64)
             assertTrue(store.importCustomPhoto(initialBytes).isSuccess)
             assertEquals(DashboardBgMode.CUSTOM_PHOTO, store.state.value.mode)

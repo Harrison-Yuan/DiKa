@@ -10,6 +10,7 @@ import android.database.MatrixCursor
 import android.database.sqlite.SQLiteException
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import com.dika.app.car.AppCarProfileSource
 import com.dika.voice.agent.AgentToolCall
 import com.dika.app.agent.AgentTools
 import com.dika.app.agent.agentTools
@@ -137,7 +138,7 @@ class CarAuditBatch1CoreTest {
         prefs.setThemeMode(ThemeMode.AUTO)
 
         // Real controller WITHOUT start() — no SharedPreferences listener is registered at all.
-        val controller = ThemeModeController(app, prefs, newHelperClientReturningNull())
+        val controller = ThemeModeController(app, prefs, newHelperClientReturningNull(), AppCarProfileSource())
         val bgStore = mockk<DashboardBackgroundStore>(relaxed = true)
         val vm = AppearanceViewModel(prefs, controller, bgStore)
 
@@ -169,7 +170,7 @@ class CarAuditBatch1CoreTest {
         prefs.setThemeMode(ThemeMode.DARK)
         setAppNightMode(Configuration.UI_MODE_NIGHT_YES)
 
-        val controller = ThemeModeController(app, prefs, newHelperClientReturningNull())
+        val controller = ThemeModeController(app, prefs, newHelperClientReturningNull(), AppCarProfileSource())
             .also { startedControllers += it }
         controller.start(newScope())
         assertTrue(waitUntil(2_000L) { controller.mode.value == ThemeMode.DARK && controller.isDark.value })
@@ -205,7 +206,7 @@ class CarAuditBatch1CoreTest {
         LocalePreferences(app).setThemeMode(ThemeMode.AUTO)
         setAppNightMode(Configuration.UI_MODE_NIGHT_YES)
 
-        val controller = ThemeModeController(app, LocalePreferences(app), newHelperClientReturningNull())
+        val controller = ThemeModeController(app, LocalePreferences(app), newHelperClientReturningNull(), AppCarProfileSource())
             .also { startedControllers += it }
         controller.start(newScope())
 
@@ -231,7 +232,7 @@ class CarAuditBatch1CoreTest {
         LocalePreferences(app).setThemeMode(ThemeMode.AUTO)
         setAppNightMode(Configuration.UI_MODE_NIGHT_YES)
 
-        val controller = ThemeModeController(app, LocalePreferences(app), newHelperClientReturningNull())
+        val controller = ThemeModeController(app, LocalePreferences(app), newHelperClientReturningNull(), AppCarProfileSource())
             .also { startedControllers += it }
         controller.start(newScope())
 

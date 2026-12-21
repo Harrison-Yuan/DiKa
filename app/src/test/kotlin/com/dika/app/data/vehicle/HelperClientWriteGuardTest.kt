@@ -4,6 +4,7 @@ import android.os.DeadObjectException
 import android.os.IBinder
 import android.os.IInterface
 import android.os.Parcel
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.helper.HelperBinderProtocol
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -112,7 +113,7 @@ class HelperClientWriteGuardTest {
     }
 
     private fun clientWith(binder: IBinder): HelperClientImpl =
-        object : HelperClientImpl() { override fun resolveBinder(): IBinder = binder }
+        object : HelperClientImpl(AppCarProfileSource()) { override fun resolveBinder(): IBinder = binder }
 
     /** Live fake replying with [status] immediately, no blocking. */
     private fun liveFake(status: Int): IBinder = object : FakeIBinder() {

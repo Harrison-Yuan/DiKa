@@ -6,6 +6,7 @@ import android.os.IInterface
 import android.os.Parcel
 import androidx.test.core.app.ApplicationProvider
 import com.dika.app.R
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.automation.ActionDispatcher
 import com.dika.app.data.automation.testDispatcher
@@ -13,9 +14,11 @@ import com.dika.app.data.local.LocalePreferences
 import com.dika.app.data.local.dao.VehicleWriteLogDao
 import com.dika.app.data.local.entity.ActionDef
 import com.dika.app.data.local.entity.VehicleWriteLogEntity
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.helper.HelperBinderProtocol
 import com.dika.app.util.AppStrings
+import com.dika.car.BuiltinWrites
+import com.dika.car.WriteAction
+import com.dika.car.WriteTable
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +48,37 @@ import java.util.concurrent.atomic.AtomicInteger
 @Config(sdk = [29])
 class VehicleApiTrunkGuardTest {
 
+    private val writes = WriteTable.build(
+        mapOf(
+            "front_trunk_open" to BuiltinWrites.LIVE_VALIDATED.first { it.actionName == "front_trunk_open" },
+            "trunk_open" to WriteAction(
+                actionName = "trunk_open",
+                dev = 1001,
+                writeFid = 1125122080,
+                readbackFid = null,
+                valueMin = 1,
+                valueMax = 1,
+                category = "trunk",
+                validated = false,
+                source = "competitor-actions",
+            ),
+            "open_trunk" to WriteAction(
+                actionName = "open_trunk",
+                dev = 1001,
+                writeFid = 1125122080,
+                readbackFid = null,
+                valueMin = 1,
+                valueMax = 1,
+                category = "trunk",
+                validated = false,
+                source = "competitor-actions",
+            ),
+        ).values.toList()
+    )
+
+    /** The car the guard resolves its speed/gear addresses from; shared by the api, the client and the binder fake. */
+    private val profile = AppCarProfileSource().apply { publishWrites(writes) }
+
     private abstract class FakeIBinder : IBinder {
         override fun isBinderAlive(): Boolean = true
         override fun pingBinder(): Boolean = true
@@ -57,7 +91,7 @@ class VehicleApiTrunkGuardTest {
         override fun unlinkToDeath(recipient: IBinder.DeathRecipient, flags: Int): Boolean = true
     }
 
-    private class TrunkGuardBinder(
+    private inner class TrunkGuardBinder(
         private val holdLatch: CountDownLatch? = null,
     ) : FakeIBinder() {
         val transactCount = AtomicInteger(0)
@@ -93,8 +127,8 @@ class VehicleApiTrunkGuardTest {
                     data.enforceInterface(HelperBinderProtocol.DESCRIPTOR)
                     val n = data.readInt()
                     reply!!.writeInt(n)
-                    val speedAddr = FidAddresses.of("speed")
-                    val gearAddr = FidAddresses.of("gear")
+                    val speedAddr = profile.profile.read("speed").address
+                    val gearAddr = profile.profile.read("gear").address
                     repeat(n) {
                         data.readInt() // tx
                         val dev = data.readInt()
@@ -131,34 +165,6 @@ class VehicleApiTrunkGuardTest {
 
     private val trunkActions = listOf("front_trunk_open", "trunk_open", "open_trunk")
 
-    private val allowlist = WriteAllowlist(
-        mapOf(
-            "front_trunk_open" to WriteAllowlist.LIVE_VALIDATED.first { it.actionName == "front_trunk_open" },
-            "trunk_open" to WriteEntry(
-                actionName = "trunk_open",
-                dev = 1001,
-                writeFid = 1125122080,
-                readbackFid = null,
-                valueMin = 1,
-                valueMax = 1,
-                category = "trunk",
-                validated = false,
-                source = "competitor-actions",
-            ),
-            "open_trunk" to WriteEntry(
-                actionName = "open_trunk",
-                dev = 1001,
-                writeFid = 1125122080,
-                readbackFid = null,
-                valueMin = 1,
-                valueMax = 1,
-                category = "trunk",
-                validated = false,
-                source = "competitor-actions",
-            ),
-        )
-    )
-
     private val seatStore = object : SeatChannelStore {
         override fun winner() = SeatChannel.UNKNOWN
         override fun setWinner(channel: SeatChannel) = Unit
@@ -174,7 +180,7 @@ class VehicleApiTrunkGuardTest {
     }
 
     private fun newApi(binder: IBinder, audit: MutableList<VehicleWriteLogEntity>): Pair<VehicleApiImpl, HelperClientImpl> {
-        val client = object : HelperClientImpl() {
+        val client = object : HelperClientImpl(profile) {
             override fun resolveBinder(): IBinder = binder
         }
         val dao = mockk<VehicleWriteLogDao>(relaxed = true) {
@@ -183,23 +189,21 @@ class VehicleApiTrunkGuardTest {
         val api = VehicleApiImpl(
             autoservice = mockk<AutoserviceClient>(relaxed = true),
             helper = client,
-            allowlist = allowlist,
             writeLogDao = dao,
             seatStore = seatStore,
             windowStore = windowStore,
+            carProfile = profile,
         )
         return api to client
     }
 
     @Before
     fun setUp() {
-        FidAddresses.resetToConstants()
         LocalePreferences(ApplicationProvider.getApplicationContext()).setLanguage("ru")
     }
 
     @After
     fun tearDown() {
-        FidAddresses.resetToConstants()
         LocalePreferences(ApplicationProvider.getApplicationContext()).setLanguage("ru")
     }
 
@@ -219,7 +223,7 @@ class VehicleApiTrunkGuardTest {
                     "$action must check speed/gear via beforeSend while transport mutex is held",
                     binder.readSawMutexLocked.get(),
                 )
-                val entry = allowlist.find(action)!!
+                val entry = writes.find(action)!!
                 assertEquals(
                     "$action must write once to binder",
                     listOf(Triple(entry.dev, entry.writeFid, 1)),
@@ -239,7 +243,7 @@ class VehicleApiTrunkGuardTest {
                 val (api, client) = newApi(binder, audit)
                 binder.mutexLockedNow = { client.transportLockedForTest }
                 val queuedEntered = CountDownLatch(1)
-                val entry = allowlist.find(action)!!
+                val entry = writes.find(action)!!
 
                 val firstCall = async(Dispatchers.IO) { client.writeStatus(dev = 1000, fid = 1, value = 1) }
                 try {

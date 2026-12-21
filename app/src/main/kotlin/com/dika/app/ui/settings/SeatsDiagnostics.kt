@@ -2,9 +2,9 @@ package com.dika.app.ui.settings
 
 import android.content.Context
 import com.dika.app.data.autoservice.FidRegistry.TX_GET_INT
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.vehicle.BatchReadItem
 import com.dika.app.data.vehicle.SeatCommandJournal
+import com.dika.car.AddressTable
 
 /**
  * READ-side snapshot of the seat comfort channel for the diagnostic dump.
@@ -20,9 +20,9 @@ internal object SeatsDiagnostics {
     /** One printed row: the dump label plus the FidMap entry it reads. */
     data class SeatFid(val name: String, val field: String) {
         // `this.` is required: bare `field` inside an accessor is the backing-field keyword.
-        /** Address in force right now — the constant until the firmware catalog resolves it. */
-        val dev: Int get() = FidAddresses.device(this.field)
-        val fid: Int get() = FidAddresses.fid(this.field)
+        /** Address of [table] — the snapshot one dump took, the constant until the catalog resolves it. */
+        fun dev(table: AddressTable): Int = table.device(this.field)
+        fun fid(table: AddressTable): Int = table.fid(this.field)
     }
 
     /**
@@ -70,18 +70,20 @@ internal object SeatsDiagnostics {
         SeatFid("cand_lrse_level_4", "seatCandLrseLevel4"),
     )
 
-    fun batchItems(): List<BatchReadItem> = FIDS.map {
-        val address = FidAddresses.of(it.field)
+    fun batchItems(table: AddressTable): List<BatchReadItem> = FIDS.map {
+        val address = table.address(it.field)
         BatchReadItem(TX_GET_INT, address.device, address.fid)
     }
 
     /**
-     * Renders one line per fid from raw (status, value) pairs in [FIDS] order. A null
+     * Renders one line per fid from raw (status, value) pairs in [FIDS] order, at the addresses of
+     * the same [table] the batch was built from — one snapshot per dump, so the printed address
+     * always matches the read that produced the word. A null
      * [readings] (daemon unreachable, timeout, old daemon without batch support) or a
      * length mismatch collapses to a single "(unavailable)" line.
      */
-    fun format(readings: List<Pair<Int, Int>>?): List<String> =
-        FIDS.withReadings(readings)?.map { (f, reading) -> fidDumpRow(f.name, f.dev, f.fid, reading) }
+    fun format(table: AddressTable, readings: List<Pair<Int, Int>>?): List<String> =
+        FIDS.withReadings(readings)?.map { (f, reading) -> fidDumpRow(f.name, f.dev(table), f.fid(table), reading) }
             ?: listOf("(unavailable)")
 
     /**

@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 import android.os.Build
 import android.util.Log
 import com.dika.app.data.autoservice.SentinelDecoder
-import com.dika.app.data.nativestack.FidAddresses
+import com.dika.car.CarProfileSource
 import com.dika.app.data.vehicle.BatchReadItem
 import com.dika.app.data.vehicle.HelperBootstrap
 import com.dika.app.data.vehicle.HelperClient
@@ -65,6 +65,7 @@ class HudCheck @Inject constructor(
     private val helperClient: HelperClient,
     private val helperBootstrap: HelperBootstrap,
     private val hudController: HudController,
+    private val carProfile: CarProfileSource,
 ) {
     sealed interface State {
         data object Idle : State
@@ -545,7 +546,7 @@ class HudCheck @Inject constructor(
 
     /** The speed through the daemon, rounded up like the other speed gates; null when unknown. */
     private suspend fun readSpeed(): Int? {
-        val address = FidAddresses.of("speed")
+        val address = carProfile.profile.read("speed").address
         val (status, word) = helperClient.readBatch(listOf(BatchReadItem(tx = 7, dev = address.device, fid = address.fid)))
             ?.singleOrNull() ?: return null
         if (status != 0) return null

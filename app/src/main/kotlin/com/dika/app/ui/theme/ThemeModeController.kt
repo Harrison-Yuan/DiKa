@@ -9,11 +9,11 @@ import android.os.SystemClock
 import android.util.Log
 import com.dika.app.data.autoservice.SentinelDecoder
 import com.dika.app.data.local.LocalePreferences
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.vehicle.BatchReadItem
 import com.dika.app.data.vehicle.HelperClient
 import com.dika.app.service.TrackingService
 import com.dika.app.util.readSystemProperty
+import com.dika.car.CarProfileSource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -42,13 +42,14 @@ class ThemeModeController @Inject constructor(
     @ApplicationContext private val context: Context,
     private val localePreferences: LocalePreferences,
     private val helperClient: HelperClient,
+    private val carProfile: CarProfileSource,
 ) : SharedPreferences.OnSharedPreferenceChangeListener {
     val isDark: StateFlow<Boolean> get() = Companion.isDark
     val mode: StateFlow<ThemeMode> get() = Companion.mode
     val decision: StateFlow<DayNightDecision> get() = Companion.decision
 
     private val started = AtomicBoolean(false)
-    private val fidPoller = AutoserviceFidPoller(helperClient)
+    private val fidPoller = AutoserviceFidPoller(helperClient, carProfile)
     private var uiModeRefresher = CoalescedAutoRefresher()
     private var modeSwitchRefresher = CoalescedAutoRefresher()
     private val stateLock = Any()
@@ -530,6 +531,7 @@ class ThemeModeController @Inject constructor(
 
 private class AutoserviceFidPoller(
     private val helperClient: HelperClient,
+    private val carProfile: CarProfileSource,
 ) {
     sealed interface PollResult {
         data object Skipped : PollResult
@@ -556,7 +558,7 @@ private class AutoserviceFidPoller(
         return try {
             val decoded = withContext(Dispatchers.IO) {
                 try {
-                    val addr = FidAddresses.of(LIGHT_DAY_NIGHT_FIELD)
+                    val addr = carProfile.profile.read(LIGHT_DAY_NIGHT_FIELD).address
                     val batch = helperClient.readBatch(listOf(BatchReadItem(TX_GET_INT, addr.device, addr.fid)))
                     val raw = batch?.firstOrNull()?.takeIf { it.first == 0 }?.second
                     raw?.let(SentinelDecoder::decodeInt)

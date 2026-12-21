@@ -1,6 +1,7 @@
 package com.dika.app.data.vehicle
 
-import com.dika.app.data.nativestack.FidAddresses
+import com.dika.app.car.AppCarProfileSource
+import com.dika.car.WriteConstants
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,6 +13,8 @@ import org.junit.Test
  * checked again right before the send; park (2) at any time. The support flag must read 2.
  */
 class WiperServiceChannelTest {
+    /** The car the channel resolves speed/gear addresses from; the locked reader asserts the same ones. */
+    private val profile = AppCarProfileSource()
     private val writes = mutableListOf<Pair<String, Int>>()
     private val readFids = mutableListOf<Int>()
     private var writeOutcome = WriteOutcome.REAL
@@ -24,7 +27,7 @@ class WiperServiceChannelTest {
     /** What the transport's own reader sees right before the send; by default the same car. */
     private var lockedGear: () -> Int? = { gearNow }
     private var lockedSpeed: () -> Float? = { speedNow?.toFloat() }
-    private val gear = FidAddresses.of("gear")
+    private val gear = profile.profile.read("gear").address
 
     private val locked = object : LockedReader {
         override suspend fun readFloat(dev: Int, fid: Int): Float? = lockedSpeed()
@@ -43,16 +46,17 @@ class WiperServiceChannelTest {
         return WiperServiceChannel(
             writer,
             WiperReader { dev, fid ->
-                assertEquals(WriteAllowlist.WIPER_DEV, dev)
+                assertEquals(WriteConstants.WIPER_DEV, dev)
                 readFids += fid
                 when (fid) {
-                    WriteAllowlist.WIPER_SERVICE_HAS_FID -> if (throwOnHas) error("boom") else has
-                    WriteAllowlist.WIPER_SERVICE_STATE_FID -> states.removeFirstOrNull()
+                    WriteConstants.WIPER_SERVICE_HAS_FID -> if (throwOnHas) error("boom") else has
+                    WriteConstants.WIPER_SERVICE_STATE_FID -> states.removeFirstOrNull()
                     else -> error("unexpected fid $fid")
                 }
             },
             speed = { speedNow },
             gear = { gearNow },
+            profile,
         )
     }
 
@@ -184,7 +188,7 @@ class WiperServiceChannelTest {
         val raisedState = Regex("""rb=(\d+)""").find(upOkLine)!!.groupValues[1].toInt()
         val parkTarget = Regex("""req=(\d+)""").find(parkFailLine)!!.groupValues[1].toInt()
         val fixtureFid = Regex("""fid=(\d+)""").find(upOkLine)!!.groupValues[1].toInt()
-        assertEquals(WriteAllowlist.WIPER_SERVICE_SET_FID, fixtureFid)
+        assertEquals(WriteConstants.WIPER_SERVICE_SET_FID, fixtureFid)
 
         for (value in listOf(0, 1, 3, 65535, null)) {
             writes.clear()
@@ -194,10 +198,10 @@ class WiperServiceChannelTest {
             assertEquals("has=$value result", WiperServiceChannel.Result.OK, out.result)
             assertTrue("has=$value written", out.written)
             assertEquals("has=$value state", parkTarget, out.state)
-            assertEquals(WriteAllowlist.WIPER_SERVICE_STATE_FID, readFids.first())
+            assertEquals(WriteConstants.WIPER_SERVICE_STATE_FID, readFids.first())
             assertFalse(
                 "has=$value must bypass WIPER_SERVICE_HAS_FID when state is already raised",
-                WriteAllowlist.WIPER_SERVICE_HAS_FID in readFids,
+                WriteConstants.WIPER_SERVICE_HAS_FID in readFids,
             )
         }
     }

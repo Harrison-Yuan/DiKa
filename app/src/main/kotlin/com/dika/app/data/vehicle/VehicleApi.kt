@@ -7,7 +7,7 @@ import com.dika.app.data.autoservice.BatteryReading
  *
  * Reads delegate to AutoserviceClient (Phase 1b stack).
  * Writes (Group C, populated from Phase 2c probe) go through HelperClient
- * via WriteAllowlist.
+ * via the profile write table.
  *
  * Returns null on any read failure (sentinel, daemon down, parse failure).
  * Returns Result.failure(VehicleWriteError) on any write failure — never throws.
@@ -18,7 +18,7 @@ interface VehicleApi {
     suspend fun isAvailable(): Boolean
     suspend fun readBatterySnapshot(): BatteryReading?
 
-    // Write entrypoint, wired to WriteAllowlist + HelperClient (Group C).
+    // Write entrypoint, wired to CarProfile.writes + HelperClient (Group C).
     // Failure reason available via Result.exceptionOrNull() as VehicleWriteError.
     suspend fun dispatch(commandString: String): Result<Unit>
 

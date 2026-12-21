@@ -22,6 +22,8 @@ import org.junit.Test
  */
 class NativeParsReaderHybridTest {
 
+    private val source = profileWithConstants()
+
     private fun fid(field: String) = FidMap.entries.first { it.field == field }
 
     private fun floatRaw(value: Float) = java.lang.Float.floatToRawIntBits(value)
@@ -67,7 +69,7 @@ class NativeParsReaderHybridTest {
         return checkNotNull(
             NativeParsReader(
                 mockk<AutoserviceClient>(), settingsWithCapacity(), helper,
-                gateFixedAt(BatchMode.ACTIVE), kindMonitor(VehicleKind.HYBRID),
+                gateFixedAt(BatchMode.ACTIVE), kindMonitor(VehicleKind.HYBRID), source,
             ).fetch()
         )
     }
@@ -81,6 +83,7 @@ class NativeParsReaderHybridTest {
 
         NativeParsReader(
             auto, settingsWithCapacity(), helper, gateFixedAt(BatchMode.ACTIVE), kindMonitor(VehicleKind.HYBRID),
+            source,
         ).fetch()
 
         assertEquals(95 + 7, items.captured.size)
@@ -107,6 +110,7 @@ class NativeParsReaderHybridTest {
 
         NativeParsReader(
             auto, settingsWithCapacity(), helper, gateFixedAt(BatchMode.ACTIVE), kindMonitor(VehicleKind.UNKNOWN),
+            source,
         ).fetch()
 
         assertEquals(95, items.captured.size)
@@ -156,7 +160,8 @@ class NativeParsReaderHybridTest {
         coEvery { helper.readBatch(any()) } returns allOkPairs()
         val data = checkNotNull(
             NativeParsReader(
-                mockk<AutoserviceClient>(), settingsWithCapacity(), helper, gateFixedAt(BatchMode.ACTIVE), kindMonitor(),
+                mockk<AutoserviceClient>(), settingsWithCapacity(), helper, gateFixedAt(BatchMode.ACTIVE),
+                kindMonitor(), source,
             ).fetch()
         )
         assertNull(data.fuelPercent)
@@ -176,6 +181,7 @@ class NativeParsReaderHybridTest {
         val data = checkNotNull(
             NativeParsReader(
                 auto, settingsWithCapacity(), helper, gateFixedAt(BatchMode.OFF), kindMonitor(VehicleKind.HYBRID),
+                source,
             ).fetch()
         )
 

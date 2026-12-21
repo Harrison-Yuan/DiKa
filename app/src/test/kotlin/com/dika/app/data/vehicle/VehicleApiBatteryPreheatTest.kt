@@ -1,10 +1,12 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.local.dao.VehicleWriteLogDao
 import com.dika.app.data.local.entity.VehicleWriteLogEntity
 import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceRecorder
+import com.dika.car.BuiltinWrites
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -33,7 +35,8 @@ class VehicleApiBatteryPreheatTest {
     @get:Rule val trace = TraceRecorder()
 
     private val helper: HelperClient = mockk()
-    private val allowlist = WriteAllowlist.loadProduction { "{}" }
+    private val writes = BuiltinWrites.loadProduction { "{}" }
+    private val profile = AppCarProfileSource().apply { publishWrites(writes) }
     private val seatStore = object : SeatChannelStore {
         override fun winner() = SeatChannel.UNKNOWN
         override fun setWinner(channel: SeatChannel) = Unit
@@ -50,9 +53,9 @@ class VehicleApiBatteryPreheatTest {
     private val dao = mockk<VehicleWriteLogDao> { coEvery { insert(capture(audit)) } returns Unit }
 
     private fun TestScope.api() = VehicleApiImpl(
-        mockk<AutoserviceClient>(relaxed = true), helper, allowlist,
+        mockk<AutoserviceClient>(relaxed = true), helper,
         dao, seatStore, windowStore,
-    ).also { it.readbackScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)) }
+        carProfile = profile).also { it.readbackScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)) }
 
     private fun verdictRow() = audit.single { it.error?.startsWith("verdict=") == true }
     private fun events() = trace.events().map { it.replace(Regex(" #\\d+"), "").replace(Regex(" +"), " ") }

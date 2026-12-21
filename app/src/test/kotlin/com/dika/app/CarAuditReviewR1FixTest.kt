@@ -10,6 +10,7 @@ import android.database.MatrixCursor
 import android.database.sqlite.SQLiteException
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import com.dika.app.car.AppCarProfileSource
 import com.dika.voice.agent.AgentBackend
 import com.dika.voice.agent.AgentMessage
 import com.dika.voice.agent.AgentOrchestrator
@@ -355,7 +356,7 @@ class CarAuditReviewR1FixTest {
             prefs.setThemeMode(ThemeMode.AUTO)
             setAppNightMode(Configuration.UI_MODE_NIGHT_NO)
 
-            val controller = ThemeModeController(app, prefs, newHelperClientReturningNull())
+            val controller = ThemeModeController(app, prefs, newHelperClientReturningNull(), AppCarProfileSource())
                 .also { startedControllers += it }
             val scope1 = newScope()
             controller.start(scope1)
@@ -410,7 +411,7 @@ class CarAuditReviewR1FixTest {
             LocalePreferences(app).setThemeMode(ThemeMode.AUTO)
             setAppNightMode(Configuration.UI_MODE_NIGHT_YES)
 
-            val controller = ThemeModeController(app, LocalePreferences(app), newHelperClientReturningNull())
+            val controller = ThemeModeController(app, LocalePreferences(app), newHelperClientReturningNull(), AppCarProfileSource())
                 .also { startedControllers += it }
             controller.start(newScope())
 
@@ -436,7 +437,7 @@ class CarAuditReviewR1FixTest {
             prefs.setThemeMode(ThemeMode.DARK)
             setAppNightMode(Configuration.UI_MODE_NIGHT_NO)
 
-            val controller = ThemeModeController(app, prefs, newHelperClientReturningNull())
+            val controller = ThemeModeController(app, prefs, newHelperClientReturningNull(), AppCarProfileSource())
                 .also { startedControllers += it }
             val scope = newScope()
             controller.start(scope)
@@ -469,7 +470,7 @@ class CarAuditReviewR1FixTest {
             prefs.setThemeMode(ThemeMode.DARK)
             setAppNightMode(Configuration.UI_MODE_NIGHT_NO)
 
-            val controller = ThemeModeController(app, prefs, newHelperClientReturningNull())
+            val controller = ThemeModeController(app, prefs, newHelperClientReturningNull(), AppCarProfileSource())
                 .also { startedControllers += it }
             controller.start(newScope())
             delay(300L)

@@ -69,7 +69,7 @@ import com.dika.app.data.trips.TripCounterResets
 import com.dika.app.data.vehicle.CommandTranslator
 import com.dika.app.data.vehicle.DriveMode
 import com.dika.app.data.vehicle.HelperClient
-import com.dika.app.data.vehicle.WriteAllowlist
+import com.dika.car.WriteConstants
 import com.dika.app.domain.battery.BatteryStateRepository
 import com.dika.app.domain.calculator.RangeCalculator
 import com.dika.app.domain.calculator.RangeEstimate
@@ -765,7 +765,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             SentinelDecoder.decodeInt(targetFromSnapshot)
         } else {
             helperClient?.let { hc ->
-                runCatchingCancellable { hc.read(WriteAllowlist.DRIVE_MODE_DEV, WriteAllowlist.DRIVE_MODE_TARGET_FID)?.toInt() }
+                runCatchingCancellable { hc.read(WriteConstants.DRIVE_MODE_DEV, WriteConstants.DRIVE_MODE_TARGET_FID)?.toInt() }
                     .getOrNull()
             }?.let { SentinelDecoder.decodeInt(it) }
         }

@@ -2,7 +2,8 @@ package com.dika.app.data.vehicle
 
 import android.util.Log
 import com.dika.app.data.autoservice.SentinelDecoder
-import com.dika.app.data.nativestack.FidAddresses
+import com.dika.car.CarProfileSource
+import com.dika.car.WriteConstants
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -41,17 +42,18 @@ enum class DriveMode(val value: Int, val actionName: String, val supportFid: Int
  * truncated: a plain toInt() turns 15.9 km/h into 15 and lets a terrain mode through above the
  * owner's 15 km/h limit (finding 2026-09-27). Null when the read gives nothing.
  */
-internal suspend fun guardSpeedKmh(read: suspend (dev: Int, fid: Int) -> Float?): Int? {
-    val address = FidAddresses.of("speed")
+internal suspend fun guardSpeedKmh(profile: CarProfileSource, read: suspend (dev: Int, fid: Int) -> Float?): Int? {
+    val address = profile.profile.read("speed").address
     return read(address.device, address.fid)?.let { kotlin.math.ceil(it).toInt() }
 }
 
 /** [guardSpeedKmh] through the transport's held lock. A throwing read is a failed read (unknown), not a verdict. */
-internal suspend fun lockedGuardSpeedKmh(locked: LockedReader): Int? = guardSpeedKmh { dev, fid ->
-    runCatching { locked.readFloat(dev, fid) }
-        .onFailure { if (it is CancellationException) throw it }
-        .getOrNull()
-}
+internal suspend fun lockedGuardSpeedKmh(locked: LockedReader, profile: CarProfileSource): Int? =
+    guardSpeedKmh(profile) { dev, fid ->
+        runCatching { locked.readFloat(dev, fid) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
+    }
 
 /** Raw dev=1023 int read (support flag or target mode). Null means the read did not complete. */
 fun interface DriveModeReader {
@@ -98,6 +100,7 @@ class DriveModeChannel(
     private val writer: GuardedWriter,
     private val reader: DriveModeReader,
     private val speed: suspend () -> Int?,
+    private val profile: CarProfileSource,
 ) {
     enum class Result { OK, SPEED, NOT_SUPPORTED, FLOTATION, UNREADABLE, UNREACHABLE, NOT_CHANGED }
 
@@ -122,7 +125,7 @@ class DriveModeChannel(
     private suspend fun switchTo(a: Attempt): Outcome {
         val mode = a.mode
         val flag = read(mode.supportFid).also { a.flag = it }
-        val before = read(WriteAllowlist.DRIVE_MODE_TARGET_FID).also { a.before = it }
+        val before = read(WriteConstants.DRIVE_MODE_TARGET_FID).also { a.before = it }
         a.probed = true
         if (flag == null) return a.done(Result.UNREADABLE, "support flag unreadable", null)
         val flagValue = SentinelDecoder.decodeInt(flag)
@@ -142,7 +145,7 @@ class DriveModeChannel(
         if (status == WriteOutcome.TRANSIENT) return a.done(Result.UNREACHABLE, "unreachable", current)
         repeat(READBACK_ATTEMPTS) {
             delay(READBACK_DELAY_MS)
-            val value = read(WriteAllowlist.DRIVE_MODE_TARGET_FID)
+            val value = read(WriteConstants.DRIVE_MODE_TARGET_FID)
             a.after += value
             if (value == mode.value) return a.done(Result.OK, "OK", value)
         }
@@ -172,7 +175,7 @@ class DriveModeChannel(
         a.speedVerdict = "speed unknown"
         var readFinished = false
         try {
-            a.kmh = lockedGuardSpeedKmh(locked)
+            a.kmh = lockedGuardSpeedKmh(locked, profile)
             readFinished = true
         } finally {
             if (!readFinished) Log.w(TAG, "DriveMode: guard speed read cut off, refusing as speed unknown")

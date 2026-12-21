@@ -1,8 +1,14 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.local.dao.VehicleWriteLogDao
 import com.dika.app.data.nativestack.FidCatalog
+import com.dika.car.BuiltinWrites
+import com.dika.car.ProfileBlocks
+import com.dika.car.ProfileOverride
+import com.dika.car.WindowStrategy
+import com.dika.car.WriteTable
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -47,10 +53,10 @@ class VehicleApiWindowMethodTest {
     private val autoservice: AutoserviceClient = mockk(relaxed = true)
     private val writeLogDao: VehicleWriteLogDao = mockk(relaxed = true)
 
-    private val allowlist = WriteAllowlist(
-        (WriteAllowlist.LIVE_VALIDATED + WriteAllowlist.CANDIDATE_UNVALIDATED)
-            .associateBy { it.actionName.lowercase() }
+    private val writes = WriteTable.build(
+        BuiltinWrites.LIVE_VALIDATED + BuiltinWrites.CANDIDATE_UNVALIDATED
     )
+    private val profile = AppCarProfileSource().apply { publishWrites(writes) }
 
     private val seatStore = object : SeatChannelStore {
         override fun winner() = SeatChannel.UNKNOWN
@@ -121,10 +127,10 @@ class VehicleApiWindowMethodTest {
         methodOn: Boolean,
         catalog: FidCatalog? = this.catalog,
     ): VehicleApiImpl = VehicleApiImpl(
-        autoservice, helper, allowlist, writeLogDao, seatStore, store(WindowChannel.PERCENT, methodOn),
+        autoservice, helper, writeLogDao, seatStore, store(WindowChannel.PERCENT, methodOn),
         rearCatalog = { catalog },
         windowMethod = WindowMethodChannel(helper, { catalog }, store(WindowChannel.PERCENT, methodOn)),
-    ).also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
+        carProfile = profile).also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
 
     @Test fun `an enabled passenger pane goes out on the method channel, not the fid`() = runTest {
         val helper = helper("class=BYDAutoBodyworkDevice write=true read=true all=false", writeRc = 0)
@@ -150,6 +156,60 @@ class VehicleApiWindowMethodTest {
         assertTrue(api(helper, methodOn = true).doWrite("window_driver_pos", 50).isSuccess)
         coVerify(exactly = 0) { helper.windowMethodWrite(any(), any()) }
         coVerify(exactly = 1) { helper.write(DEV, DRIVER_POS_FID, 50) }
+    }
+
+    @Test fun `a profile selecting METHOD_AREA enables the channel without the manual switch`() = runTest {
+        val helper = helper("class=BYDAutoBodyworkDevice write=true read=true all=false", writeRc = 0)
+        val off = store(WindowChannel.PERCENT, methodOn = false)
+        val channel = WindowMethodChannel(
+            helper, { catalog }, off,
+            strategy = { WindowStrategy.METHOD_AREA },
+        )
+        assertTrue(channel.enabled())
+        val api = VehicleApiImpl(
+            autoservice, helper, writeLogDao, seatStore, off,
+            rearCatalog = { catalog }, windowMethod = channel, carProfile = profile,
+        ).also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
+
+        assertTrue(api.doWrite("window_passenger_pos", 100).isSuccess)
+        coVerify(exactly = 1) { helper.windowMethodWrite(AREA_RF, STATE_OPEN) }
+        coVerify(exactly = 0) { helper.write(DEV, PASSENGER_POS_FID, any()) }
+    }
+
+    @Test fun `the channel reports whether the profile enabled it`() {
+        val byProfile = WindowMethodChannel(
+            helper("write=true", writeRc = 0), { catalog }, store(WindowChannel.PERCENT, false),
+            strategy = { WindowStrategy.METHOD_AREA },
+        )
+        assertTrue(byProfile.enabledByProfile())
+        assertTrue(byProfile.enabled())
+        val bySwitch = WindowMethodChannel(
+            helper("write=true", writeRc = 0), { catalog }, store(WindowChannel.PERCENT, true),
+        )
+        assertFalse(bySwitch.enabledByProfile())
+        assertTrue(bySwitch.enabled())
+    }
+
+    @Test fun `a profile marking windows unavailable refuses the write without dispatching`() = runTest {
+        val helper = helper("write=true", writeRc = 0)
+        val block = ProfileOverride.parse(
+            """{ "id": "no-windows", "match": { "autoTypes": [1] }, "strategies": { "windows": "UNAVAILABLE" } }""",
+        )
+        val source = AppCarProfileSource(WriteTable.EMPTY, ProfileBlocks.Loaded(listOf(block), emptyList())).apply {
+            publishAutoType(1)
+            publishWrites(writes)
+        }
+        val api = VehicleApiImpl(
+            autoservice, helper, writeLogDao, seatStore, store(WindowChannel.PERCENT, true),
+            rearCatalog = { catalog },
+            windowMethod = WindowMethodChannel(helper, { catalog }, store(WindowChannel.PERCENT, true)),
+            carProfile = source,
+        ).also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
+
+        val err = api.doWrite("window_passenger_pos", 100).exceptionOrNull()
+        assertTrue("got $err", err is VehicleWriteError.NotEquipped)
+        coVerify(exactly = 0) { helper.write(any(), any(), any()) }
+        coVerify(exactly = 0) { helper.windowMethodWrite(any(), any()) }
     }
 
     @Test fun `a disabled switch keeps every write on the fid path`() = runTest {
@@ -193,9 +253,9 @@ class VehicleApiWindowMethodTest {
             reporter = { _, body -> reports += body }, clock = { now },
         )
         val api = VehicleApiImpl(
-            autoservice, helper, allowlist, writeLogDao, seatStore, store(WindowChannel.PERCENT, true),
+            autoservice, helper, writeLogDao, seatStore, store(WindowChannel.PERCENT, true),
             rearCatalog = { catalog }, windowMethod = channel,
-        ).also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
+            carProfile = profile).also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
 
         api.doWrite("window_passenger_pos", 100)
         assertEquals(1, reports.size)

@@ -6,8 +6,41 @@ import kotlinx.coroutines.delay
 import java.util.EnumMap
 import java.util.concurrent.atomic.AtomicLong
 
-/** A seat comfort target: which seat + heat/vent. */
-enum class SeatGroup { DRIVER_HEAT, DRIVER_VENT, PASSENGER_HEAT, PASSENGER_VENT }
+/**
+ * A seat comfort target: which seat + heat/vent.
+ *
+ * [STATUS_FIDS] are the READ-side status fids (tx=5), the counterpart of the dev=1000 switch
+ * entries in the write table: 1=on, 2=off on Leopard 3. [AdaptiveSeatChannel] reads them back
+ * after a switch write, because Song L / Han EV answer status=1 to that write and actuate
+ * nothing (#74/#98/#109) — there the fid stays 0 and the readback is the only signal that the
+ * primary channel is dead on this model.
+ *
+ * DRIVER ONLY. The passenger counterparts in the catalog (711983128 / 711983132) are
+ * AC_PASSENGER_SEAT_VENTILATING_LEVEL / _HEATING_LEVEL — LEVELS (0=off, 1..5), not this
+ * 1=on/2=off status enum, so verifying a level-2 command against "expect 1" would manufacture a
+ * contradiction on a healthy Leopard 3. The passenger status fids (711983112 / 711983116) are
+ * unvalidated on a live car and stay out until a field dump shows them alive (they are sampled
+ * by SeatsDiagnostics). A group with no entry here reads back as null = inconclusive, which
+ * never moves the winner — the driver vertical alone decides the channel, and the winner is
+ * channel-wide.
+ */
+enum class SeatGroup {
+    DRIVER_HEAT,
+    DRIVER_VENT,
+    PASSENGER_HEAT,
+    PASSENGER_VENT,
+    ;
+
+    companion object {
+        /** dev of the seat status fids below (same namespace as the primary write channel). */
+        const val STATUS_DEV = 1000
+
+        val STATUS_FIDS: Map<SeatGroup, Int> = mapOf(
+            DRIVER_VENT to 702545928,
+            DRIVER_HEAT to 702545932,
+        )
+    }
+}
 
 /**
  * dev=1023 read-side state fids for front seat heating on the fallback channel (#441).

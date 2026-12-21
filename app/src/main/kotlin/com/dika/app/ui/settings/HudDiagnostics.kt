@@ -2,7 +2,7 @@ package com.dika.app.ui.settings
 
 import com.dika.app.data.autoservice.FidRegistry.TX_GET_INT
 import com.dika.app.data.vehicle.BatchReadItem
-import com.dika.app.data.vehicle.WriteAllowlist
+import com.dika.car.WriteConstants
 
 /**
  * READ-side HUD content gates for the diagnostic dump (#269), from the Setting device (dev=1023):
@@ -34,8 +34,8 @@ internal object HudDiagnostics {
 
     /** The HUD master switch (#292): its status feedback and whether a HUD is fitted, read only. */
     private val SWITCH_FIDS: List<Pair<String, Int>> = listOf(
-        "status" to WriteAllowlist.HUD_SWITCH_STATUS_FID,  // 1 = on, 2 = off
-        "config" to WriteAllowlist.HUD_CONFIG_FID,         // 1 = W-HUD, 2 = AR-HUD, else no HUD
+        "status" to WriteConstants.HUD_SWITCH_STATUS_FID,  // 1 = on, 2 = off
+        "config" to WriteConstants.HUD_CONFIG_FID,         // 1 = W-HUD, 2 = AR-HUD, else no HUD
     )
 
     fun switchBatchItems(): List<BatchReadItem> = SWITCH_FIDS.map { (_, fid) -> BatchReadItem(TX_GET_INT, DEV, fid) }

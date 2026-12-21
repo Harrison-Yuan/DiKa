@@ -1,6 +1,11 @@
 package com.dika.app.data.vehicle
 
 import com.dika.app.data.nativestack.FidCatalog
+import com.dika.car.BuiltinWrites
+import com.dika.car.WriteAction
+import com.dika.car.WriteConstants
+import com.dika.car.WritePolicy
+import com.dika.car.WriteTable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -11,8 +16,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 
-@Suppress("LargeClass") // allowlist invariants and regression tests across all write families
-class WriteAllowlistTest {
+@Suppress("LargeClass") // builtin table invariants and regression tests across all write families
+class BuiltinWritesTest {
 
     private val bannedDevs = setOf(1004, 1006, 1007, 1009, 1011, 1012, 1013, 1014, 1016, 1023, 1032)
 
@@ -24,15 +29,15 @@ class WriteAllowlistTest {
               "banned_action": { "featureId": 999999999, "deviceType": 1014, "value": 1 }
             }
         """.trimIndent()
-        val allowlist = WriteAllowlist.loadProduction { fixture }
+        val allowlist = BuiltinWrites.loadProduction { fixture }
 
         assertNotNull("safe_action must survive", allowlist.find("safe_action"))
         assertNull("banned_action must be dropped", allowlist.find("banned_action"))
 
-        for (entry in allowlist.allEntries()) {
+        for (entry in allowlist.entries) {
             if (entry.dev in bannedDevs &&
-                (entry.dev to entry.writeFid) !in WriteAllowlist.BANNED_DEV_FID_EXCEPTIONS) {
-                fail("WriteAllowlist contains banned dev=${entry.dev} for action=${entry.actionName}")
+                (entry.dev to entry.writeFid) !in WritePolicy.BANNED_DEV_FID_EXCEPTIONS) {
+                fail("WriteTable contains banned dev=${entry.dev} for action=${entry.actionName}")
             }
         }
     }
@@ -40,8 +45,8 @@ class WriteAllowlistTest {
     // ── Test 2: all 5 required categories present in LIVE_VALIDATED ──────────
     @Test fun `at least 5 validated categories cover climate windows sunroof sunshade locks`() {
         // Load with empty competitor JSON — only LIVE_VALIDATED contributes
-        val allowlist = WriteAllowlist.loadProduction { "{}" }
-        val validatedCategories = allowlist.allEntries()
+        val allowlist = BuiltinWrites.loadProduction { "{}" }
+        val validatedCategories = allowlist.entries
             .filter { it.validated }
             .map { it.category }
             .toSet()
@@ -66,7 +71,7 @@ class WriteAllowlistTest {
         // Extract defaults.actions slice (same logic as extract-competitor-actions.py)
         val fullJson = org.json.JSONObject(raw)
         val actionsJson = fullJson.getJSONObject("defaults").getJSONObject("actions").toString()
-        val allowlist = WriteAllowlist.loadProduction { actionsJson }
+        val allowlist = BuiltinWrites.loadProduction { actionsJson }
         assertTrue(
             "Expected ≥ 100 entries, got ${allowlist.size}",
             allowlist.size >= 100
@@ -82,7 +87,7 @@ class WriteAllowlistTest {
               "doors_lock": { "featureId": 1234, "deviceType": 9999, "value": 99 }
             }
         """.trimIndent()
-        val allowlist = WriteAllowlist.loadProduction { fixture }
+        val allowlist = BuiltinWrites.loadProduction { fixture }
         val entry = allowlist.find("doors_lock")
         assertNotNull(entry)
         assertEquals(
@@ -95,8 +100,8 @@ class WriteAllowlistTest {
 
     // ── Legacy: EMPTY has no entries ─────────────────────────────────────────
     @Test fun `EMPTY has no entries`() {
-        assertEquals(0, WriteAllowlist.EMPTY.size)
-        assertNull(WriteAllowlist.EMPTY.find("anything"))
+        assertEquals(0, WriteTable.EMPTY.size)
+        assertNull(WriteTable.EMPTY.find("anything"))
     }
 
     // ── Dim 6, Test 1: malformed entry missing deviceType is skipped ──────────
@@ -107,7 +112,7 @@ class WriteAllowlistTest {
               "valid_action": { "featureId": 1125122104, "deviceType": 1001, "value": 1 }
             }
         """.trimIndent()
-        val allowlist = WriteAllowlist.loadProduction { fixture }
+        val allowlist = BuiltinWrites.loadProduction { fixture }
         assertNull("entry missing deviceType must be skipped", allowlist.find("no_dev_action"))
         assertNotNull("valid entry must survive", allowlist.find("valid_action"))
     }
@@ -120,7 +125,7 @@ class WriteAllowlistTest {
               "valid_action2": { "featureId": 1125122107, "deviceType": 1001, "value": 2 }
             }
         """.trimIndent()
-        val allowlist = WriteAllowlist.loadProduction { fixture }
+        val allowlist = BuiltinWrites.loadProduction { fixture }
         assertNull("entry missing featureId must be skipped", allowlist.find("no_fid_action"))
         assertNotNull("valid entry must survive", allowlist.find("valid_action2"))
     }
@@ -135,10 +140,10 @@ class WriteAllowlistTest {
               "banned3": { "featureId": 3, "deviceType": 1004, "value": 1 }
             }
         """.trimIndent()
-        val allowlist = WriteAllowlist.loadProduction { fixture }
+        val allowlist = BuiltinWrites.loadProduction { fixture }
         assertEquals(
             "only LIVE_VALIDATED + CANDIDATE_UNVALIDATED entries should be present",
-            WriteAllowlist.LIVE_VALIDATED.size + WriteAllowlist.CANDIDATE_UNVALIDATED.size,
+            BuiltinWrites.LIVE_VALIDATED.size + BuiltinWrites.CANDIDATE_UNVALIDATED.size,
             allowlist.entries.size,
         )
         assertNull(allowlist.find("banned1"))
@@ -154,12 +159,12 @@ class WriteAllowlistTest {
               "Dup_Action": { "featureId": 1125122107, "deviceType": 1001, "value": 2 }
             }
         """.trimIndent()
-        val allowlist = WriteAllowlist.loadProduction { fixture }
+        val allowlist = BuiltinWrites.loadProduction { fixture }
         // Both lowercase to "dup_action" — exactly one entry survives; no crash
         val found = allowlist.find("dup_action")
         assertNotNull("one of the two entries must survive", found)
         // Total entries = LIVE_VALIDATED + CANDIDATE_UNVALIDATED + 1 competitor (duplicate collapsed)
-        val baseSize = WriteAllowlist.LIVE_VALIDATED.size + WriteAllowlist.CANDIDATE_UNVALIDATED.size
+        val baseSize = BuiltinWrites.LIVE_VALIDATED.size + BuiltinWrites.CANDIDATE_UNVALIDATED.size
         assertEquals(
             "duplicate competitor names collapse to one entry",
             baseSize + 1,
@@ -174,7 +179,7 @@ class WriteAllowlistTest {
               "xyz_unknown_action": { "featureId": 1125122104, "deviceType": 1001, "value": 1 }
             }
         """.trimIndent()
-        val allowlist = WriteAllowlist.loadProduction { fixture }
+        val allowlist = BuiltinWrites.loadProduction { fixture }
         val entry = allowlist.find("xyz_unknown_action")
         assertNotNull(entry)
         assertEquals("other", entry!!.category)
@@ -182,7 +187,7 @@ class WriteAllowlistTest {
 
     // ── Lights / mirror / DRL live-validated on Leopard 3 2026-05-29 ──────────
     @Test fun `light mirror and drl actions are live-validated`() {
-        val al = WriteAllowlist.loadProduction { "{}" }
+        val al = BuiltinWrites.loadProduction { "{}" }
         val names = listOf(
             "interior_light_on", "interior_light_off",
             "ambient_light_on", "ambient_light_off",
@@ -197,7 +202,7 @@ class WriteAllowlistTest {
     }
 
     @Test fun `ambient light off writes raw 1 not 0`() {
-        val al = WriteAllowlist.loadProduction { "{}" }
+        val al = BuiltinWrites.loadProduction { "{}" }
         val e = al.find("ambient_light_off")
         assertNotNull(e)
         assertEquals(1, e!!.valueMin)
@@ -207,9 +212,9 @@ class WriteAllowlistTest {
     @Test fun `drl is carved out of banned dev 1004`() {
         assertTrue(
             "drl write fid must be carved out of the dev 1004 ban",
-            (1004 to 1125122118) in WriteAllowlist.BANNED_DEV_FID_EXCEPTIONS,
+            (1004 to 1125122118) in WritePolicy.BANNED_DEV_FID_EXCEPTIONS,
         )
-        val al = WriteAllowlist.loadProduction { "{}" }
+        val al = BuiltinWrites.loadProduction { "{}" }
         val on = al.find("drl_on")
         assertNotNull(on)
         assertEquals(1004, on!!.dev)
@@ -220,12 +225,12 @@ class WriteAllowlistTest {
     @Test fun `rear logo light is carved out of banned dev 1004, its read fids stay banned (383)`() {
         assertTrue(
             "rear logo write fid must be carved out of the dev 1004 ban",
-            (1004 to 1324621876) in WriteAllowlist.BANNED_DEV_FID_EXCEPTIONS,
+            (1004 to 1324621876) in WritePolicy.BANNED_DEV_FID_EXCEPTIONS,
         )
         for (readFid in listOf(880803910, 880803908, 880803888)) {
-            assertTrue("read fid $readFid must stay banned", WriteAllowlist.isBanned(1004, readFid))
+            assertTrue("read fid $readFid must stay banned", WritePolicy.isBanned(1004, readFid))
         }
-        val al = WriteAllowlist.loadProduction { "{}" }
+        val al = BuiltinWrites.loadProduction { "{}" }
         for ((name, v) in listOf("rear_logo_light_on" to 1, "rear_logo_light_off" to 2)) {
             val e = al.find(name)
             assertNotNull(name, e)
@@ -242,9 +247,9 @@ class WriteAllowlistTest {
     @Test fun `hazard is carved out of banned dev 1004`() {
         assertTrue(
             "hazard write fid must be carved out of the dev 1004 ban",
-            (1004 to 871366669) in WriteAllowlist.BANNED_DEV_FID_EXCEPTIONS,
+            (1004 to 871366669) in WritePolicy.BANNED_DEV_FID_EXCEPTIONS,
         )
-        val al = WriteAllowlist.loadProduction { "{}" }
+        val al = BuiltinWrites.loadProduction { "{}" }
         val on = al.find("hazard_on")
         assertNotNull(on)
         assertEquals(1004, on!!.dev)
@@ -261,7 +266,7 @@ class WriteAllowlistTest {
 
     // ── Seat heat/vent re-wired to validated dev=1000 switch+level 2026-06-29 ──
     @Test fun `seat heat and vent switch plus level entries are validated on dev 1000`() {
-        val al = WriteAllowlist.loadProduction { "{}" }
+        val al = BuiltinWrites.loadProduction { "{}" }
         val names = listOf(
             "driver_seat_heat_switch", "driver_seat_heat_level",
             "passenger_seat_heat_switch", "passenger_seat_heat_level",
@@ -287,22 +292,22 @@ class WriteAllowlistTest {
     @Test fun `seat status fids are the driver enum pair only`() {
         assertEquals(
             mapOf(SeatGroup.DRIVER_VENT to 702545928, SeatGroup.DRIVER_HEAT to 702545932),
-            WriteAllowlist.SEAT_STATUS_FIDS,
+            SeatGroup.STATUS_FIDS,
         )
-        assertEquals(1000, WriteAllowlist.SEAT_STATUS_DEV)
+        assertEquals(1000, SeatGroup.STATUS_DEV)
     }
 
     // ── Fridge carved out of banned dev 1023, validated 2026-06-29 ────────────
     @Test fun `fridge fids are carved out of banned dev 1023`() {
         assertTrue(
             "fridge mode fid must be carved out of dev 1023 ban",
-            (1023 to 850427920) in WriteAllowlist.BANNED_DEV_FID_EXCEPTIONS,
+            (1023 to 850427920) in WritePolicy.BANNED_DEV_FID_EXCEPTIONS,
         )
         assertTrue(
             "fridge temp fid must be carved out of dev 1023 ban",
-            (1023 to 850427928) in WriteAllowlist.BANNED_DEV_FID_EXCEPTIONS,
+            (1023 to 850427928) in WritePolicy.BANNED_DEV_FID_EXCEPTIONS,
         )
-        val al = WriteAllowlist.loadProduction { "{}" }
+        val al = BuiltinWrites.loadProduction { "{}" }
         val mode = al.find("fridge_mode")
         assertNotNull(mode); assertEquals(1023, mode!!.dev); assertTrue(mode.validated)
         assertEquals(1, mode.valueMin); assertEquals(3, mode.valueMax)
@@ -314,10 +319,10 @@ class WriteAllowlistTest {
 
     // ── Steering wheel heat: dev 1023 carve-out for the write fid only, unvalidated ──
     @Test fun `steering heat write fid is the only new dev 1023 carve-out`() {
-        assertTrue((1023 to 944767029) in WriteAllowlist.BANNED_DEV_FID_EXCEPTIONS)
-        assertTrue(WriteAllowlist.isBanned(1023, WriteAllowlist.STEERING_HEAT_STATE_FID))
-        assertTrue(WriteAllowlist.isBanned(1023, 1116733496))
-        assertFalse(WriteAllowlist.isBanned(1023, 944767029))
+        assertTrue((1023 to 944767029) in WritePolicy.BANNED_DEV_FID_EXCEPTIONS)
+        assertTrue(WritePolicy.isBanned(1023, WriteConstants.STEERING_HEAT_STATE_FID))
+        assertTrue(WritePolicy.isBanned(1023, 1116733496))
+        assertFalse(WritePolicy.isBanned(1023, 944767029))
     }
 
     @Test fun `steering heat entries are dev 1023 unvalidated and override the competitor`() {
@@ -329,7 +334,7 @@ class WriteAllowlistTest {
               "wheel_heat_off": { "featureId": 944767029, "deviceType": 1000, "value": 1 }
             }
         """.trimIndent()
-        val al = WriteAllowlist.loadProduction { fixture }
+        val al = BuiltinWrites.loadProduction { fixture }
         for ((name, value) in listOf("steering_heat_on" to 2, "steering_heat_off" to 1)) {
             val e = al.find(name) ?: error("missing $name")
             assertEquals("$name dev", 1023, e.dev)
@@ -346,13 +351,13 @@ class WriteAllowlistTest {
 
     // ── HUD master switch (#292): dev 1023 carve-out for the write fid, values 1 and 2 only ──
     @Test fun `hud switch write fid is carved out, its status and config fids stay banned`() {
-        assertFalse(WriteAllowlist.isBanned(1023, 1276174371))
-        assertTrue(WriteAllowlist.isBanned(1023, WriteAllowlist.HUD_SWITCH_STATUS_FID))
-        assertTrue(WriteAllowlist.isBanned(1023, WriteAllowlist.HUD_CONFIG_FID))
+        assertFalse(WritePolicy.isBanned(1023, 1276174371))
+        assertTrue(WritePolicy.isBanned(1023, WriteConstants.HUD_SWITCH_STATUS_FID))
+        assertTrue(WritePolicy.isBanned(1023, WriteConstants.HUD_CONFIG_FID))
     }
 
     @Test fun `hud entries are dev 1023 unvalidated 1 on and 2 off`() {
-        val al = WriteAllowlist.loadProduction { "{}" }
+        val al = BuiltinWrites.loadProduction { "{}" }
         for ((name, value) in listOf("hud_on" to 1, "hud_off" to 2)) {
             val e = al.find(name) ?: error("missing $name")
             assertEquals(1023, e.dev)
@@ -371,25 +376,25 @@ class WriteAllowlistTest {
               "hud_on_competitor": { "featureId": 1276174371, "deviceType": 1023, "value": 1 }
             }
         """.trimIndent()
-        val al = WriteAllowlist.loadProduction { fixture }
+        val al = BuiltinWrites.loadProduction { fixture }
         assertNull(al.find("hud_any"))
         assertNull(al.find("hud_three"))
         assertNotNull(al.find("hud_on_competitor"))
-        val values = al.allEntries().filter { it.dev == 1023 && it.writeFid == 1276174371 }.map { it.valueMin }.toSet()
+        val values = al.entries.filter { it.dev == 1023 && it.writeFid == 1276174371 }.map { it.valueMin }.toSet()
         assertEquals(setOf(1, 2), values)
     }
 
     // ── Spoiler up/down: dev 1023 carve-out for the command fid, values 1 and 2 only ──
     @Test fun `spoiler command fid is carved out, its status config and position fids stay banned`() {
-        assertFalse(WriteAllowlist.isBanned(WriteAllowlist.SPOILER_DEV, WriteAllowlist.SPOILER_CMD_FID))
+        assertFalse(WritePolicy.isBanned(WriteConstants.SPOILER_DEV, WriteConstants.SPOILER_CMD_FID))
         for (fid in listOf(
-            WriteAllowlist.SPOILER_STATUS_FID, WriteAllowlist.SPOILER_CONFIG_FID,
-            WriteAllowlist.SPOILER_POSITION_FID, 1276182580,
-        )) assertTrue("fid=$fid", WriteAllowlist.isBanned(1023, fid))
+            WriteConstants.SPOILER_STATUS_FID, WriteConstants.SPOILER_CONFIG_FID,
+            WriteConstants.SPOILER_POSITION_FID, 1276182580,
+        )) assertTrue("fid=$fid", WritePolicy.isBanned(1023, fid))
     }
 
     @Test fun `spoiler entries are dev 1023 unvalidated 1 up and 2 down`() {
-        val al = WriteAllowlist.loadProduction { "{}" }
+        val al = BuiltinWrites.loadProduction { "{}" }
         for ((name, value) in listOf("spoiler_up" to 1, "spoiler_down" to 2)) {
             val e = al.find(name) ?: error("missing $name")
             assertEquals(1023, e.dev)
@@ -408,27 +413,27 @@ class WriteAllowlistTest {
               "spoiler_range": { "featureId": 1276182582, "deviceType": 1023, "valueMin": 1, "valueMax": 2 }
             }
         """.trimIndent()
-        val al = WriteAllowlist.loadProduction { fixture }
+        val al = BuiltinWrites.loadProduction { fixture }
         for (name in listOf("spoiler_any", "spoiler_zero", "spoiler_three", "spoiler_range")) assertNull(name, al.find(name))
-        val values = al.allEntries().filter { it.dev == 1023 && it.writeFid == 1276182582 }.map { it.valueMin }.toSet()
+        val values = al.entries.filter { it.dev == 1023 && it.writeFid == 1276182582 }.map { it.valueMin }.toSet()
         assertEquals(setOf(1, 2), values)
     }
 
     // ── Battery warm-up (#311): dev 1009 carve-out for the write fid, values 1 and 2 only ──
     @Test fun `battery preheat write fid is the only dev 1009 carve-out, its read fids stay banned`() {
-        assertFalse(WriteAllowlist.isBanned(1009, 1324617774))
+        assertFalse(WritePolicy.isBanned(1009, 1324617774))
         assertEquals(
             setOf(1324617774),
-            WriteAllowlist.BANNED_DEV_FID_EXCEPTIONS.filter { it.first == 1009 }.map { it.second }.toSet(),
+            WritePolicy.BANNED_DEV_FID_EXCEPTIONS.filter { it.first == 1009 }.map { it.second }.toSet(),
         )
         for (fid in listOf(
-            WriteAllowlist.BATTERY_PREHEAT_STATUS_FID, WriteAllowlist.BATTERY_PREHEAT_PERMIT_FID,
-            WriteAllowlist.BATTERY_PREHEAT_CONFIG_FID, WriteAllowlist.CHARGE_GUN_STATE_FID,
-        )) assertTrue("fid=$fid", WriteAllowlist.isBanned(1009, fid))
+            WriteConstants.BATTERY_PREHEAT_STATUS_FID, WriteConstants.BATTERY_PREHEAT_PERMIT_FID,
+            WriteConstants.BATTERY_PREHEAT_CONFIG_FID, WriteConstants.CHARGE_GUN_STATE_FID,
+        )) assertTrue("fid=$fid", WritePolicy.isBanned(1009, fid))
     }
 
     @Test fun `battery preheat entries are dev 1009 unvalidated 1 on and 2 off`() {
-        val al = WriteAllowlist.loadProduction { "{}" }
+        val al = BuiltinWrites.loadProduction { "{}" }
         for ((name, value) in listOf("battery_preheat_on" to 1, "battery_preheat_off" to 2)) {
             val e = al.find(name) ?: error("missing $name")
             assertEquals(1009, e.dev)
@@ -447,19 +452,21 @@ class WriteAllowlistTest {
               "charge_other": { "featureId": 1276145714, "deviceType": 1009, "value": 1 }
             }
         """.trimIndent()
-        val al = WriteAllowlist.loadProduction { fixture }
+        val al = BuiltinWrites.loadProduction { fixture }
         assertNull(al.find("preheat_any"))
         assertNull(al.find("preheat_three"))
         assertNull("the rest of dev 1009 stays banned", al.find("charge_other"))
-        val values = al.allEntries().filter { it.dev == 1009 }.map { it.writeFid to it.valueMin }.toSet()
+        val values = al.entries.filter { it.dev == 1009 }.map { it.writeFid to it.valueMin }.toSet()
         assertEquals(setOf(1324617774 to 1, 1324617774 to 2), values)
     }
 
     // ── Task 4: competitor dev=1001 fallback seat entries in CANDIDATE_UNVALIDATED ──
     @Test fun `seat fallback entries are dev 1001 range 1 to 6 unvalidated`() {
-        val al = WriteAllowlist(
-            (WriteAllowlist.LIVE_VALIDATED + WriteAllowlist.CANDIDATE_UNVALIDATED)
+        val al = WriteTable.build(
+            (BuiltinWrites.LIVE_VALIDATED + BuiltinWrites.CANDIDATE_UNVALIDATED)
                 .associateBy { it.actionName.lowercase() }
+                .values
+                .toList(),
         )
         for (name in listOf(
             "driver_seat_heat_fallback", "driver_seat_vent_fallback",
@@ -481,7 +488,7 @@ class WriteAllowlistTest {
 
     // ── #79: window CTRL channel (the only window family DiLink 3.0 exposes) ──
     @Test fun `window ctrl entries cover all four doors with range 1 to 5`() {
-        val al = WriteAllowlist.loadProduction { "{}" }
+        val al = BuiltinWrites.loadProduction { "{}" }
         val expected = mapOf(
             "window_driver_ctrl" to 1125122104,
             "window_passenger_ctrl" to 1125122107,
@@ -506,7 +513,7 @@ class WriteAllowlistTest {
 
     // ── #64: rear open/close, the twins of the live-validated front short-form ──
     @Test fun `window open and close entries cover all four doors`() {
-        val al = WriteAllowlist.loadProduction { "{}" }
+        val al = BuiltinWrites.loadProduction { "{}" }
         val fids = mapOf(
             "window_driver" to 1125122104,
             "window_passenger" to 1125122107,
@@ -538,19 +545,19 @@ class WriteAllowlistTest {
 
     // ── Drive mode: dev 1023 carve-out for one fid and nine single values ─────
     @Test fun `drive mode write fid is the only drive mode carve-out on dev 1023`() {
-        assertFalse(WriteAllowlist.isBanned(1023, 1276260400))
+        assertFalse(WritePolicy.isBanned(1023, 1276260400))
         // The readback, flag and dev=1006 fids stay banned.
-        assertTrue(WriteAllowlist.isBanned(1023, WriteAllowlist.DRIVE_MODE_TARGET_FID))
-        assertTrue(WriteAllowlist.isBanned(1023, 1219518496))
-        assertTrue(WriteAllowlist.isBanned(1006, 734003229))
-        assertTrue(WriteAllowlist.isBanned(1006, 555745294))
-        val dev1023 = WriteAllowlist.BANNED_DEV_FID_EXCEPTIONS.filter { it.first == 1023 }.map { it.second }.toSet()
+        assertTrue(WritePolicy.isBanned(1023, WriteConstants.DRIVE_MODE_TARGET_FID))
+        assertTrue(WritePolicy.isBanned(1023, 1219518496))
+        assertTrue(WritePolicy.isBanned(1006, 734003229))
+        assertTrue(WritePolicy.isBanned(1006, 555745294))
+        val dev1023 = WritePolicy.BANNED_DEV_FID_EXCEPTIONS.filter { it.first == 1023 }.map { it.second }.toSet()
         assertEquals(setOf(1330643002, 1069547536, 850427920, 850427928, 944767029, 1276256274, 1276260400, 1276174371, 1276182582, 1276182596, 1330642972), dev1023)
     }
 
     @Test fun `drive mode entries are single allowed values, rock unvalidated`() {
-        val al = WriteAllowlist.loadProduction { "{}" }
-        val entries = al.allEntries().filter { it.dev == 1023 && it.writeFid == 1276260400 }
+        val al = BuiltinWrites.loadProduction { "{}" }
+        val entries = al.entries.filter { it.dev == 1023 && it.writeFid == 1276260400 }
         assertEquals(setOf(1, 2, 3, 4, 5, 6, 7, 8, 21), entries.map { it.valueMin }.toSet())
         for (e in entries) {
             assertEquals(e.actionName, e.valueMin, e.valueMax)
@@ -571,24 +578,24 @@ class WriteAllowlistTest {
               "drive_eco_dup":  { "featureId": 1276260400, "deviceType": 1023, "value": 2 }
             }
         """.trimIndent()
-        val al = WriteAllowlist.loadProduction { fixture }
+        val al = BuiltinWrites.loadProduction { fixture }
         assertNull(al.find("drive_custom"))
         assertNull(al.find("drive_traction"))
         assertNull(al.find("drive_exit"))
         assertNull(al.find("drive_any"))
         assertNotNull(al.find("drive_eco_dup"))
         val allowed = setOf(1, 2, 3, 4, 5, 6, 7, 8, 21)
-        for (e in al.allEntries().filter { it.dev == 1023 && it.writeFid == 1276260400 }) {
+        for (e in al.entries.filter { it.dev == 1023 && it.writeFid == 1276260400 }) {
             assertTrue(e.actionName, e.valueMin == e.valueMax && e.valueMin in allowed)
         }
         // A ranged entry is refused too, even when its bounds are allowed values.
-        assertFalse(WriteAllowlist.valuesAllowed(
-            WriteEntry("x", 1023, 1276260400, null, 1, 3, "drive_mode", false, "test")))
+        val ranged = WriteAction("x", 1023, 1276260400, null, 1, 3, "drive_mode", false, "test")
+        assertFalse(WritePolicy.valuesAllowed(ranged.dev, ranged.writeFid, ranged.valueMin, ranged.valueMax))
     }
 
     // ── Dim 6, Test 6: LIVE_VALIDATED has no duplicate actionName ────────────
     @Test fun `LIVE_VALIDATED has no duplicate actionName case-insensitive`() {
-        val liveKeys = WriteAllowlist.LIVE_VALIDATED.map { it.actionName.lowercase() }
+        val liveKeys = BuiltinWrites.LIVE_VALIDATED.map { it.actionName.lowercase() }
         assertEquals(
             "LIVE_VALIDATED must have no duplicate actionName (case-insensitive)",
             liveKeys.distinct().size,
@@ -601,7 +608,7 @@ class WriteAllowlistTest {
     // If the CANDIDATE_UNVALIDATED fold-in block is ever removed from loadProduction,
     // this test catches it before the Song Plus fallback silently dies at runtime.
     @Test fun `loadProduction includes seat fallback entries`() {
-        val al = WriteAllowlist.loadProduction { "{}" }
+        val al = BuiltinWrites.loadProduction { "{}" }
         for (name in listOf(
             "driver_seat_heat_fallback", "driver_seat_vent_fallback",
             "passenger_seat_heat_fallback", "passenger_seat_vent_fallback",
@@ -624,17 +631,17 @@ class WriteAllowlistTest {
         "window_driver_pos", "window_passenger_pos", "window_rear_left_pos", "window_rear_right_pos",
     )
 
-    private fun productionWithAsset(): WriteAllowlist {
+    private fun productionWithAsset(): WriteTable {
         val root = generateSequence(File(".").canonicalFile) { it.parentFile }
             .first { File(it, "app/src/main/assets/competitor-actions.json").exists() }
-        return WriteAllowlist.loadProduction { File(root, "app/src/main/assets/competitor-actions.json").readText() }
+        return BuiltinWrites.loadProduction { File(root, "app/src/main/assets/competitor-actions.json").readText() }
     }
 
     @Test fun `each window percent entry has a reset of 255 on its own fid`() {
         val al = productionWithAsset()
         for (name in percentActions) {
             val entry = al.find(name)!!
-            val reset = WriteAllowlist.percentResetFor(entry)
+            val reset = BuiltinWrites.percentResetFor(entry)
             assertNotNull("$name must have a reset", reset)
             assertEquals(entry.dev, reset!!.dev)
             assertEquals(entry.writeFid, reset.writeFid)
@@ -645,15 +652,15 @@ class WriteAllowlistTest {
 
     @Test fun `no other entry has a reset`() {
         val al = productionWithAsset()
-        for (entry in al.allEntries().filter { it.actionName.lowercase() !in percentActions }) {
-            assertNull("${entry.actionName} must have no reset", WriteAllowlist.percentResetFor(entry))
+        for (entry in al.entries.filter { it.actionName.lowercase() !in percentActions }) {
+            assertNull("${entry.actionName} must have no reset", BuiltinWrites.percentResetFor(entry))
         }
     }
 
-    @Test fun `255 is not writable on a window percent fid through any allowlist entry`() {
+    @Test fun `255 is not writable on a window percent fid through any write table entry`() {
         val al = productionWithAsset()
         val percentFids = percentActions.map { al.find(it)!!.dev to al.find(it)!!.writeFid }.toSet()
-        for (entry in al.allEntries().filter { (it.dev to it.writeFid) in percentFids }) {
+        for (entry in al.entries.filter { (it.dev to it.writeFid) in percentFids }) {
             assertFalse("${entry.actionName} accepts 255", 255 in entry.valueMin..entry.valueMax)
         }
         for (name in percentActions) assertNull(al.find("${name}_reset"))
@@ -665,9 +672,11 @@ class WriteAllowlistTest {
 
     // ── #362: sunshade half/stop = values 3/4 on fid 1125122060, like the sunroof pair on ...056 ──
     @Test fun `sunshade half and stop are dev 1001 fid 1125122060 values 3 and 4 unvalidated`() {
-        val al = WriteAllowlist(
-            (WriteAllowlist.LIVE_VALIDATED + WriteAllowlist.CANDIDATE_UNVALIDATED)
+        val al = WriteTable.build(
+            (BuiltinWrites.LIVE_VALIDATED + BuiltinWrites.CANDIDATE_UNVALIDATED)
                 .associateBy { it.actionName.lowercase() }
+                .values
+                .toList(),
         )
         for ((name, v) in listOf("sunshade_half" to 3, "sunshade_stop" to 4)) {
             val e = al.find(name) ?: error("missing $name")
@@ -677,7 +686,7 @@ class WriteAllowlistTest {
             assertEquals(v, e.valueMax)
             assertEquals("sunshade", e.category)
             assertFalse("$name must not claim live validation", e.validated)
-            assertTrue(WriteAllowlist.valuesAllowed(e))
+            assertTrue(WritePolicy.valuesAllowed(e.dev, e.writeFid, e.valueMin, e.valueMax))
         }
         // The open/close pair stays live-validated.
         assertTrue(al.find("sunshade_open")!!.validated)
@@ -685,7 +694,7 @@ class WriteAllowlistTest {
     }
 
     @Test fun `loadProduction includes the sunshade half and stop entries`() {
-        val al = WriteAllowlist.loadProduction { "{}" }
+        val al = BuiltinWrites.loadProduction { "{}" }
         for (name in listOf("sunshade_half", "sunshade_stop")) {
             assertNotNull("$name missing from production", al.find(name))
         }
@@ -693,7 +702,7 @@ class WriteAllowlistTest {
 
     // ── Rear seat heat (#327): dev=1001 candidates, no dev=1023 write ─────────
     @Test fun `rear seat heat entries are unvalidated dev 1001 candidates`() {
-        val allowlist = WriteAllowlist.loadProduction { "{}" }
+        val allowlist = BuiltinWrites.loadProduction { "{}" }
         for ((name, fid) in listOf("rear_left_seat_heat" to 1125122091, "rear_right_seat_heat" to 1125122099)) {
             val e = allowlist.find(name)
             assertNotNull(name, e)
@@ -707,29 +716,155 @@ class WriteAllowlistTest {
     }
 
     @Test fun `nothing writes the rear seat fids on dev 1023`() {
-        val allowlist = WriteAllowlist.loadProduction { "{}" }
+        val allowlist = BuiltinWrites.loadProduction { "{}" }
         val fids = setOf(1125122091, 1125122099, 1214251019, 1214251027)
-        assertTrue(allowlist.allEntries().none { it.dev == 1023 && it.writeFid in fids })
-        assertTrue(WriteAllowlist.isBanned(1023, 1125122091))
+        assertTrue(allowlist.entries.none { it.dev == 1023 && it.writeFid in fids })
+        assertTrue(WritePolicy.isBanned(1023, 1125122091))
     }
 
     // ── #531: Tang DM DiLink 3.0 doors_unlock / doors_lock fid=383 only via catalog ──
-    @Test fun `issue 531 - resolveEntry uses fid 383 only with matching catalog confirmation`() {
-        val allowlist = WriteAllowlist.loadProduction { "{}" }
+    @Test fun `issue 531 - resolve uses fid 383 only with matching catalog confirmation`() {
+        val allowlist = BuiltinWrites.loadProduction { "{}" }
         val parse = { name: String ->
             FidCatalog.parse(javaClass.classLoader!!.getResourceAsStream(name)!!.bufferedReader().readText())
         }
         val tang = parse("fid-catalog-tang-dm-531.txt")
         for (action in listOf("doors_unlock", "doors_lock")) {
-            val resolved = WriteAllowlist.resolveEntry(allowlist.find(action)!!, tang)
+            val resolved = WriteCatalogResolver.resolve(allowlist.find(action)!!, tang)
             assertEquals(1001, resolved.dev); assertEquals(383, resolved.writeFid)
         }
         val unapproved = FidCatalog(mapOf("Bodywork.BODYWORK_FOUR_DOOR_SET" to 999), mapOf("BODYWORK" to 1001))
         for (catalog in listOf(null, parse("fid-catalog-leopard3.txt"), unapproved)) {
-            assertEquals(1276141590, WriteAllowlist.resolveEntry(allowlist.find("doors_unlock")!!, catalog).writeFid)
-            assertEquals(1276141590, WriteAllowlist.resolveEntry(allowlist.find("doors_lock")!!, catalog).writeFid)
+            assertEquals(1276141590, WriteCatalogResolver.resolve(allowlist.find("doors_unlock")!!, catalog).writeFid)
+            assertEquals(1276141590, WriteCatalogResolver.resolve(allowlist.find("doors_lock")!!, catalog).writeFid)
         }
         val sunroof = allowlist.find("sunroof_open")!!
-        assertEquals(sunroof, WriteAllowlist.resolveEntry(sunroof, tang))
+        assertEquals(sunroof, WriteCatalogResolver.resolve(sunroof, tang))
+    }
+
+    // ── Window write fids follow THIS car's catalog: DiLink 3.0 derives them as small indices ──
+
+    private fun catalogFixture(name: String): FidCatalog =
+        FidCatalog.parse(javaClass.classLoader!!.getResourceAsStream(name)!!.bufferedReader().readText())
+
+    /** The eight window addresses, action to the number the compiled table holds. */
+    private val windowActions = mapOf(
+        "window_driver_pos" to 1276219408, "window_passenger_pos" to 1276219424,
+        "window_rear_left_pos" to 1276219416, "window_rear_right_pos" to 1276219432,
+        "window_driver_ctrl" to 1125122104, "window_passenger_ctrl" to 1125122107,
+        "window_rear_left_ctrl" to 1125122112, "window_rear_right_ctrl" to 1125122115,
+    )
+
+    @Test fun `song plus dilink 3 catalog moves the window percent writes to its own fids`() {
+        val allowlist = BuiltinWrites.loadProduction { "{}" }
+        val song = catalogFixture("fid-catalog-songplus.txt")
+
+        // Bodywork.BODYWORK_{LF,RF,LR,RR}_WINDOW_TARGET_POSITION_SET = 367/558/371/566 there, while
+        // the compiled numbers are the DiLink 5 ones — writing those is accepted and moves nothing.
+        val expected = mapOf(
+            "window_driver_pos" to 367, "window_passenger_pos" to 558,
+            "window_rear_left_pos" to 371, "window_rear_right_pos" to 566,
+        )
+        for ((action, fid) in expected) {
+            assertEquals(action, fid, WriteCatalogResolver.resolve(allowlist.find(action)!!, song).writeFid)
+        }
+        // The ctrl family already holds this car's numbers: the catalog confirms, nothing moves.
+        for ((action, fid) in windowActions.filterKeys { it.endsWith("_ctrl") } +
+            ("window_rear_left_open" to 1125122112)) {
+            assertEquals(action, fid, WriteCatalogResolver.resolve(allowlist.find(action)!!, song).writeFid)
+        }
+        assertEquals(1001, WriteCatalogResolver.resolve(allowlist.find("window_passenger_pos")!!, song).dev)
+    }
+
+    @Test fun `a flat dilink 3 dump moves the same window writes`() {
+        val allowlist = BuiltinWrites.loadProduction { "{}" }
+        // Production parses a nested-less dump through the flat aliases (Yuan Pro 2022, #443);
+        // the same numbers have to reach the same window entries.
+        val aliases = catalogFixture("fid-catalog-songplus.txt").symbols.keys
+        val text = javaClass.classLoader!!.getResourceAsStream("fid-catalog-songplus-flat.txt")!!
+            .bufferedReader().readText()
+        val flat = FidCatalog.parse(text, aliases)
+        assertTrue("flat fixture parsed empty", flat.symbols.isNotEmpty())
+        for ((action, fid) in mapOf(
+            "window_driver_pos" to 367, "window_passenger_pos" to 558,
+            "window_rear_left_pos" to 371, "window_rear_right_pos" to 566,
+        )) {
+            assertEquals(action, fid, WriteCatalogResolver.resolve(allowlist.find(action)!!, flat).writeFid)
+        }
+    }
+
+    @Test fun `dilink 4 and 5 catalogs keep every window write on the validated number`() {
+        val allowlist = BuiltinWrites.loadProduction { "{}" }
+        for (name in listOf("fid-catalog-leopard3.txt", "fid-catalog-dilink4.txt")) {
+            val catalog = catalogFixture(name)
+            for ((action, fid) in windowActions) {
+                assertEquals("$action on $name", fid,
+                    WriteCatalogResolver.resolve(allowlist.find(action)!!, catalog).writeFid)
+            }
+        }
+    }
+
+    @Test fun `missing evidence keeps the compiled window fid`() {
+        val allowlist = BuiltinWrites.loadProduction { "{}" }
+        val entry = allowlist.find("window_passenger_pos")!!
+        val noSymbols = FidCatalog(emptyMap(), emptyMap())
+        val symbolAbsent = FidCatalog(mapOf("Bodywork.BODYWORK_FOUR_DOOR_SET" to 383), emptyMap())
+        for (catalog in listOf(null, noSymbols, symbolAbsent)) {
+            assertEquals(1276219424, WriteCatalogResolver.resolve(entry, catalog).writeFid)
+        }
+        // A catalog that says the SAME thing the table says changes nothing either (no churn, no log).
+        val agrees = FidCatalog(mapOf("Bodywork.BODYWORK_RF_WINDOW_TARGET_POSITION_SET" to 1276219424), emptyMap())
+        assertEquals(entry, WriteCatalogResolver.resolve(entry, agrees))
+    }
+
+    @Test fun `an unusable or ambiguous catalog address is refused`() {
+        val allowlist = BuiltinWrites.loadProduction { "{}" }
+        val percent = "Bodywork.BODYWORK_RF_WINDOW_TARGET_POSITION_SET"
+        val cases = mapOf(
+            "non-positive" to mapOf(percent to 0),
+            "negative" to mapOf(percent to -10011),
+            "shared with another window symbol" to mapOf(
+                percent to 500, "Bodywork.BODYWORK_RR_WINDOW_TARGET_POSITION_SET" to 500,
+            ),
+        )
+        for ((label, symbols) in cases) {
+            val resolved = WriteCatalogResolver.resolve(
+                allowlist.find("window_passenger_pos")!!, FidCatalog(symbols, emptyMap()),
+            )
+            assertEquals(label, 1276219424, resolved.writeFid)
+        }
+        // Only the colliding pair is refused: a door the catalog places on its own address still moves.
+        val oneShared = FidCatalog(
+            mapOf(
+                percent to 500, "Bodywork.BODYWORK_RR_WINDOW_TARGET_POSITION_SET" to 500,
+                "Bodywork.BODYWORK_LR_WINDOW_TARGET_POSITION_SET" to 371,
+            ),
+            emptyMap(),
+        )
+        assertEquals(371, WriteCatalogResolver.resolve(allowlist.find("window_rear_left_pos")!!, oneShared).writeFid)
+    }
+
+    @Test fun `a firmware that puts bodywork on another device is refused`() {
+        val allowlist = BuiltinWrites.loadProduction { "{}" }
+        val catalog = FidCatalog(
+            mapOf("Bodywork.BODYWORK_RF_WINDOW_TARGET_POSITION_SET" to 558),
+            mapOf("BODYWORK" to 1046),
+        )
+        assertEquals(1276219424,
+            WriteCatalogResolver.resolve(allowlist.find("window_passenger_pos")!!, catalog).writeFid)
+    }
+
+    @Test fun `only the window family follows the catalog`() {
+        val allowlist = BuiltinWrites.loadProduction { "{}" }
+        val song = catalogFixture("fid-catalog-songplus.txt")
+        for (action in listOf("sunroof_open", "doors_unlock", "ac_on", "rear_left_seat_heat",
+            "driver_seat_heat", "trunk_open")) {
+            val entry = allowlist.find(action) ?: continue
+            assertEquals(action, entry, WriteCatalogResolver.resolve(entry, song))
+        }
+        // A window entry whose number this catalog confirms is returned as the SAME object, so a
+        // caller comparing identity (or the dump printing the pair) sees no churn.
+        val driverOpen = allowlist.find("window_driver_open")!!
+        assertEquals(driverOpen, WriteCatalogResolver.resolve(driverOpen, song))
     }
 }

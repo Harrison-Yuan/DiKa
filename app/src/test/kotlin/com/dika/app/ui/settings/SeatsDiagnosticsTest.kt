@@ -1,5 +1,6 @@
 package com.dika.app.ui.settings
 
+import com.dika.app.data.nativestack.constantTable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,31 +12,34 @@ import org.junit.Test
  */
 class SeatsDiagnosticsTest {
 
+    /** The dump reads one address snapshot; the compiled constants are what this car starts on. */
+    private val table = constantTable()
+
     private fun okReadings(vararg values: Int) = values.map { 0 to it }
 
     @Test fun `batch items mirror the fid table as tx 5 reads`() {
-        assertEquals(SeatsDiagnostics.FIDS.size, SeatsDiagnostics.batchItems().size)
+        assertEquals(SeatsDiagnostics.FIDS.size, SeatsDiagnostics.batchItems(table).size)
         SeatsDiagnostics.FIDS.forEachIndexed { i, f ->
-            val item = SeatsDiagnostics.batchItems()[i]
+            val item = SeatsDiagnostics.batchItems(table)[i]
             assertEquals("tx for ${f.name}", 5, item.tx)
-            assertEquals("dev for ${f.name}", f.dev, item.dev)
-            assertEquals("fid for ${f.name}", f.fid, item.fid)
+            assertEquals("dev for ${f.name}", f.dev(table), item.dev)
+            assertEquals("fid for ${f.name}", f.fid(table), item.fid)
         }
     }
 
     @Test fun `the table covers the diagnostic fids and the candidate families`() {
         assertEquals(24, SeatsDiagnostics.FIDS.size)
-        val devs = SeatsDiagnostics.FIDS.map { it.dev }.toSet()
+        val devs = SeatsDiagnostics.FIDS.map { it.dev(table) }.toSet()
         assertEquals(setOf(1000, 1023), devs)
         assertEquals(
             "config flags must be present",
             listOf(715132952, 715132955),
-            SeatsDiagnostics.FIDS.filter { it.name.startsWith("config_") }.map { it.fid },
+            SeatsDiagnostics.FIDS.filter { it.name.startsWith("config_") }.map { it.fid(table) },
         )
         assertEquals(
             "dev=1023 trim flags must be present",
             listOf(-811597816, -811597813),
-            SeatsDiagnostics.FIDS.filter { it.dev == 1023 }.map { it.fid },
+            SeatsDiagnostics.FIDS.filter { it.dev(table) == 1023 }.map { it.fid(table) },
         )
     }
 
@@ -45,16 +49,16 @@ class SeatsDiagnosticsTest {
         assertEquals(
             "3CE hal_only block must be present",
             listOf(1021313032, 1021313034, 1021313044, 1021313048),
-            SeatsDiagnostics.FIDS.filter { it.name.startsWith("cand_3ce_") }.map { it.fid },
+            SeatsDiagnostics.FIDS.filter { it.name.startsWith("cand_3ce_") }.map { it.fid(table) },
         )
         assertEquals(
             "LRSE rear block must be present",
             listOf(412180522, 412180526, 412180528, 412180532, 412180536, 412180540, 412180544, 412180548),
-            SeatsDiagnostics.FIDS.filter { it.name.startsWith("cand_lrse_") }.map { it.fid },
+            SeatsDiagnostics.FIDS.filter { it.name.startsWith("cand_lrse_") }.map { it.fid(table) },
         )
         assertTrue(
             "candidates must be plain tx=5 reads on dev=1000",
-            SeatsDiagnostics.FIDS.filter { it.name.startsWith("cand_") }.all { it.dev == 1000 },
+            SeatsDiagnostics.FIDS.filter { it.name.startsWith("cand_") }.all { it.dev(table) == 1000 },
         )
     }
 
@@ -62,7 +66,7 @@ class SeatsDiagnosticsTest {
         val values = IntArray(SeatsDiagnostics.FIDS.size) { 1 }.toMutableList()
         values[0] = 0
         values[3] = 3
-        val lines = SeatsDiagnostics.format(values.map { 0 to it })
+        val lines = SeatsDiagnostics.format(table, values.map { 0 to it })
 
         assertEquals(SeatsDiagnostics.FIDS.size, lines.size)
         assertEquals("vent_status_driver[dev=1000 fid=702545928]=0", lines[0])
@@ -78,11 +82,11 @@ class SeatsDiagnosticsTest {
     @Test fun `passenger fids are labelled as levels and the status pair is a candidate`() {
         assertEquals(
             listOf("vent_level_passenger" to 711983128, "heat_level_passenger" to 711983132),
-            SeatsDiagnostics.FIDS.filter { it.name.endsWith("_passenger") }.map { it.name to it.fid },
+            SeatsDiagnostics.FIDS.filter { it.name.endsWith("_passenger") }.map { it.name to it.fid(table) },
         )
         assertEquals(
             listOf(711983112, 711983116),
-            SeatsDiagnostics.FIDS.filter { it.name.startsWith("cand_passenger_") }.map { it.fid },
+            SeatsDiagnostics.FIDS.filter { it.name.startsWith("cand_passenger_") }.map { it.fid(table) },
         )
     }
 
@@ -91,7 +95,7 @@ class SeatsDiagnosticsTest {
         val readings = List(SeatsDiagnostics.FIDS.size) { 0 to 65535 }.toMutableList()
         readings[1] = 0 to -10011
 
-        val lines = SeatsDiagnostics.format(readings)
+        val lines = SeatsDiagnostics.format(table, readings)
 
         assertTrue("link error must survive, got: ${lines[0]}", lines[0].endsWith("=65535"))
         assertTrue("wrong-direction sentinel must survive, got: ${lines[1]}", lines[1].endsWith("=-10011"))
@@ -101,17 +105,17 @@ class SeatsDiagnosticsTest {
         val readings = List(SeatsDiagnostics.FIDS.size) { 0 to 1 }.toMutableList()
         readings[4] = -998 to 0
 
-        val lines = SeatsDiagnostics.format(readings)
+        val lines = SeatsDiagnostics.format(table, readings)
 
         assertTrue("failed item must show the status, got: ${lines[4]}", lines[4].endsWith("=(status=-998)"))
         assertTrue("other items stay readable, got: ${lines[0]}", lines[0].endsWith("=1"))
     }
 
     @Test fun `no readings collapses to one unavailable line`() {
-        assertEquals(listOf("(unavailable)"), SeatsDiagnostics.format(null))
+        assertEquals(listOf("(unavailable)"), SeatsDiagnostics.format(table, null))
     }
 
     @Test fun `a length mismatch is reported as unavailable rather than misaligned`() {
-        assertEquals(listOf("(unavailable)"), SeatsDiagnostics.format(okReadings(0, 1, 2)))
+        assertEquals(listOf("(unavailable)"), SeatsDiagnostics.format(table, okReadings(0, 1, 2)))
     }
 }

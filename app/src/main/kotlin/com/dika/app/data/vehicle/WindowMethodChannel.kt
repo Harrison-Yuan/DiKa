@@ -4,6 +4,7 @@ import android.util.Log
 import com.dika.app.data.nativestack.FidCatalog
 import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceArea
+import com.dika.car.WindowStrategy
 
 /**
  * Method-level control of the side windows (549).
@@ -29,7 +30,7 @@ import com.dika.app.diagnostics.TraceArea
  * The driver pane is never routed here: its fid channel verifiably works on every car seen so far,
  * and the method path has no position, only detents.
  */
-@Suppress("TooManyFunctions") // cohesive channel/probe/report surface
+@Suppress("TooManyFunctions", "LongParameterList") // cohesive channel/probe/report surface; one strategy seam added for config blocks
 class WindowMethodChannel(
     private val helper: HelperClient,
     private val catalog: () -> FidCatalog?,
@@ -41,6 +42,12 @@ class WindowMethodChannel(
         com.dika.app.diagnostics.BootScribe.windowReport(ctx, body)
     },
     private val clock: () -> Long = System::currentTimeMillis,
+    /**
+     * The window strategy in force for this car. A configuration block that selects
+     * [WindowStrategy.METHOD_AREA] (Song Pro DM-i) enables the channel on its own; the store
+     * switch stays for cars the shipped blocks do not describe yet.
+     */
+    private val strategy: () -> WindowStrategy = { WindowStrategy.FID_POSITION },
 ) {
 
     /** Null until the probe ran. True = the daemon reported a callable write method. */
@@ -59,7 +66,10 @@ class WindowMethodChannel(
     private val verdictsLock = Any()
     @Volatile private var lastReportAtMs = 0L
 
-    fun enabled(): Boolean = store.methodChannelEnabled()
+    /** True when the car profile itself selects the method channel (not the manual switch). */
+    fun enabledByProfile(): Boolean = strategy() == WindowStrategy.METHOD_AREA
+
+    fun enabled(): Boolean = enabledByProfile() || store.methodChannelEnabled()
 
     /**
      * Ask the daemon once per process what the bodywork class actually offers. Fail-soft: any

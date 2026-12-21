@@ -1,8 +1,10 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.local.dao.VehicleWriteLogDao
 import com.dika.app.data.local.entity.VehicleWriteLogEntity
+import com.dika.car.BuiltinWrites
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -14,7 +16,7 @@ import org.junit.Test
 /** dispatch() routes the HUD on/off commands (#292) through the presence check and the readback. */
 class VehicleApiHudTest {
     private val helper: HelperClient = mockk()
-    private val allowlist = WriteAllowlist.loadProduction { "{}" }
+    private val writes = BuiltinWrites.loadProduction { "{}" }
     private val seatStore = object : SeatChannelStore {
         override fun winner() = SeatChannel.UNKNOWN
         override fun setWinner(channel: SeatChannel) = Unit
@@ -30,9 +32,9 @@ class VehicleApiHudTest {
     private val audit = mutableListOf<VehicleWriteLogEntity>()
     private val dao = mockk<VehicleWriteLogDao> { coEvery { insert(capture(audit)) } returns Unit }
     private val impl = VehicleApiImpl(
-        mockk<AutoserviceClient>(relaxed = true), helper, allowlist,
+        mockk<AutoserviceClient>(relaxed = true), helper,
         dao, seatStore, windowStore,
-    )
+        carProfile = AppCarProfileSource().apply { publishWrites(writes) })
 
     private fun verdictRow() = audit.single { it.error?.startsWith("verdict=") == true }
 

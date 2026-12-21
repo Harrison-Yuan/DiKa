@@ -865,6 +865,8 @@
     <string name="auto_act_steering_heat_on">Steering Wheel Heat On</string>
     <string name="auto_act_steering_heat_off">Steering Wheel Heat Off</string>
     <string name="steering_heat_not_equipped">This car has no steering wheel heating</string>
+    <string name="window_not_equipped">This car has no working window control</string>
+    <string name="seat_not_equipped">This car has no seat heating or ventilation</string>
     <string name="steering_heat_level_not_equipped">This car has no steering wheel heating levels</string>
     <string name="auto_act_hud_on">HUD: on</string>
     <string name="auto_act_hud_off">HUD: off</string>
@@ -1159,6 +1161,7 @@
     <string name="settings_window_method_title">Method channel for passenger/rear windows</string>
     <string name="settings_window_method_desc">For cars where the fid channels answer nothing: those panes use the head unit\'s window state methods (open/close detents, no position)</string>
     <string name="settings_window_method_help">On some cars (e.g. Song Pro DM-i) the passenger and rear windows are fully silent on the fid channels: commands are accepted, the glass stays put, and even the physical switches produce no bus events. With this on those panes go through the firmware\'s own window methods — fully open or fully closed, no intermediate position. The driver window is untouched; switching this off restores the previous channels.</string>
+    <string name="settings_window_method_profile">Enabled by the car profile: this body automatically uses the method channel</string>
     <string name="settings_fid_recorder_file">File: %1$s</string>
     <string name="settings_fid_recorder_error">Not recording: %1$s</string>
     <string name="settings_quiet_notification_title">Quiet tracking notification</string>

@@ -2,7 +2,7 @@ package com.dika.app.helper.offreport
 
 import android.util.Log
 import com.dika.app.data.autoservice.SentinelDecoder
-import com.dika.app.data.vehicle.WriteAllowlist
+import com.dika.car.WriteConstants
 import kotlin.math.abs
 import kotlin.math.ceil
 
@@ -60,12 +60,12 @@ internal object OffWiper {
     }
 
     private fun raise(target: Armed) {
-        val has = reader(TX_GET_INT, WriteAllowlist.WIPER_DEV, WriteAllowlist.WIPER_SERVICE_HAS_FID)
+        val has = reader(TX_GET_INT, WriteConstants.WIPER_DEV, WriteConstants.WIPER_SERVICE_HAS_FID)
         if (has != HAS_FITTED) {
             Log.i(TAG, "offwiper: has=$has -> refused (unsupported)")
             return
         }
-        val before = reader(TX_GET_INT, WriteAllowlist.WIPER_DEV, WriteAllowlist.WIPER_SERVICE_STATE_FID)
+        val before = reader(TX_GET_INT, WriteConstants.WIPER_DEV, WriteConstants.WIPER_SERVICE_STATE_FID)
         if (before == STATE_RAISED) {
             Log.i(TAG, "offwiper: has=$has state=$before -> already")
             return
@@ -83,12 +83,12 @@ internal object OffWiper {
             Log.i(TAG, "offwiper: has=$has state=$before speed=$speed gear=$gear -> refused (not P)")
             return
         }
-        val status = writer(WriteAllowlist.WIPER_DEV, WriteAllowlist.WIPER_SERVICE_SET_FID, STATE_RAISED)
+        val status = writer(WriteConstants.WIPER_DEV, WriteConstants.WIPER_SERVICE_SET_FID, STATE_RAISED)
         val after = mutableListOf<Int?>()
         var confirmed = false
         while (!confirmed && after.size < READBACK_ATTEMPTS) {
             OffReport.sleep(READBACK_DELAY_MS)
-            val state = reader(TX_GET_INT, WriteAllowlist.WIPER_DEV, WriteAllowlist.WIPER_SERVICE_STATE_FID)
+            val state = reader(TX_GET_INT, WriteConstants.WIPER_DEV, WriteConstants.WIPER_SERVICE_STATE_FID)
             after += state
             if (state == STATE_RAISED) confirmed = true
         }

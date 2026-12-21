@@ -227,7 +227,7 @@ const OPS = [
       "han":{t:181,e:{},last:{rb:2,st:0}},
       "seal":{t:214,e:{},last:{rb:2,st:0}},
       "leopard8":{t:81,e:{allowlist_miss:6},last:{rb:"-",st:-1}}},
-      code:"WriteAllowlist.resolveEntry（4 门配置 383 改写）"},
+      code:"WriteCatalogResolver.resolve（4 门配置 383 改写）"},
   {a:"hazard_on", zh:"双闪", cat:"lights", v:"mask",
    r:{"song-plus":{t:41,e:{},last:{rb:1,st:0}},
       "atto3":{t:33,e:{"hazard_not_done":12},last:{rb:6,st:-1}},
@@ -289,8 +289,8 @@ const OPS = [
 // ================= 分诊字典（error 原文必须与代码字面量一致）=================
 const TRIAGE = [
   ["no_translator_mapping","命令翻译表里没这条，请求根本没发出","我们侧（发布）","VehicleApiImpl:135 · CommandTranslator","bad"],
-  ["allowlist_miss","这台车的 build 没登记这个动作","我们侧（机型适配）","VehicleApiImpl:212 / 1060 · WriteAllowlist.find","bad"],
-  ["range","值超出该 fid 的允许区间","我们侧（值域）","VehicleApiImpl:220 · WriteAllowlist.valueMin/Max","bad"],
+  ["allowlist_miss","这台车的 build 没登记这个动作","我们侧（机型适配）","VehicleApiImpl.doWrite · CarProfile.writes.find","bad"],
+  ["range","值超出该 fid 的允许区间","我们侧（值域）","VehicleApiImpl.doWrite · WriteAction.valueMin/Max","bad"],
   ["pre_send_refused","发送前守卫拒了（后备箱要 P+静止、尾翼/雨刮有状态门）","不是 bug，是安全条件","VehicleApiImpl:271 · WriteGuard","idle"],
   ["attempt","只写了 pending 行，进程随后被车机切断 → 结果未知","未知，不是失败","VehicleApiImpl:231（status = -2）","idle"],
   ["helper_exception","到 daemon 的调用抛了","通道（daemon/ADB）","VehicleApiImpl:280 · VehicleWriteError.HelperUnreachable","bad"],
@@ -308,7 +308,7 @@ const TRIAGE = [
   ["verdict=OK","判决型通道确认生效（这不是失败，列在此处是为了和 OK late 区分）","生效","各 *Channel 的 verdict=OK","ok"],
   ["verdict=<通道自报标签>","判决型通道的结论：not equipped / no hud / no spoiler / no wiper service / not supported = 这台车没这个硬件；no effect / not changed / superseded = 车收了没动；unreadable / sentinel = 连配置都读不到","按 label 三分","SteeringHeat / HudSwitch / Spoiler / WiperService / RearSeatHeat / DriveMode / BatteryPreheat","warn"],
   ["verdict=unconfirmed read=…","观察窗内没读到预期状态（800ms 太短或车慢）","待定，非硬失败","HudSwitchChannel:78 / RearSeatHeat:166","warn"],
-  ["unvalidated（列标记）","这条动作在这台车上从没被确认过","不是失败，是未知","WriteAllowlist.CANDIDATE_UNVALIDATED","idle"],
+  ["unvalidated（列标记）","这条动作在这台车上从没被确认过","不是失败，是未知","BuiltinWrites.CANDIDATE_UNVALIDATED","idle"],
   ["status=0 且无 readback","写成功了但没有回读通道 —— 只能靠 800ms 后的 CAR verify 行","静默失败风险","VehicleApiImpl:401-410（trace verify got≠want）","warn"],
 ];
 
@@ -588,7 +588,7 @@ const GAPS=[
   ["status <code>-2</code>（attempt）与 <code>-1</code>（fail）在 dump 里都是 <code>fail</code>","上报必须带<strong>原始 status 数值</strong>，不要搬运 dump 文本，否则「结果未知」会被算成失败","RecordingDumpFormat.kt:53"],
   ["<code>doWrite</code> 没有 per-write trace 事件","写失败只有 DB + logcat；trace 只能当时间轴（AUTO step / CAR verify / window-reset），不能当主表","Trace.event 调用点清单"],
   ['<code>ClusterProjectionManager.lastFailure</code> 只有 <code>daemon</code> / <code>projection</code> 两个字面量','仪表投影「为什么没成」塌缩成一个值，必须连 cluster journal 行一起上报',"ClusterProjectionManager.kt:239,1280"],
-  ["<code>VehicleApi.ValidatedFailure</code> / <code>WriteAllowlist</code> / <code>BatchReadGate</code> 不在 logcat 白名单","若走日志通道排错会系统性漏掉「已验证动作失败」这条最高信号","LogRecorder.kt:483-605"],
+  ["<code>VehicleApi.ValidatedFailure</code> / <code>BuiltinWrites</code> / <code>BatchReadGate</code> 不在 logcat 白名单","若走日志通道排错会系统性漏掉「已验证动作失败」这条最高信号","LogRecorder.kt:483-605"],
   ["<code>WakeWordRuntime.debugLine()</code> 无人调用","<code>wake reason</code> 目前不在诊断转储里，唤醒类报障拿不到原因","WakeWordRuntime.kt:298"],
   ["没有匿名设备码","全仓无 install_id / ANDROID_ID / Room 身份字段；单车定位必须先建（独立 prefs 文件，勿复用 helper spawn token）","—"],
 ];
@@ -622,9 +622,20 @@ async function showLogById(id){
   if(!LOG_ID_RE.test(id)){ box.innerHTML='<div class="locked">日志 ID 不合法。</div>'; return; }
   box.innerHTML='<div class="locked">正在加载日志…</div>';
   try{
-    const res=await fetch("/api/logs/"+encodeURIComponent(id));
+    const [res, metaRes]=await Promise.all([
+      fetch("/api/logs/"+encodeURIComponent(id)),
+      fetch("/api/logs/"+encodeURIComponent(id)+"/meta").catch(()=>null),
+    ]);
     if(!res.ok) throw new Error("HTTP "+res.status);
     const text=await res.text();
+    const meta=(metaRes&&metaRes.ok)?await metaRes.json().catch(()=>({})):{};
+    const carBits=[];
+    if(meta.deviceCode) carBits.push(`设备码 <b class="mono">${esc(meta.deviceCode)}</b>`);
+    if(meta.deviceModel) carBits.push(`机型 <b class="mono">${esc(meta.deviceModel)}</b>`);
+    if(meta.carProfile) carBits.push(`车型配置 <b class="mono">${esc(meta.carProfile)}</b>`);
+    if(meta.carAutoType) carBits.push(`AutoType <b class="mono">${esc(meta.carAutoType)}</b>`);
+    if(meta.carPowertrain) carBits.push(`动力 <b>${esc(meta.carPowertrain)}</b>`);
+    if(meta.carStrategies) carBits.push(`策略 <b class="mono">${esc(meta.carStrategies)}</b>`);
     const lines=text.split("\n");
     const sections=lines.filter(l=>/^--- .* ---$/.test(l.trim())).slice(0,24);
     const head=lines.slice(0,6).join("\n").trim();
@@ -633,6 +644,7 @@ async function showLogById(id){
         <span>日志 ID <b class="mono">${esc(id)}</b></span>
         <span>大小 <b>${fmtBytes(new Blob([text]).size)}</b></span>
         <span>行数 <b>${lines.length}</b></span>
+        ${carBits.map(b=>`<span>${b}</span>`).join("")}
         <span><a href="/api/logs/${encodeURIComponent(id)}" download>下载原始日志</a></span>
       </div>
       ${sections.length?`<div class="note" style="margin:8px 0 0">分段：${sections.map(s=>`<code>${esc(s.trim())}</code>`).join(" ")}</div>`:""}

@@ -69,6 +69,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -123,6 +125,7 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var tripCounterResets: com.dika.app.data.trips.TripCounterResets
     @Inject lateinit var helperBootstrap: com.dika.app.data.vehicle.HelperBootstrap
     @Inject lateinit var fidCatalogManager: FidCatalogManager
+    @Inject lateinit var carProfile: com.dika.app.car.AppCarProfileSource
     @Inject lateinit var helperClient: com.dika.app.data.vehicle.HelperClient
     @Inject lateinit var motorPresence: com.dika.app.data.nativestack.MotorPresence
     @Inject lateinit var continuousAsr: com.dika.voice.asr.ContinuousAsr
@@ -149,6 +152,7 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var appStrings: com.dika.app.util.AppStrings
     @Inject lateinit var powerOffWiperArmer: com.dika.app.data.automation.PowerOffWiperArmer
     @Inject lateinit var vehicleKindMonitor: com.dika.app.data.nativestack.VehicleKindMonitor
+    @Inject lateinit var carAutoTypeReader: com.dika.app.data.dtc.CarAutoTypeReader
     @Inject lateinit var counterSnapshotWriter: com.dika.app.data.trips.CounterSnapshotWriter
     @Inject lateinit var lastStateDao: com.dika.app.data.local.dao.LastStateDao
     @Inject lateinit var dashboardBackgroundStore: com.dika.app.data.car.DashboardBackgroundStore
@@ -1002,20 +1006,28 @@ class TrackingService : Service(), LocationListener {
         // Car model code (AutoType): read once per process, logged for the DTC descriptions
         // and cached for the dashboard car visual.
         serviceScope.launch {
-            com.dika.app.data.dtc.CarAutoType.read(helperClient)?.let { code ->
+            carAutoTypeReader.read()?.let { code ->
                 dashboardBackgroundStore.onAutoTypeDetected(code)
             }
         }
         // Retry AutoType once the ADB helper channel reports OK if the startup read ran before
-        // the daemon was ready; DashboardBackgroundStore observes CarAutoType.detected directly.
+        // the daemon was ready; DashboardBackgroundStore observes the profile identity directly.
         serviceScope.launch {
             adbVerdictMonitor.verdict.collect { verdict ->
                 if (verdict == com.dika.app.data.autoservice.AdbVerdict.OK &&
-                    com.dika.app.data.dtc.CarAutoType.detected.value == null
+                    carProfile.profile.identity.autoType == null
                 ) {
-                    com.dika.app.data.dtc.CarAutoType.read(helperClient)
+                    carAutoTypeReader.read()
                 }
             }
+        }
+        // A configuration block matched after the catalog was already resolved (autoType or
+        // powertrain arrive later) may change the TPMS source; let the resolver apply it.
+        serviceScope.launch {
+            carProfile.updates
+                .map { it.strategies.tpms }
+                .distinctUntilChanged()
+                .collect { fidCatalogManager.reapplyTpmsStrategyIfNeeded() }
         }
         startPolling()
         startCameraMonitor()
@@ -1126,7 +1138,7 @@ class TrackingService : Service(), LocationListener {
     private fun applyPushEvent(event: com.dika.app.helper.push.FidPushEvent) {
         val field = fidPushChannel.fieldFor(event.fid) ?: return
         val applied = com.dika.app.data.push.FidPushApplier.patch(
-            _lastData, field, event.intValue, event.doubleValue,
+            _lastData, carProfile.profile, field, event.intValue, event.doubleValue,
         )
         if (applied && pushLogThrottleFor(field).shouldLog(field)) {
             Log.i("FidPush", "push fid=${event.fid} $field=${event.intValue}/${event.doubleValue} applied")
@@ -1177,7 +1189,7 @@ class TrackingService : Service(), LocationListener {
         serviceScope.launch {
             val items = batteryCurrentProbe.items(
                 fidCatalogManager.catalog,
-                com.dika.app.data.nativestack.FidAddresses.of("hvCurrent"),
+                carProfile.profile.read("hvCurrent").address,
             )
             Log.i("TechPanel", batteryCurrentProbe.line(data, helperClient.readBatch(items)))
         }

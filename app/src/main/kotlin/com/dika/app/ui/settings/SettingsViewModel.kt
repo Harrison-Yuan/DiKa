@@ -356,14 +356,26 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     // 549: the method-level window channel switch (null in tests that build the model by hand).
     private val windowChannelStore: com.dika.app.data.vehicle.WindowChannelStore? = null,
     private val windowMethod: com.dika.app.data.vehicle.WindowMethodChannel? = null,
+    private val carProfile: com.dika.app.car.AppCarProfileSource,
     private val voiceSettings: VoiceSettingsRepository,
 ) : ViewModel() {
 
     /** Per-vehicle opt-in for the method-level side window channel; the hint line reports the probe. */
-    private val _windowMethodOn = MutableStateFlow(windowChannelStore?.methodChannelEnabled() == true)
+    private val _windowMethodOn = MutableStateFlow(
+        windowMethod?.enabled() ?: (windowChannelStore?.methodChannelEnabled() == true),
+    )
     val windowMethodOn: StateFlow<Boolean> = _windowMethodOn.asStateFlow()
 
+    /** True when a car profile block selects the method channel; the switch then reflects config. */
+    private val _windowMethodFromProfile = MutableStateFlow(windowMethod?.enabledByProfile() == true)
+    val windowMethodFromProfile: StateFlow<Boolean> = _windowMethodFromProfile.asStateFlow()
+
     fun setWindowMethod(on: Boolean) {
+        if (windowMethod?.enabledByProfile() == true) {
+            Log.i(TAG, "window method channel: selected by car profile; switch ignored on=$on")
+            _windowMethodOn.value = true
+            return
+        }
         windowChannelStore?.setMethodChannelEnabled(on)
         _windowMethodOn.value = on
         Log.i(TAG, "window method channel: switched on=$on; ${windowMethod?.statusLine() ?: "channel absent"}")
@@ -445,6 +457,22 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         observeLogRecorder()
         observeLogUploader()
         refreshFidRecorder()
+        observeWindowMethodProfile()
+    }
+
+    /**
+     * Keeps the window method switch in step with the car profile: a block that selects
+     * METHOD_AREA turns the channel on when the identity resolves (autoType/powertrain arrive
+     * after this ViewModel may already exist) and the settings row shows it as config-driven.
+     */
+    private fun observeWindowMethodProfile() {
+        viewModelScope.launch {
+            carProfile.updates.collect {
+                val byProfile = windowMethod?.enabledByProfile() == true
+                _windowMethodFromProfile.value = byProfile
+                _windowMethodOn.value = byProfile || windowChannelStore?.methodChannelEnabled() == true
+            }
+        }
     }
 
     /** Mirrors the app-wide model download state so progress survives closing Settings. */

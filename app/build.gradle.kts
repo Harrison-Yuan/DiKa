@@ -125,7 +125,7 @@ android {
         targetSdk = 29
         // versionName 从 DiKa 独立品牌起重新计数（上游 BYDMate 沿用的 3.x–5.x 到此为止），
         // versionCode 仍单调递增，保证已装 557 的车机能覆盖升级。
-        versionCode = 558
+        versionCode = 559
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -301,6 +301,7 @@ ksp {
 }
 
 dependencies {
+    implementation(project(":car-core"))
     implementation(project(":voice-core"))
     implementation(project(":voice-models"))
     implementation(project(":voice-input"))
@@ -377,6 +378,8 @@ dependencies {
 
     // Testing
     testImplementation("org.jetbrains.kotlin:kotlin-reflect:2.1.0")
+    // Architecture rules (app/src/test/.../architecture). Pure-JVM source scan, no Android runner.
+    testImplementation("com.lemonappdev:konsist:0.17.3")
     testImplementation("io.mockk:mockk:1.13.10")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")

@@ -1,5 +1,8 @@
 package com.dika.app.data.vehicle
 
+import com.dika.car.BuiltinWrites
+import com.dika.car.WriteAction
+import com.dika.car.WritePolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -7,10 +10,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * #408 Case 8: WriteAllowlist carve-out for steering heat level (dev=1023, fid=1276256274),
+ * #408 Case 8: WritePolicy carve-out for steering heat level (dev=1023, fid=1276256274),
  * exact-value entries 1..5, unvalidated, restricted to 1..5.
  */
-class WriteAllowlistSteeringHeatLevelTest {
+class BuiltinWritesSteeringHeatLevelTest {
 
     private companion object {
         const val DEV = 1023
@@ -20,15 +23,15 @@ class WriteAllowlistSteeringHeatLevelTest {
     }
 
     @Test fun `steering heat level fid is carved out on dev 1023 while config and gear stay banned`() {
-        assertFalse(WriteAllowlist.isBanned(DEV, LEVEL_WRITE_FID))
-        assertTrue((DEV to LEVEL_WRITE_FID) in WriteAllowlist.BANNED_DEV_FID_EXCEPTIONS)
-        assertTrue(WriteAllowlist.isBanned(DEV, CONFIG_FID))
-        assertTrue(WriteAllowlist.isBanned(DEV, GEAR_READ_FID))
+        assertFalse(WritePolicy.isBanned(DEV, LEVEL_WRITE_FID))
+        assertTrue((DEV to LEVEL_WRITE_FID) in WritePolicy.BANNED_DEV_FID_EXCEPTIONS)
+        assertTrue(WritePolicy.isBanned(DEV, CONFIG_FID))
+        assertTrue(WritePolicy.isBanned(DEV, GEAR_READ_FID))
     }
 
     @Test fun `loadProduction keeps unvalidated exact-value entries 1 to 5 for steering heat level`() {
-        val allowlist = WriteAllowlist.loadProduction { "{}" }
-        val entries = allowlist.allEntries().filter { it.dev == DEV && it.writeFid == LEVEL_WRITE_FID }
+        val allowlist = BuiltinWrites.loadProduction { "{}" }
+        val entries = allowlist.entries.filter { it.dev == DEV && it.writeFid == LEVEL_WRITE_FID }
 
         assertEquals(setOf(1, 2, 3, 4, 5), entries.map { it.valueMin }.toSet())
         for (entry in entries) {
@@ -42,24 +45,21 @@ class WriteAllowlistSteeringHeatLevelTest {
         for (value in 1..5) {
             assertTrue(
                 "value=$value must be allowed",
-                WriteAllowlist.valuesAllowed(
-                    WriteEntry("test_$value", DEV, LEVEL_WRITE_FID, null, value, value, "climate", false, "test")
-                ),
+                WriteAction("test_$value", DEV, LEVEL_WRITE_FID, null, value, value, "climate", false, "test")
+                    .let { WritePolicy.valuesAllowed(it.dev, it.writeFid, it.valueMin, it.valueMax) },
             )
         }
         for (bad in listOf(0, 6, -1)) {
             assertFalse(
                 "value=$bad must be refused",
-                WriteAllowlist.valuesAllowed(
-                    WriteEntry("test_$bad", DEV, LEVEL_WRITE_FID, null, bad, bad, "climate", false, "test")
-                ),
+                WriteAction("test_$bad", DEV, LEVEL_WRITE_FID, null, bad, bad, "climate", false, "test")
+                    .let { WritePolicy.valuesAllowed(it.dev, it.writeFid, it.valueMin, it.valueMax) },
             )
         }
         assertFalse(
             "ranged entry must be refused",
-            WriteAllowlist.valuesAllowed(
-                WriteEntry("test_range", DEV, LEVEL_WRITE_FID, null, 1, 5, "climate", false, "test")
-            ),
+            WriteAction("test_range", DEV, LEVEL_WRITE_FID, null, 1, 5, "climate", false, "test")
+                .let { WritePolicy.valuesAllowed(it.dev, it.writeFid, it.valueMin, it.valueMax) },
         )
     }
 
@@ -73,7 +73,7 @@ class WriteAllowlistSteeringHeatLevelTest {
               "steer_lvl_two":   { "featureId": $LEVEL_WRITE_FID, "deviceType": $DEV, "value": 2 }
             }
         """.trimIndent()
-        val allowlist = WriteAllowlist.loadProduction { fixture }
+        val allowlist = BuiltinWrites.loadProduction { fixture }
 
         assertNull(allowlist.find("steer_lvl_zero"))
         assertNull(allowlist.find("steer_lvl_six"))

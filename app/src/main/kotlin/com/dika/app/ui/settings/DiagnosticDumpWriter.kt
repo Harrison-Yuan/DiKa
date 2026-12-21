@@ -8,6 +8,8 @@ import com.dika.app.data.backup.BackupPart
 import com.dika.app.data.local.HistoryImporter
 import com.dika.app.data.local.LocalePreferences
 import com.dika.app.data.vehicle.DumpDiagExtras
+import com.dika.car.AddressTable
+import com.dika.car.CarProfileSource
 import com.dika.app.diagnostics.DumpDiagnostics
 import com.dika.app.diagnostics.Trace
 import com.dika.app.ui.theme.ThemeModeController
@@ -69,7 +71,6 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
     private val adbRestoreManager: com.dika.app.data.autoservice.AdbRestoreManager,
     private val cloudOverWifiManager: com.dika.app.data.autoservice.CloudOverWifiManager,
     private val fidCatalogManager: com.dika.app.data.nativestack.FidCatalogManager,
-    private val writeAllowlist: com.dika.app.data.vehicle.WriteAllowlist,
     private val ruleDao: com.dika.app.data.local.dao.RuleDao,
     private val automationEngine: com.dika.app.data.automation.AutomationEngine,
     private val voiceJournal: VoiceJournal,
@@ -85,6 +86,8 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
     private val asrModels: com.dika.voice.asr.AsrModels? = null,
     // Null in tests that build the writer by hand: the 549 method-window line is then skipped.
     private val windowMethod: com.dika.app.data.vehicle.WindowMethodChannel? = null,
+    private val carAutoTypeReader: com.dika.app.data.dtc.CarAutoTypeReader,
+    private val carProfile: CarProfileSource,
 ) {
     private val voiceSettings = voiceSettingsOf(appContext)
 
@@ -108,9 +111,11 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
          * dump the user is trying to send us. Each section is kept as soon as it is read, so a
          * later section that hangs past [budgetMs] does not erase the earlier ones.
          */
+        @Suppress("LongParameterList") // one parameter per dump input
         internal suspend fun collectHelperDiagnostics(
             scope: CoroutineScope,
             helper: com.dika.app.data.vehicle.HelperClient,
+            seatsTable: AddressTable,
             budgetMs: Long,
             dispatcher: CoroutineDispatcher = Dispatchers.IO,
             includeA11y: Boolean = false,
@@ -121,7 +126,7 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                 val alive = runCatching { helper.isAlive() }.getOrNull()
                 collected.set(collected.get().copy(alive = alive))
                 // One binder round-trip for all ten seat reads.
-                val seats = runCatching { helper.readBatch(SeatsDiagnostics.batchItems()) }.getOrNull()
+                val seats = runCatching { helper.readBatch(SeatsDiagnostics.batchItems(seatsTable)) }.getOrNull()
                 collected.set(collected.get().copy(seats = seats))
                 val steeringHeat = runCatching { helper.readBatch(SteeringHeatDiagnostics.batchItems()) }.getOrNull()
                 collected.set(collected.get().copy(steeringHeat = steeringHeat))
@@ -171,10 +176,12 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
     /** Liveness, fid snapshots and Wave 1B diag extras under ONE shared budget. */
     private suspend fun gatherHelperDiagnostics(
         viewModelScope: CoroutineScope,
+        seatsTable: AddressTable,
         includeA11y: Boolean = false,
     ): HelperDiagnostics = collectHelperDiagnostics(
         scope = viewModelScope,
         helper = helperClient,
+        seatsTable = seatsTable,
         budgetMs = if (includeA11y) HELPER_DIAG_A11Y_BUDGET_MS else HELPER_DIAG_BUDGET_MS,
         includeA11y = includeA11y,
     )
@@ -287,7 +294,10 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
         // one consistent snapshot without hanging on a wedged daemon.
         val a11yStateResult = runCatching { readA11yState() }
         val a11yDesync = a11yStateResult.getOrNull()?.desync == true
-        val helperDiag = gatherHelperDiagnostics(viewModelScope, includeA11y = a11yDesync)
+        // One address snapshot for the whole dump: the seat batch, the lines printed from its
+        // readings and the fid resolve section must all describe the same table.
+        val readsTable = carProfile.profile.reads
+        val helperDiag = gatherHelperDiagnostics(viewModelScope, readsTable, includeA11y = a11yDesync)
 
         // Build the header. Each piece is independently caught so a single
         // failing getter doesn't drop the whole header.
@@ -447,7 +457,7 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
             // Where the poll reads the hybrid fields on this car (#394): the compiled address, or
             // the catalog one where the compiled address answers an error.
             try {
-                val hybridTable = com.dika.app.data.nativestack.FidAddresses.hybrid
+                val hybridTable = carProfile.profile.hybrid
                 HybridProbeDiagnostics
                     .formatTable(hybridTable, helperClient.readBatch(HybridProbeDiagnostics.tableItems(hybridTable)))
                     .forEach { appendLine(it) }
@@ -456,8 +466,14 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                 appendLine(vehicleKindMonitor.dumpLine())
             } catch (e: Exception) { appendLine("vehicle_kind: error ${e.message}") }
             try {
-                appendLine(com.dika.app.data.dtc.CarAutoType.dumpLine(helperClient))
+                appendLine(carAutoTypeReader.dumpLine())
             } catch (e: Exception) { appendLine("car_autotype: error ${e.message}") }
+            appendLine("--- car profile ---")
+            try {
+                com.dika.app.car.CarProfileFormat.dumpLines(carProfile.profile).forEach { appendLine(it) }
+                (carProfile as? com.dika.app.car.AppCarProfileSource)?.overrideDumpLines()
+                    ?.forEach { appendLine(it) }
+            } catch (e: Exception) { appendLine("car profile: error ${e.message}") }
 
             appendLine(automationEngine.serviceStartDumpLine())
             // Automation rules (#177): issue reports about a rule that "does nothing"
@@ -1030,7 +1046,7 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
             WindowDiagnostics.format(helperDiag.windows).forEach { appendLine(it) }
 
             appendLine("--- seats ---")
-            SeatsDiagnostics.format(helperDiag.seats).forEach { appendLine(it) }
+            SeatsDiagnostics.format(readsTable, helperDiag.seats).forEach { appendLine(it) }
 
             appendLine("--- seat command journal ---")
             SeatsDiagnostics.journalLines(appContext).forEach { appendLine(it) }
@@ -1050,9 +1066,9 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
             appendLine("--- fid resolve ---")
             try {
                 com.dika.app.data.nativestack.FidResolveDiagnostics.format(
-                    com.dika.app.data.nativestack.FidAddresses.table,
+                    readsTable,
                     fidCatalogManager.catalog,
-                    writeAllowlist.allEntries().map {
+                    carProfile.profile.writes.entries.map {
                         com.dika.app.data.nativestack.WriteFidRow(it.actionName, it.dev, it.writeFid)
                     },
                     fidCatalogManager.resolveStatus,

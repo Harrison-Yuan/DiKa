@@ -1,5 +1,6 @@
 package com.dika.app.data.nativestack
 
+import com.dika.car.AddressSource
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -34,7 +35,7 @@ class FidResolveDiagnosticsTest {
         )
         assertEquals("catalog: source=daemon fp symbols=${songPlus.totalSymbols} devices=50", lines[0])
         // catalog line + summary + one line per moved entry + the write header and its row
-        val moved = outcome.table.notes.count { it.outcome != FidResolution.CONST }
+        val moved = outcome.table.notes.count { it.source != AddressSource.CONSTANT }
         assertEquals(2 + moved + 2, lines.size)
         assertTrue(lines.any { it.startsWith("soc ") && it.endsWith("catalog") })
         assertTrue(lines.contains("write (manual):"))

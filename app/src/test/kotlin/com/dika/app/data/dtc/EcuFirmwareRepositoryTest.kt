@@ -2,8 +2,8 @@ package com.dika.app.data.dtc
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.loop.TimedSnapshot
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.remote.diParsData
 import com.dika.app.data.vehicle.HelperClient
 import com.dika.app.helper.dtc.DtcFixtures.hex
@@ -37,6 +37,9 @@ class EcuFirmwareRepositoryTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val prefs = context.getSharedPreferences("ecu_firmware", Context.MODE_PRIVATE)
+
+    /** The car the repository resolves gear through; the coVerify expectation reads the same table. */
+    private val profile = AppCarProfileSource()
 
     private val helper = mockk<HelperClient>()
 
@@ -78,6 +81,7 @@ class EcuFirmwareRepositoryTest {
         elapsedNow = { 100_000L },
         wallNow = { wall },
         huBuild = { build },
+        gearAddress = { profile.profile.read("gear").address },
     )
 
     private suspend fun TestScope.finishCheck(r: EcuFirmwareRepository, status: FirmwareStatus = done(old720)) {
@@ -93,7 +97,7 @@ class EcuFirmwareRepositoryTest {
         val r = repo(this)
         r.check()
         runCurrent()
-        val gearAddress = FidAddresses.of("gear")
+        val gearAddress = profile.profile.read("gear").address
         coVerify(exactly = 1) { helper.firmwareStart(gearAddress.device, gearAddress.fid) }
         assertEquals(FirmwarePhase.CHECKING, r.state.value.phase)
         assertNull(r.state.value.error)

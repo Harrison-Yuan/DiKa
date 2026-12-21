@@ -1,7 +1,7 @@
 package com.dika.app.data.nativestack
 
+import com.dika.car.AddressSource
 import kotlinx.coroutines.test.runTest
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -10,8 +10,6 @@ import org.junit.Test
 
 /** DM-i hybrid fids on a firmware with the old numbering (#394): the resolver moves them only where the constant is dead. */
 class HybridFidResolveTest {
-
-    @After fun restoreConstants() = FidAddresses.resetToConstants()
 
     private val tangFids = mapOf(
         "mileageHevKm" to TangHybrid.MILEAGE_HEV,
@@ -25,14 +23,14 @@ class HybridFidResolveTest {
     private suspend fun resolveTang(probe: FidProbe) =
         FidResolver.resolve(FidMap.hybrid, TangHybrid.catalog(), probe, "test", onlyWhereConstantFails = true)
 
-    private fun assertAllOnConstants(outcome: FidResolver.Outcome, expected: FidResolution) {
+    private fun assertAllOnConstants(outcome: FidResolver.Outcome, expected: AddressSource) {
         FidMap.hybrid.forEach { entry ->
             val address = outcome.table.address(entry.field)
             assertEquals("device of ${entry.field}", entry.device, address.device)
             assertEquals("fid of ${entry.field}", entry.fid, address.fid)
         }
         outcome.table.notes.filter { it.field in tangFids }.forEach {
-            assertEquals(it.field, expected, it.outcome)
+            assertEquals(it.field, expected, it.source)
         }
     }
 
@@ -61,22 +59,22 @@ class HybridFidResolveTest {
             val address = outcome.table.address(field)
             assertEquals("fid of $field", fid, address.fid)
             assertEquals("device of $field", deviceOfStatistic, address.device)
-            assertEquals(field, FidResolution.CATALOG, outcome.table.notes.first { it.field == field }.outcome)
+            assertEquals(field, AddressSource.CATALOG, outcome.table.notes.first { it.field == field }.source)
         }
         val rpm = outcome.table.address("engineRpm")
         assertEquals(1012, rpm.device)
         assertEquals(339738642, rpm.fid)
-        assertEquals(FidResolution.CONST, outcome.table.notes.first { it.field == "engineRpm" }.outcome)
+        assertEquals(AddressSource.CONSTANT, outcome.table.notes.first { it.field == "engineRpm" }.source)
     }
 
     @Test fun `live compiled addresses keep every hybrid field on its constant`() = runTest {
         val outcome = resolveTang(TangHybrid.probe(TangHybrid.liveAtCompiled + TangHybrid.liveAtCatalog))
-        assertAllOnConstants(outcome, FidResolution.REJECTED)
+        assertAllOnConstants(outcome, AddressSource.REJECTED)
     }
 
     @Test fun `compiled addresses answering the EV absent words are alive and stay`() = runTest {
         val outcome = resolveTang(TangHybrid.probe(TangHybrid.evWordsAtCompiled + TangHybrid.liveAtCatalog))
-        assertAllOnConstants(outcome, FidResolution.REJECTED)
+        assertAllOnConstants(outcome, AddressSource.REJECTED)
     }
 
     @Test fun `a catalog address that answers an error or nothing leaves the constants`() = runTest {
@@ -100,7 +98,7 @@ class HybridFidResolveTest {
                 FidMap.hybrid, FidCatalog.parse(text), probe, "test", onlyWhereConstantFails = true,
             )
             assertEquals("probe calls on $name", 0, calls)
-            assertTrue(name, outcome.table.notes.all { it.outcome == FidResolution.CONST })
+            assertTrue(name, outcome.table.notes.all { it.source == AddressSource.CONSTANT })
             FidMap.hybrid.forEach { entry ->
                 assertEquals("$name ${entry.field}", entry.fid, outcome.table.fid(entry.field))
                 assertEquals("$name ${entry.field}", entry.device, outcome.table.device(entry.field))

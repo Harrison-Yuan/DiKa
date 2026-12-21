@@ -4,12 +4,19 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import com.dika.app.BuildConfig
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.push.PushStateTrace
 import com.dika.app.data.vehicle.BatchReadItem
 import com.dika.app.data.vehicle.DumpFidsResult
 import com.dika.app.data.vehicle.HelperClient
 import com.dika.app.helper.HelperBinderProtocol
+import com.dika.car.AddressNote
+import com.dika.car.AddressSource
+import com.dika.car.AddressTable
+import com.dika.car.TpmsSourceStrategy
+import com.dika.car.FidAddress
+import com.dika.car.ReadTarget
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -21,8 +28,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Reads the firmware's own fid catalog once per process and installs the resolved
- * READ addresses into [FidAddresses].
+ * Reads the firmware's own fid catalog once per process and publishes the resolved
+ * READ addresses into [AppCarProfileSource].
  *
  * The catalog comes from the helper daemon (TX_DUMP_FIDS). Because that depends on the
  * daemon being up, the parsed catalog is also cached in `filesDir`, keyed by
@@ -35,13 +42,23 @@ class FidCatalogManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val helperClient: HelperClient,
     private val autoservice: AutoserviceClient,
+    private val profileSource: AppCarProfileSource,
 ) {
+
+    // The compiled-constant tables are seeded by AppCarProfileSource itself, not here: this
+    // manager is only constructed once something asks for it, and a reader must already have an
+    // address before that. Marking the profile catalog-resolved from here would also be wrong —
+    // `resolved` means a firmware catalog was actually installed.
 
     private val lock = Mutex()
 
     /** True once a catalog has been resolved and installed; a failed attempt leaves it false. */
     @Volatile
     private var resolved = false
+
+    /** The TPMS source strategy the installed main table was resolved with. */
+    @Volatile
+    private var resolvedTpmsStrategy: TpmsSourceStrategy = TpmsSourceStrategy.TYRE_PREFERRED
 
     /** Resolution attempts spent so far (diagnostic dump, retry budget). */
     @Volatile
@@ -85,7 +102,7 @@ class FidCatalogManager @Inject constructor(
     var catalog: FidCatalog? = null
         private set
 
-    /** Invoked after [FidAddresses.install] updates an address at runtime (e.g. late tyre fallback). */
+    /** Invoked after the published profile moves at runtime (e.g. late tyre fallback). */
     @Volatile
     var onAddressesUpdated: (() -> Unit)? = null
 
@@ -122,7 +139,7 @@ class FidCatalogManager @Inject constructor(
                     "re-probing preferred fallback ($attemptCount/$MAX_CORRUPT_REPROBES)",
             )
             val updated = try {
-                FidResolver.resolveSingleFallback(FidAddresses.table, entry, currentCatalog, probe)
+                FidResolver.resolveSingleFallback(profileSource.mainTable, entry, currentCatalog, probe)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -130,7 +147,7 @@ class FidCatalogManager @Inject constructor(
                 return
             }
             if (updated != null) {
-                FidAddresses.install(updated)
+                profileSource.publishMain(updated)
                 switched = true
                 Log.i(TAG, "fid resolve: switched $field off dev=$TYRE_DEV (${updated.summary()})")
             }
@@ -140,7 +157,8 @@ class FidCatalogManager @Inject constructor(
 
     private fun canCorruptReprobe(field: String, now: Long): Boolean {
         if (!resolved || catalog == null) return false
-        if (FidAddresses.device(field) != TYRE_DEV) return false
+        val table = profileSource.mainTable
+        if (!table.supports(field) || table.device(field) != TYRE_DEV) return false
         if ((corruptReprobeCount[field] ?: 0) >= MAX_CORRUPT_REPROBES) return false
         val last = lastCorruptReprobeMs[field]
         return last == null || now - last >= CORRUPT_REPROBE_COOLDOWN_MS
@@ -207,13 +225,15 @@ class FidCatalogManager @Inject constructor(
 
         // A dead read transport says nothing about the candidates. Give the car a few
         // seconds to answer before giving up on this attempt.
-        var outcome = FidResolver.resolve(FidMap.all, catalog, probe, "$source $fingerprint")
+        val tpmsStrategy = profileSource.profile.strategies.tpms
+        val entries = FidResolver.withTpmsSource(FidMap.all, tpmsStrategy)
+        var outcome = FidResolver.resolve(entries, catalog, probe, "$source $fingerprint")
         var attempt = 1
         while ((outcome.probeTransportDead || outcome.preferredTransportSilent) && attempt < PROBE_ATTEMPTS) {
             Log.i(TAG, "fid resolve: probe transport silent, retry $attempt in ${PROBE_RETRY_DELAY_MS}ms")
             delay(PROBE_RETRY_DELAY_MS)
             attempt++
-            outcome = FidResolver.resolve(FidMap.all, catalog, probe, "$source $fingerprint")
+            outcome = FidResolver.resolve(entries, catalog, probe, "$source $fingerprint")
         }
         if (outcome.probeTransportDead) {
             // Every probe read failed, so the answer says nothing about the candidates.
@@ -226,11 +246,43 @@ class FidCatalogManager @Inject constructor(
             )
             return
         }
-        FidAddresses.install(outcome.table)
+        profileSource.publishMain(outcome.table)
         resolved = true
+        resolvedTpmsStrategy = tpmsStrategy
         Log.i(TAG, "fid resolve: ${outcome.table.summary()}")
-        resolveSecondary("hybrid", FidMap.hybrid, catalog, "$source $fingerprint", onlyWhereConstantFails = true, FidAddresses::installHybrid)
-        resolveSecondary("theme", FidMap.theme, catalog, "$source $fingerprint", onlyWhereConstantFails = false, FidAddresses::installTheme)
+        resolveSecondary("hybrid", FidMap.hybrid, catalog, "$source $fingerprint", onlyWhereConstantFails = true, profileSource::publishHybrid)
+        resolveSecondary("theme", FidMap.theme, catalog, "$source $fingerprint", onlyWhereConstantFails = false, profileSource::publishTheme)
+    }
+
+    /**
+     * Re-resolves the main table when a configuration block that matched after the initial
+     * resolution (autoType read or powertrain confirmation arrive later) selected a different
+     * TPMS source. A no-op while unresolved or when the strategy did not change.
+     */
+    suspend fun reapplyTpmsStrategyIfNeeded() {
+        val strategy = profileSource.profile.strategies.tpms
+        if (!resolved || strategy == resolvedTpmsStrategy) return
+        var switched = false
+        lock.withLock {
+            if (!resolved || strategy == resolvedTpmsStrategy) return
+            val currentCatalog = catalog ?: return
+            val entries = FidResolver.withTpmsSource(FidMap.all, strategy)
+            val outcome = FidResolver.resolve(
+                entries,
+                currentCatalog,
+                probe,
+                "${profileSource.mainTable.origin} tpms=$strategy",
+            )
+            if (outcome.probeTransportDead) {
+                Log.w(TAG, "fid resolve: tpms strategy $strategy probe transport silent, keeping current table")
+                return
+            }
+            resolvedTpmsStrategy = strategy
+            profileSource.publishMain(outcome.table)
+            switched = true
+            Log.i(TAG, "fid resolve: tpms strategy $strategy applied (${outcome.table.summary()})")
+        }
+        if (switched) onAddressesUpdated?.invoke()
     }
 
     /**
@@ -244,7 +296,7 @@ class FidCatalogManager @Inject constructor(
         catalog: FidCatalog,
         source: String,
         onlyWhereConstantFails: Boolean,
-        install: (ResolvedFidTable) -> Unit,
+        install: (AddressTable) -> Unit,
     ) {
         try {
             val outcome = FidResolver.resolve(entries, catalog, probe, source, onlyWhereConstantFails = onlyWhereConstantFails)

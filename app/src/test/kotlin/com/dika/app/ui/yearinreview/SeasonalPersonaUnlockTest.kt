@@ -283,7 +283,7 @@ class SeasonalPersonaUnlockTest {
     @Test
     fun `AUTO background mode with unknown autoType preserves manualPreset in YearInReviewRepository`() =
         kotlinx.coroutines.test.runTest {
-            val bgStore = DashboardBackgroundStore(ctx).apply {
+            val bgStore = DashboardBackgroundStore(ctx, com.dika.app.car.AppCarProfileSource()).apply {
                 setManualPreset(CarPresetId.SEAL)
                 setAutoMode()
                 onAutoTypeDetected(999_999)

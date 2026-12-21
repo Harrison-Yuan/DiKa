@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import androidx.test.core.app.ApplicationProvider
 import com.dika.app.cluster.ClusterJournal
 import com.dika.app.data.camera.CameraStateMonitor
+import com.dika.app.data.nativestack.profileWithConstants
 import com.dika.app.data.push.FidPushChannel
 import com.dika.app.data.remote.DiParsData
 import com.dika.app.data.vehicle.HelperClient
@@ -68,7 +69,7 @@ class BlindSpotControllerNative360Test {
         controller = BlindSpotController(
             context, BlindSpotPreferences(context), helper,
             ClusterJournal(context.getSharedPreferences("cluster_journal_test", Context.MODE_PRIVATE)),
-            monitor, fidPush,
+            monitor, fidPush, profileWithConstants(),
         )
     }
 

@@ -1,7 +1,7 @@
 package com.dika.app.data.autoservice
 
 import android.util.Log
-import com.dika.app.data.nativestack.FidAddresses
+import com.dika.car.CarProfileSource
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -41,7 +41,8 @@ internal class LogThrottle(private val windowMs: Long = 60_000L) {
 
 @Singleton
 class AutoserviceClientImpl @Inject constructor(
-    private val adb: AdbOnDeviceClient
+    private val adb: AdbOnDeviceClient,
+    private val carProfile: CarProfileSource,
 ) : AutoserviceClient {
 
     private val logThrottle = LogThrottle()
@@ -67,15 +68,15 @@ class AutoserviceClientImpl @Inject constructor(
     }
 
     /**
-     * Reads the address [FidMap] holds for [field]. The address is looked up per call
-     * through [FidAddresses], so these one-shot snapshots follow the firmware catalog
-     * exactly like the poll loop does.
+     * Reads the address [com.dika.app.data.nativestack.FidMap] holds for [field]. The address is
+     * looked up per call through the car profile, so these one-shot snapshots follow the firmware
+     * catalog exactly like the poll loop does.
      */
     private suspend fun getInt(field: String): Int? =
-        FidAddresses.of(field).let { getInt(it.device, it.fid) }
+        carProfile.profile.read(field).address.let { getInt(it.device, it.fid) }
 
     private suspend fun getFloat(field: String): Float? =
-        FidAddresses.of(field).let { getFloat(it.device, it.fid) }
+        carProfile.profile.read(field).address.let { getFloat(it.device, it.fid) }
 
     override suspend fun getIntRaw(dev: Int, fid: Int): Int? {
         val cmd = "service call autoservice ${FidRegistry.TX_GET_INT} i32 $dev i32 $fid"
@@ -127,9 +128,9 @@ class AutoserviceClientImpl @Inject constructor(
         if (!adb.isConnected()) return null
         // One table snapshot for the odometer: its scale must be the one that goes with the
         // address the raw word came from (our own fid reports tenths of a km, a catalog
-        // address on another firmware reports whole km), and the global table can be
-        // swapped by the catalog resolution between the two lookups.
-        val table = FidAddresses.table
+        // address on another firmware reports whole km), and the profile can be swapped by
+        // the catalog resolution between the two lookups.
+        val table = carProfile.profile.reads
         val mileageAddress = table.address("mileage")
         return BatteryReading(
             sohPercent = getInt("soh")?.toFloat(),

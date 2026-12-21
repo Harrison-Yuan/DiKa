@@ -3,9 +3,9 @@ package com.dika.app.data.push
 import android.os.Binder
 import android.os.Parcel
 import android.util.Log
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.nativestack.FidCatalog
 import com.dika.app.data.vehicle.HelperClient
+import com.dika.car.CarProfileSource
 import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceArea
 import com.dika.app.helper.HelperBinderProtocol
@@ -34,6 +34,8 @@ import javax.inject.Singleton
 @Singleton
 class FidPushChannel @Inject constructor(
     private val helper: HelperClient,
+    private val carProfile: CarProfileSource,
+    private val pollValues: com.dika.app.data.nativestack.PollFieldValues = com.dika.app.data.nativestack.PollFieldValues(),
 ) {
 
     private val _events = MutableSharedFlow<FidPushEvent>(
@@ -79,7 +81,7 @@ class FidPushChannel @Inject constructor(
 
     /** FidMap field the fid belongs to in the subscription in force, or null when it is not ours or moved. */
     fun fieldFor(fid: Int): String? =
-        fieldByFid[fid]?.takeIf { FidAddresses.fid(it) == fid }
+        fieldByFid[fid]?.takeIf { carProfile.profile.reads.fid(it) == fid }
 
     /** Snapshot of the wave and ADAS subscriptions installed by one [subscribeOnce] pass. */
     private data class InstalledSubscription(
@@ -94,7 +96,7 @@ class FidPushChannel @Inject constructor(
      * [catalog] gives this car's fid catalog, null while none has been read; it decides which ADAS
      * states ride along.
      *
-     * Calls may overlap. One that started before [FidAddresses] or the catalog updated and finished
+     * Calls may overlap. One that started before the profile or the catalog updated and finished
      * after a newer install has just installed stale addresses or ADAS states, so after an install
      * both [waveSubs] and [confirmedAdas] are checked again, and any difference gets one more pass.
      * When neither moved during the call, one daemon call runs, as always.
@@ -142,8 +144,10 @@ class FidPushChannel @Inject constructor(
     }
 
     /** The FidMap wave at the addresses in force right now. */
-    private fun waveSubs(): List<FidPushSub> =
-        FidPushApplier.PUSH_FIELDS.map { FidPushSub(FidAddresses.fid(it), FidAddresses.device(it)) }
+    private fun waveSubs(): List<FidPushSub> {
+        val table = carProfile.profile.reads
+        return FidPushApplier.PUSH_FIELDS.map { FidPushSub(table.fid(it), table.device(it)) }
+    }
 
     /** One line per call: what was decided about the ADAS states, and whether the daemon took it. */
     private fun traceAdas(catalog: FidCatalog?, confirmed: Int, installed: Boolean) {
@@ -218,7 +222,7 @@ class FidPushChannel @Inject constructor(
         outcomes: Map<Int, String>,
         rows: Map<Int, com.dika.app.helper.push.FidPushStatusRow>,
     ): List<FidPushDiagnostics.PollPushRow> {
-        val polled = com.dika.app.data.nativestack.PollFieldValues.latest()
+        val polled = pollValues.latest()
         return local.map { result ->
             val field = labelOf(result.fid)
             FidPushDiagnostics.PollPushRow(

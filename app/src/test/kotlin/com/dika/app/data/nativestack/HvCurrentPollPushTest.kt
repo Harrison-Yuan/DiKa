@@ -6,17 +6,16 @@ import com.dika.app.data.remote.diParsData
 import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.data.vehicle.BatchReadItem
 import com.dika.app.data.vehicle.HelperClient
+import com.dika.car.HvCurrentStrategy
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Before
 import org.junit.Test
 
 /**
@@ -27,14 +26,7 @@ class HvCurrentPollPushTest {
 
     private val hvCurrentFid = FidMap.entries.first { it.field == "hvCurrent" }
     private val socFid = FidMap.entries.first { it.field == "soc" }
-
-    @Before fun setUp() {
-        FidAddresses.resetToConstants()
-    }
-
-    @After fun tearDown() {
-        FidAddresses.resetToConstants()
-    }
+    private val source = profileWithConstants()
 
     private fun readerWithResponses(
         hvFloat: Float,
@@ -63,21 +55,32 @@ class HvCurrentPollPushTest {
                 }
             }
         }
-        return NativeParsReader(mockk<AutoserviceClient>(), settings, helper, gate, kindMonitor())
+        return NativeParsReader(mockk<AutoserviceClient>(), settings, helper, gate, kindMonitor(), source)
     }
 
     @Test fun `poll falls back to CAN int when float read returns sentinel`() = runTest {
         val data = checkNotNull(readerWithResponses(hvFloat = -1.0f, hvInt = 5788).fetch())
         assertNotNull("hvCurrent must decode from tx=5 CAN int when tx=7 returns sentinel", data.hvCurrent)
         assertEquals(78.8, data.hvCurrent!!, 0.01)
+        assertEquals(HvCurrentStrategy.CAN_INT, source.profile.strategies.hvCurrent)
     }
 
     @Test fun `poll keeps float reading on a working car regardless of int answer`() = runTest {
         val dataWithErrorInt = checkNotNull(readerWithResponses(hvFloat = 120.5f, hvInt = -10013).fetch())
         assertEquals(120.5, dataWithErrorInt.hvCurrent!!, 0.01)
+        assertEquals(HvCurrentStrategy.FLOAT, source.profile.strategies.hvCurrent)
 
         val dataWithOtherInt = checkNotNull(readerWithResponses(hvFloat = 120.5f, hvInt = 5000).fetch())
         assertEquals(120.5, dataWithOtherInt.hvCurrent!!, 0.01)
+        assertEquals(HvCurrentStrategy.FLOAT, source.profile.strategies.hvCurrent)
+    }
+
+    @Test fun `a working float read clears a previously observed CAN int strategy`() = runTest {
+        readerWithResponses(hvFloat = -1.0f, hvInt = 5788).fetch()
+        assertEquals(HvCurrentStrategy.CAN_INT, source.profile.strategies.hvCurrent)
+
+        readerWithResponses(hvFloat = 120.5f, hvInt = -10013).fetch()
+        assertEquals(HvCurrentStrategy.FLOAT, source.profile.strategies.hvCurrent)
     }
 
     @Test fun `poll leaves hvCurrent null when both float and int reads are dead`() = runTest {
@@ -89,17 +92,17 @@ class HvCurrentPollPushTest {
     @Test fun `push decodes intValue when poll found the car in int mode`() = runTest {
         readerWithResponses(hvFloat = -1.0f, hvInt = 5788).fetch()
 
-        val patched = FidPushApplier.apply(diParsData(), "hvCurrent", intValue = 5158, doubleValue = 0.0)
+        val patched = FidPushApplier.apply(diParsData(), source.profile, "hvCurrent", intValue = 5158, doubleValue = 0.0)
         assertEquals(15.8, patched?.hvCurrent!!, 0.01)
     }
 
     @Test fun `push uses doubleValue on a car where float poll works`() = runTest {
         readerWithResponses(hvFloat = 120.5f, hvInt = -10013).fetch()
 
-        val patched = FidPushApplier.apply(diParsData(), "hvCurrent", intValue = 0, doubleValue = -12.5)
+        val patched = FidPushApplier.apply(diParsData(), source.profile, "hvCurrent", intValue = 0, doubleValue = -12.5)
         assertEquals(-12.5, patched?.hvCurrent!!, 0.001)
 
-        val patchedZero = FidPushApplier.apply(diParsData(), "hvCurrent", intValue = 5158, doubleValue = 0.0)
+        val patchedZero = FidPushApplier.apply(diParsData(), source.profile, "hvCurrent", intValue = 5158, doubleValue = 0.0)
         assertEquals(0.0, patchedZero?.hvCurrent!!, 0.001)
     }
 }

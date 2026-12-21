@@ -4,6 +4,7 @@ import android.os.DeadObjectException
 import android.os.IBinder
 import android.os.IInterface
 import android.os.Parcel
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.helper.HelperBinderHolder
 import com.dika.app.helper.HelperBinderProtocol
 import kotlinx.coroutines.runBlocking
@@ -89,7 +90,7 @@ class HelperClientBinderTest {
     }
 
     /** Creates a HelperClientImpl with [resolveBinder] overridden to return [binder]. */
-    private fun clientWith(binder: IBinder?): HelperClientImpl = object : HelperClientImpl() {
+    private fun clientWith(binder: IBinder?): HelperClientImpl = object : HelperClientImpl(AppCarProfileSource()) {
         override fun resolveBinder(): IBinder? = binder
     }
 
@@ -158,7 +159,7 @@ class HelperClientBinderTest {
     @Test
     fun `DeadObjectException triggers retry and resolveBinder called twice`() = runBlocking {
         var resolveCount = 0
-        val client = object : HelperClientImpl() {
+        val client = object : HelperClientImpl(AppCarProfileSource()) {
             override fun resolveBinder(): IBinder? {
                 resolveCount++
                 return if (resolveCount == 1) deadFake else liveFake(status = 0, value = 7)
@@ -741,7 +742,7 @@ class HelperClientBinderTest {
     // Broadcast transport (H2, #64/#148)
 
     /** Client that keeps the real resolveBinder() but fakes only the ServiceManager lookup. */
-    private fun clientWithServiceName(binder: IBinder?): HelperClientImpl = object : HelperClientImpl() {
+    private fun clientWithServiceName(binder: IBinder?): HelperClientImpl = object : HelperClientImpl(AppCarProfileSource()) {
         override fun serviceManagerBinder(): IBinder? = binder
     }
 

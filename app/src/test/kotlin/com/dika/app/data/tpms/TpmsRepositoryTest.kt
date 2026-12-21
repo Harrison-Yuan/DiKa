@@ -2,8 +2,8 @@ package com.dika.app.data.tpms
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.loop.TimedSnapshot
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.remote.diParsData
 import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.data.vehicle.HelperClient
@@ -42,6 +42,9 @@ class TpmsRepositoryTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val prefs = context.getSharedPreferences("tpms", Context.MODE_PRIVATE)
+
+    /** The car the repository resolves gear/speed through; the coVerify expectations read the same table. */
+    private val profile = AppCarProfileSource()
 
     private val helper = mockk<HelperClient>()
     private val settings = mockk<SettingsRepository>(relaxed = true)
@@ -101,6 +104,8 @@ class TpmsRepositoryTest {
         serviceRunning = { true },
         elapsedNow = { 100_000L },
         wallNow = { wall },
+        gearAddress = { profile.profile.read("gear").address },
+        speedAddress = { profile.profile.read("speed").address },
     )
 
     private suspend fun TestScope.settle() {
@@ -126,7 +131,7 @@ class TpmsRepositoryTest {
     @Test fun `a fresh P opens the window with one read and the result is kept`() = runTest {
         val r = repo(this)
         openAndRead(r)
-        val g = FidAddresses.of("gear")
+        val g = profile.profile.read("gear").address
         coVerify(exactly = 1) { helper.tpmsReadStart(g.device, g.fid) }
         assertEquals(TpmsPhase.IDLE, r.state.value.phase)
         assertEquals(carIds, idsOf(r.state.value.lastRead))
@@ -199,8 +204,8 @@ class TpmsRepositoryTest {
         statuses.addLast(writeDone(carIds, carIds, listOf(null, null, null, null)))
         r.write(listOf(hx(a), hx(b), hx(e), null), null, 2, carIds)
         runCurrent()
-        val g = FidAddresses.of("gear")
-        val s = FidAddresses.of("speed")
+        val g = profile.profile.read("gear").address
+        val s = profile.profile.read("speed").address
         coVerify(exactly = 1) {
             helper.tpmsWriteStart(g.device, g.fid, s.device, s.fid, listOf(TpmsPlanEntry(TpmsWire.DID_RL, c, e)))
         }
@@ -589,8 +594,8 @@ class TpmsRepositoryTest {
         openAndRead(r, readDone(identity = k1F194))
         assertFalse(r.state.value.canWrite)
         probeWith(r, probeEnd(DtcWire.STATE_DONE, ""))
-        val g = FidAddresses.of("gear")
-        val sp = FidAddresses.of("speed")
+        val g = profile.profile.read("gear").address
+        val sp = profile.profile.read("speed").address
         coVerify(exactly = 1) { helper.tpmsProbeStart(g.device, g.fid, sp.device, sp.fid) }
         assertEquals(TpmsPhase.IDLE, r.state.value.phase)
         assertEquals(TpmsProbe.ACCEPTED, r.state.value.probe)

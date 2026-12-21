@@ -34,11 +34,12 @@ class RecordingEndSnapshotTest {
         every { push.resubscribes } returns 3
         coEvery { push.diagnosticsSnapshot() } coAnswers { awaitCancellation() }
         val snapshot = RecordingEndSnapshot(mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
-            mockk(relaxed = true), push)
+            mockk(relaxed = true), push, com.dika.app.car.AppCarProfileSource())
 
         val lines = withTimeout(5_000) { snapshot.lines(sinceMs = 0L) }
 
         coVerify(exactly = 0) { push.diagnosticsSnapshot() }
+        assertTrue(lines.toString(), "identity: autoType=? powertrain=UNKNOWN override=(none)" in lines)
         assertTrue(lines.toString(), "hud fid: gate=na (no live read at the end; each arm traces its gate)" in lines)
         assertTrue(lines.toString(), "fid push: subscribed=2 ok=1 failed=1" in lines)
         assertTrue(lines.toString(), "fid push: callback: na delivery: na" in lines)
@@ -49,7 +50,7 @@ class RecordingEndSnapshotTest {
         val hud = mockk<HudController>(relaxed = true)
         every { hud.diag() } throws AssertionError("diag() probes the Amap receiver")
         val snapshot = RecordingEndSnapshot(mockk(relaxed = true), hud, mockk(relaxed = true),
-            mockk(relaxed = true), mockk(relaxed = true))
+            mockk(relaxed = true), mockk(relaxed = true), com.dika.app.car.AppCarProfileSource())
 
         val lines = snapshot.lines(sinceMs = 0L)
 

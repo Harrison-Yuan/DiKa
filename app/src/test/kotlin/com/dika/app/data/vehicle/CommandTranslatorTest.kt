@@ -1,6 +1,7 @@
 package com.dika.app.data.vehicle
 
 import com.dika.app.data.automation.ActionDispatcher
+import com.dika.car.BuiltinWrites
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -31,7 +32,7 @@ class CommandTranslatorTest {
             .firstOrNull { File(it, "app/src/main/assets/competitor-actions.json").exists() }
             ?: error("Cannot find app/src/main/assets/competitor-actions.json from ${File(".").canonicalPath}")
         val jsonText = File(projectRoot, "app/src/main/assets/competitor-actions.json").readText()
-        val allowlist = WriteAllowlist.loadProduction { jsonText }
+        val allowlist = BuiltinWrites.loadProduction { jsonText }
         val unresolved = CommandTranslator.allActions().filter { allowlist.find(it) == null }
         assertTrue(
             "Translator references action_names not in allowlist: $unresolved",
@@ -49,7 +50,7 @@ class CommandTranslatorTest {
             .firstOrNull { File(it, "app/src/main/assets/competitor-actions.json").exists() }
             ?: error("Cannot find app/src/main/assets/competitor-actions.json from ${File(".").canonicalPath}")
         val jsonText = File(projectRoot, "app/src/main/assets/competitor-actions.json").readText()
-        val allowlist = WriteAllowlist.loadProduction { jsonText }
+        val allowlist = BuiltinWrites.loadProduction { jsonText }
         val violations = CommandTranslator.allResolved().mapNotNull { r ->
             val entry = allowlist.find(r.actionName) ?: return@mapNotNull null // existence is Test 3's job
             if (r.value < entry.valueMin || r.value > entry.valueMax)
@@ -279,7 +280,7 @@ class CommandTranslatorTest {
         assertEquals("ac_on", on?.actionName)
         assertEquals(1, on?.value)
 
-        val allowlist = WriteAllowlist.loadProduction { "{}" }
+        val allowlist = BuiltinWrites.loadProduction { "{}" }
         val offEntry = allowlist.find("ac_off")!!
         assertEquals(501219364, offEntry.writeFid)
         assertEquals(0, offEntry.valueMin)

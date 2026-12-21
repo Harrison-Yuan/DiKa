@@ -1,5 +1,6 @@
 package com.dika.app.service
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.push.FidPushApplier
 import com.dika.app.data.remote.diParsData
 import org.junit.Assert.assertFalse
@@ -13,6 +14,9 @@ import org.junit.Test
  * TrackingServiceButtonBridgeTest.
  */
 class TrackingServicePushEvaluateTest {
+
+    /** The applier decodes against the profile it is handed; these are the compiled constants. */
+    private val profile = AppCarProfileSource().profile
 
     @Test fun `a discrete field evaluates on the push`() {
         assertTrue("gear" in TrackingService.PUSH_EVALUATE_FIELDS)
@@ -51,7 +55,7 @@ class TrackingServicePushEvaluateTest {
         for (field in TrackingService.PUSH_EVALUATE_FIELDS) {
             assertNotNull(
                 "$field is not patched by FidPushApplier",
-                FidPushApplier.apply(diParsData(), field, 0, 0.0),
+                FidPushApplier.apply(diParsData(), profile, field, 0, 0.0),
             )
         }
     }

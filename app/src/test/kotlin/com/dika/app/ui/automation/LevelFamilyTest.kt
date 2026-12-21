@@ -8,8 +8,9 @@ import com.dika.app.data.vehicle.SeatChannelStore
 import com.dika.app.data.vehicle.SeatCommand
 import com.dika.app.data.vehicle.SeatGroup
 import com.dika.app.data.vehicle.SeatWriter
-import com.dika.app.data.vehicle.WriteAllowlist
 import com.dika.app.data.vehicle.WriteOutcome
+import com.dika.car.BuiltinWrites
+import com.dika.car.WriteTable
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -110,11 +111,11 @@ class LevelFamilyTest {
 
     // --- Every value a row can store reaches the car inside the production allowlist ---
 
-    private val allowlist: WriteAllowlist by lazy {
+    private val allowlist: WriteTable by lazy {
         val root = generateSequence(File(".").canonicalFile) { it.parentFile }
             .firstOrNull { File(it, "app/src/main/assets/competitor-actions.json").exists() }
             ?: error("Cannot find app/src/main/assets/competitor-actions.json from ${File(".").canonicalPath}")
-        WriteAllowlist.loadProduction { File(root, "app/src/main/assets/competitor-actions.json").readText() }
+        BuiltinWrites.loadProduction { File(root, "app/src/main/assets/competitor-actions.json").readText() }
     }
 
     private val seatGroups = mapOf(

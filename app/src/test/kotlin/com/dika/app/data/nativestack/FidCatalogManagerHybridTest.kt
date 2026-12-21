@@ -1,10 +1,12 @@
 package com.dika.app.data.nativestack
 
 import androidx.test.core.app.ApplicationProvider
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.vehicle.BatchReadItem
 import com.dika.app.data.vehicle.DumpFidsResult
 import com.dika.app.data.vehicle.HelperClient
+import com.dika.car.FidAddress
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
@@ -30,17 +32,17 @@ class FidCatalogManagerHybridTest {
             items.map { 0 to (answers[it.fid] ?: -10011) }
     }
 
-    private fun manager(helper: HelperClient) = FidCatalogManager(
+    private fun manager(helper: HelperClient, source: AppCarProfileSource) = FidCatalogManager(
         ApplicationProvider.getApplicationContext(),
         helper,
         mockk<AutoserviceClient>(relaxed = true).also {
             coEvery { it.getIntRaw(any(), any()) } returns null
             coEvery { it.getFloat(any(), any()) } returns null
         },
+        source,
     )
 
-    @After fun restoreConstants() {
-        FidAddresses.resetToConstants()
+    @After fun clearCache() {
         java.io.File(
             ApplicationProvider.getApplicationContext<android.content.Context>().filesDir,
             "fid-catalog.txt",
@@ -49,10 +51,11 @@ class FidCatalogManagerHybridTest {
 
     @Test fun `a resolve on the Tang catalog installs the catalog hybrid addresses`() = runTest {
         val answers = TangHybrid.deadAtCompiled + TangHybrid.liveAtCatalog
-        manager(FakeHelper(TangHybrid.catalogText(), answers)).ensureResolved()
+        val source = profileWithConstants()
+        manager(FakeHelper(TangHybrid.catalogText(), answers), source).ensureResolved()
 
-        assertEquals(TangHybrid.MILEAGE_HEV, FidAddresses.hybrid.fid("mileageHevKm"))
-        assertEquals(TangHybrid.FUEL_PERCENT, FidAddresses.hybrid.fid("fuelPercent"))
+        assertEquals(TangHybrid.MILEAGE_HEV, source.profile.hybrid.fid("mileageHevKm"))
+        assertEquals(TangHybrid.FUEL_PERCENT, source.profile.hybrid.fid("fuelPercent"))
     }
 
     @Test fun `a resolve on the Leopard 3 catalog leaves the hybrid table on the constants`() = runTest {
@@ -63,10 +66,11 @@ class FidCatalogManagerHybridTest {
             override suspend fun readBatch(items: List<BatchReadItem>): List<Pair<Int, Int>>? =
                 items.map { 0 to plausible.getValue(it.fid) }
         }
-        manager(helper).ensureResolved()
+        val source = profileWithConstants()
+        manager(helper, source).ensureResolved()
 
         FidMap.hybrid.forEach { entry ->
-            assertEquals(entry.field, FidAddress(entry.device, entry.fid), FidAddresses.hybrid.address(entry.field))
+            assertEquals(entry.field, FidAddress(entry.device, entry.fid), source.profile.hybrid.address(entry.field))
         }
     }
 
@@ -76,8 +80,7 @@ class FidCatalogManagerHybridTest {
      */
     @Test fun `a restart that resolves from the cached catalog still installs the hybrid addresses`() = runTest {
         val answers = TangHybrid.deadAtCompiled + TangHybrid.liveAtCatalog
-        manager(FakeHelper(TangHybrid.catalogText(), answers)).ensureResolved()
-        FidAddresses.resetToConstants()
+        manager(FakeHelper(TangHybrid.catalogText(), answers), profileWithConstants()).ensureResolved()
 
         // The daemon is gone on this start: only the cached file can supply the catalog.
         val restarted = object : HelperClient by mockk(relaxed = true) {
@@ -85,9 +88,10 @@ class FidCatalogManagerHybridTest {
             override suspend fun readBatch(items: List<BatchReadItem>): List<Pair<Int, Int>>? =
                 items.map { 0 to (answers[it.fid] ?: -10011) }
         }
-        manager(restarted).ensureResolved()
+        val restartedSource = profileWithConstants()
+        manager(restarted, restartedSource).ensureResolved()
 
-        assertEquals(TangHybrid.MILEAGE_HEV, FidAddresses.hybrid.fid("mileageHevKm"))
-        assertEquals(TangHybrid.FUEL_PERCENT, FidAddresses.hybrid.fid("fuelPercent"))
+        assertEquals(TangHybrid.MILEAGE_HEV, restartedSource.profile.hybrid.fid("mileageHevKm"))
+        assertEquals(TangHybrid.FUEL_PERCENT, restartedSource.profile.hybrid.fid("fuelPercent"))
     }
 }

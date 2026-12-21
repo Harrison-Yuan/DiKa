@@ -3,6 +3,7 @@ package com.dika.app.data.vehicle
 import android.os.IBinder
 import android.os.IInterface
 import android.os.Parcel
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.helper.HelperBinderProtocol
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -44,7 +45,7 @@ class HelperClientPressBackTest {
                 return true
             }
         }
-        return object : HelperClientImpl() { override fun resolveBinder(): IBinder = fake }
+        return object : HelperClientImpl(AppCarProfileSource()) { override fun resolveBinder(): IBinder = fake }
     }
 
     @Test fun `pressBack sends TX_PRESS_BACK with no arguments and reads status 0 as ok`() = runBlocking {
@@ -65,7 +66,7 @@ class HelperClientPressBackTest {
         val fake = object : FakeIBinder() {
             override fun transact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean = false
         }
-        val client = object : HelperClientImpl() { override fun resolveBinder(): IBinder = fake }
+        val client = object : HelperClientImpl(AppCarProfileSource()) { override fun resolveBinder(): IBinder = fake }
         assertFalse(client.pressBack())
         assertFalse(client.pressHome())
     }

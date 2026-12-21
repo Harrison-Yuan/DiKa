@@ -2,6 +2,7 @@ package com.dika.app.data.vehicle
 
 import android.util.Log
 import com.dika.app.data.autoservice.SentinelDecoder
+import com.dika.car.WriteConstants
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -42,7 +43,7 @@ class HudSwitchChannel(
 
     private suspend fun run(on: Boolean): Outcome {
         val want = if (on) STATE_ON else STATE_OFF
-        val config = read(WriteAllowlist.HUD_CONFIG_FID)
+        val config = read(WriteConstants.HUD_CONFIG_FID)
         if (config == null || config !in HUD_TYPES) {
             // 65535 (no CAN link) is how a car without a HUD answers; the other sentinels are read errors.
             val unreadable = config == null ||
@@ -64,7 +65,7 @@ class HudSwitchChannel(
         }
         repeat(READBACK_ATTEMPTS) {
             delay(READBACK_DELAY_MS)
-            val value = read(WriteAllowlist.HUD_SWITCH_STATUS_FID)
+            val value = read(WriteConstants.HUD_SWITCH_STATUS_FID)
             after += value
             if (value == want) {
                 log("OK")

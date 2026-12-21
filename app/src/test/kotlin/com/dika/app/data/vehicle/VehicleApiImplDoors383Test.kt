@@ -1,8 +1,10 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.local.dao.VehicleWriteLogDao
 import com.dika.app.data.nativestack.FidCatalog
+import com.dika.car.BuiltinWrites
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -16,7 +18,7 @@ import org.junit.Test
  */
 class VehicleApiImplDoors383Test {
 
-    private val allowlist = WriteAllowlist.loadProduction { "{}" }
+    private val writes = BuiltinWrites.loadProduction { "{}" }
 
     private val seatStore = object : SeatChannelStore {
         override fun winner() = SeatChannel.UNKNOWN
@@ -41,12 +43,11 @@ class VehicleApiImplDoors383Test {
     private fun api(helper: HelperClient, catalog: FidCatalog?): VehicleApiImpl = VehicleApiImpl(
         mockk<AutoserviceClient>(relaxed = true),
         helper,
-        allowlist,
         mockk<VehicleWriteLogDao>(relaxed = true),
         seatStore,
         windowStore,
         rearCatalog = { catalog },
-    )
+        carProfile = AppCarProfileSource().apply { publishWrites(writes) })
 
     @Test
     fun `issue 531 - tang dm catalog routes doors unlock and lock to fid 383`() = runTest {

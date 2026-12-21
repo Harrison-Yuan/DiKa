@@ -1,113 +1,19 @@
 package com.dika.app.data.nativestack
 
 import com.dika.app.data.autoservice.SentinelDecoder
+import com.dika.car.AddressNote
+import com.dika.car.AddressSource
+import com.dika.car.AddressTable
+import com.dika.car.FidAddress
+import com.dika.car.ReadTarget
+import com.dika.car.TpmsSourceStrategy
 import kotlinx.coroutines.CancellationException
 
-/** autoservice READ address: which device to ask and which fid to ask for. */
-data class FidAddress(val device: Int, val fid: Int)
-
-/** What happened to one [FidEntry] when the firmware catalog was applied. */
-enum class FidResolution {
-    /** No catalog, no symbol, or the catalog agrees — the compiled constant is used. */
-    CONST,
-
-    /** The catalog knows the symbol under a different fid and that fid answered plausibly. */
-    CATALOG,
-
-    /** The catalog offered a different fid and it was refused — the constant stays. */
-    REJECTED,
-}
-
-/** One line of the resolution, kept for the diagnostic dump. */
-data class FidResolutionNote(
-    val field: String,
-    val symbol: String?,
-    val constant: FidAddress,
-    val used: FidAddress,
-    /** Address the catalog pointed at, null when there was nothing to consider. */
-    val candidate: FidAddress?,
-    val outcome: FidResolution,
-    /** Rendered probe reading, null when no probe was needed. */
-    val probe: String? = null,
-    /** Why a candidate was refused, null otherwise. */
-    val reason: String? = null,
-) {
-    /** `param symbol dev const→used reason` for the dump. */
-    fun render(): String = buildString {
-        append(field)
-        append(' ')
-        append(symbol ?: "(no symbol)")
-        append(" dev=${constant.device}")
-        if (used.device != constant.device) append("→${used.device}")
-        append(" fid=${constant.fid}")
-        if (used.fid != constant.fid) append("→${used.fid}")
-        if (candidate != null && candidate != used) append(" catalog=${candidate.fid}")
-        if (probe != null) append(" probe=$probe")
-        append(' ')
-        append(
-            when (outcome) {
-                FidResolution.CONST -> "const"
-                FidResolution.CATALOG -> "catalog"
-                FidResolution.REJECTED -> "rejected (${reason ?: "?"})"
-            }
-        )
-    }
-}
-
 /**
- * Immutable result of one resolution pass: every field's READ address plus the
- * reasoning behind the ones that were not simply the constant.
+ * The address and note types this resolver produces live in `:car-core`
+ * ([AddressTable], [AddressNote], [FidAddress], [ReadTarget]) so the resolved view of the car
+ * is one value with one definition, shared with the profile layer that publishes it.
  */
-class ResolvedFidTable(
-    private val addresses: Map<String, FidAddress>,
-    val notes: List<FidResolutionNote>,
-    /** `constants` before any catalog arrived, else `daemon`/`file` + fingerprint. */
-    val source: String,
-    /**
-     * INT_SCALED scale in force per field: [FidEntry.catalogScale] where the catalog moved
-     * the address and the entry declares one, the entry's own scale everywhere else.
-     * Empty for a table built without it — those fields fall back to the compiled scale.
-     */
-    private val scales: Map<String, Double> = emptyMap(),
-) {
-    /** Address for [field]; throws for a name that is not in [FidMap] (a code bug). */
-    fun address(field: String): FidAddress =
-        addresses[field] ?: throw IllegalArgumentException("unknown fid field: $field")
-
-    fun fid(field: String): Int = address(field).fid
-
-    fun device(field: String): Int = address(field).device
-
-    /** Scale the INT_SCALED decoder must use for [field] with the address in force. */
-    fun scale(field: String): Double =
-        scales[field] ?: FidMap.byField[field]?.scale ?: 1.0
-
-    val catalogCount: Int get() = notes.count { it.outcome == FidResolution.CATALOG }
-    val rejectedCount: Int get() = notes.count { it.outcome == FidResolution.REJECTED }
-    val constCount: Int get() = notes.count { it.outcome == FidResolution.CONST }
-    val noSymbolCount: Int get() = notes.count { it.symbol == null }
-
-    fun summary(): String =
-        "resolved: $constCount const, $catalogCount catalog, $rejectedCount rejected, $noSymbolCount no-symbol"
-
-    internal fun fieldNames(): Set<String> = addresses.keys
-
-    internal fun withResolvedField(
-        field: String,
-        address: FidAddress,
-        scale: Double,
-        note: FidResolutionNote,
-    ): ResolvedFidTable {
-        val nextAddresses = LinkedHashMap(addresses).apply { put(field, address) }
-        val nextScales = LinkedHashMap(scales).apply { put(field, scale) }
-        val nextNotes = if (notes.any { it.field == field }) {
-            notes.map { if (it.field == field) note else it }
-        } else {
-            notes + note
-        }
-        return ResolvedFidTable(nextAddresses, nextNotes, source, nextScales)
-    }
-}
 
 /** One read the resolver wants to make before trusting a catalog fid. */
 data class FidProbeRequest(val device: Int, val fid: Int, val transact: Int)
@@ -133,6 +39,7 @@ fun interface FidProbe {
  * without preempting a healthy primary source (e.g. PSI/bar clusters where Instrument reports
  * non-kPa units, #539). Every step is conservative: anything unclear keeps the constant.
  */
+@Suppress("TooManyFunctions") // cohesive resolver surface; strategy adaptation is one more pure helper
 object FidResolver {
 
     /**
@@ -177,7 +84,8 @@ object FidResolver {
     )
 
     /**
-     * Stricter probe envelope applied only to [FidEntry.preferredSymbol] fallback candidates:
+     * Stricter probe envelope applied to Instrument tyre symbols wherever the TPMS strategy
+     * puts them (primary under INSTRUMENT_PREFERRED, fallback under TYRE_PREFERRED):
      * `Instrument.INSTRUMENT_2IN1_*_TYRE_PRESSURE` reports decibars (`24..27`) or
      * unpopulated `0` on DiLink 5.0 while DiLink 150 (#513) reports kPa (`257..262`),
      * whereas normal `Tyre` symbols always report kPa (`0..600`, including flat tyres).
@@ -191,15 +99,44 @@ object FidResolver {
         Decoder.FLOAT_VOLT to 0.0..60.0,
     )
 
+    private val TYRE_PRESSURE_FIELDS = setOf("tirePressFL", "tirePressFR", "tirePressRL", "tirePressRR")
+
+    /**
+     * Applies the car's TPMS source strategy to the entries before resolution.
+     *
+     * [TpmsSourceStrategy.INSTRUMENT_PREFERRED] swaps each tyre entry's primary and fallback
+     * symbols, so the Instrument module becomes the primary probe and the Tyre module the
+     * fallback; the strict probe envelope follows the Instrument symbol itself
+     * (see [judge]), not the primary/fallback position. [TpmsSourceStrategy.UNAVAILABLE]
+     * drops the tyre entries so they are never probed.
+     */
+    fun withTpmsSource(entries: List<FidEntry>, strategy: TpmsSourceStrategy): List<FidEntry> = when (strategy) {
+        TpmsSourceStrategy.TYRE_PREFERRED -> entries
+        TpmsSourceStrategy.INSTRUMENT_PREFERRED -> entries.map { entry ->
+            if (entry.field in TYRE_PRESSURE_FIELDS && entry.preferredSymbol != null) {
+                entry.copy(symbol = entry.preferredSymbol, preferredSymbol = entry.symbol)
+            } else {
+                entry
+            }
+        }
+        TpmsSourceStrategy.UNAVAILABLE -> entries.filterNot { it.field in TYRE_PRESSURE_FIELDS }
+    }
+
     /** Table that uses the compiled constant for everything — the state before a catalog arrives. */
-    fun constants(entries: List<FidEntry>): ResolvedFidTable = ResolvedFidTable(
-        addresses = entries.associate { it.field to FidAddress(it.device, it.fid) },
+    fun constants(entries: List<FidEntry>): AddressTable = AddressTable(
+        targets = entries.associate { entry ->
+            entry.field to ReadTarget(
+                field = entry.field,
+                address = FidAddress(entry.device, entry.fid),
+                transact = entry.transact,
+                scale = entry.scale,
+            )
+        },
         notes = entries.map {
             val address = FidAddress(it.device, it.fid)
-            FidResolutionNote(it.field, it.symbol, address, address, null, FidResolution.CONST)
+            AddressNote(it.field, it.symbol, address, address, null, AddressSource.CONSTANT)
         },
-        source = "constants",
-        scales = entries.associate { it.field to it.scale },
+        origin = "constants",
     )
 
     /**
@@ -209,7 +146,7 @@ object FidResolver {
      * secondary fallback round ran.
      */
     class Outcome(
-        val table: ResolvedFidTable,
+        val table: AddressTable,
         val probeTransportDead: Boolean,
         val preferredTransportSilent: Boolean = false,
     )
@@ -280,11 +217,11 @@ object FidResolver {
      * probe, or rejected reading under [PREFERRED_INT_RANGES].
      */
     suspend fun resolveSingleFallback(
-        current: ResolvedFidTable,
+        current: AddressTable,
         entry: FidEntry,
         catalog: FidCatalog,
         probe: FidProbe,
-    ): ResolvedFidTable? {
+    ): AddressTable? {
         val fallbackAddress = preferredFallbackAddress(entry, catalog) ?: return null
         if (hasSingleFallbackCollision(current, entry, fallbackAddress)) return null
         val request = FidProbeRequest(fallbackAddress.device, fallbackAddress.fid, entry.transact)
@@ -296,24 +233,27 @@ object FidResolver {
             }
         val word = if (answered.size == 1) answered[0] else null
         if (word == null) return null
-        val verdict = judge(entry, word, preferred = true)
+        val verdict = judge(entry, word, probedSymbol = entry.preferredSymbol)
         if (verdict.rejection != null) return null
-        val note = FidResolutionNote(
+        val note = AddressNote(
             field = entry.field,
             symbol = entry.preferredSymbol,
             constant = FidAddress(entry.device, entry.fid),
             used = fallbackAddress,
             candidate = fallbackAddress,
-            outcome = FidResolution.CATALOG,
+            source = AddressSource.CATALOG,
             probe = verdict.rendered,
             reason = null,
         )
         android.util.Log.i(TAG, "fid resolve: ${note.render()}")
-        return current.withResolvedField(
-            field = entry.field,
-            address = fallbackAddress,
-            scale = entry.catalogScale ?: entry.scale,
-            note = note,
+        return current.withTarget(
+            ReadTarget(
+                field = entry.field,
+                address = fallbackAddress,
+                transact = entry.transact,
+                scale = entry.catalogScale ?: entry.scale,
+            ),
+            note,
         )
     }
 
@@ -410,37 +350,39 @@ object FidResolver {
             }
         }
 
-        fun toTable(entries: List<FidEntry>, source: String): ResolvedFidTable {
-            val addresses = LinkedHashMap<String, FidAddress>()
-            val scales = LinkedHashMap<String, Double>()
-            val notes = ArrayList<FidResolutionNote>(entries.size)
+        fun toTable(entries: List<FidEntry>, source: String): AddressTable {
+            val targets = LinkedHashMap<String, ReadTarget>()
+            val notes = ArrayList<AddressNote>(entries.size)
             for (entry in entries) {
                 val base = constant.getValue(entry.field)
                 val candidate = candidates[entry.field]
                 val reason = rejected[entry.field]
                 val onCatalogAddress = candidate != null && reason == null
                 val used = if (onCatalogAddress) candidate else base
-                addresses[entry.field] = used
-                scales[entry.field] =
-                    if (onCatalogAddress) entry.catalogScale ?: entry.scale else entry.scale
-                notes += FidResolutionNote(
+                targets[entry.field] = ReadTarget(
+                    field = entry.field,
+                    address = used,
+                    transact = entry.transact,
+                    scale = if (onCatalogAddress) entry.catalogScale ?: entry.scale else entry.scale,
+                )
+                notes += AddressNote(
                     field = entry.field,
                     symbol = symbols.getValue(entry.field),
                     constant = base,
                     used = used,
                     candidate = candidate,
-                    outcome = when {
-                        candidate == null -> FidResolution.CONST
-                        reason == null -> FidResolution.CATALOG
-                        else -> FidResolution.REJECTED
+                    source = when {
+                        candidate == null -> AddressSource.CONSTANT
+                        reason == null -> AddressSource.CATALOG
+                        else -> AddressSource.REJECTED
                     },
                     probe = probeText[entry.field],
                     reason = reason,
                 )
             }
-            notes.filter { it.outcome != FidResolution.CONST }
+            notes.filter { it.source != AddressSource.CONSTANT }
                 .forEach { android.util.Log.i(TAG, "fid resolve: ${it.render()}") }
-            return ResolvedFidTable(addresses, notes, source, scales)
+            return AddressTable(targets, notes, source)
         }
     }
 
@@ -542,7 +484,7 @@ object FidResolver {
                 rejected[entry.field] = "no answer"
                 return@forEachIndexed
             }
-            val verdict = judge(entry, word, preferred = preferred)
+            val verdict = judge(entry, word, probedSymbol = if (preferred) entry.preferredSymbol else entry.symbol)
             probeText[entry.field] = verdict.rendered
             verdict.rejection?.let { rejected[entry.field] = it }
             val constantWord = if (ctx.onlyWhereConstantFails) samples.getOrNull(constantOffset + index) else null
@@ -553,7 +495,7 @@ object FidResolver {
         val failedHealthChecks = HashSet<String>()
         healthChecks.forEachIndexed { index, entry ->
             val word = samples.getOrNull(toProbe.size + index)
-            if (word == null || judge(entry, word, preferred = false, useCatalogScale = false).rejection != null) {
+            if (word == null || judge(entry, word, probedSymbol = null, useCatalogScale = false).rejection != null) {
                 failedHealthChecks += entry.field
             }
         }
@@ -600,7 +542,7 @@ object FidResolver {
     private fun judge(
         entry: FidEntry,
         word: Int,
-        preferred: Boolean = false,
+        probedSymbol: String?,
         useCatalogScale: Boolean = true,
     ): Verdict = when (entry.transact) {
         5 -> when {
@@ -611,7 +553,10 @@ object FidResolver {
                 Verdict.check(value, word, "sentinel", range = null)
             }
             else -> {
-                val range = if (preferred) {
+                // The strict envelope belongs to the Instrument tyre symbol, whichever position
+                // the TPMS strategy put it in (primary or fallback).
+                val strict = probedSymbol?.let(::isInstrumentTyreSymbol) == true
+                val range = if (strict) {
                     PREFERRED_INT_RANGES[entry.decoder] ?: INT_RANGES[entry.decoder]
                 } else {
                     INT_RANGES[entry.decoder]
@@ -622,6 +567,9 @@ object FidResolver {
         7 -> Verdict.check(ParamDecoder.decodeFloat(word, entry.decoder), word, "sentinel", FLOAT_RANGES[entry.decoder])
         else -> Verdict(word.toString(), "unsupported transact")
     }
+
+    private fun isInstrumentTyreSymbol(symbol: String): Boolean =
+        symbol.startsWith("Instrument.") && symbol.contains("TYRE_PRESSURE")
 
     private const val TAG = "FidCatalog"
 }
@@ -670,7 +618,7 @@ private fun findCollisions(
 }
 
 private fun hasSingleFallbackCollision(
-    current: ResolvedFidTable,
+    current: AddressTable,
     entry: FidEntry,
     fallbackAddress: FidAddress,
 ): Boolean {
@@ -678,16 +626,9 @@ private fun hasSingleFallbackCollision(
     return current.fieldNames().any { otherField ->
         otherField != entry.field &&
             current.address(otherField) == fallbackAddress &&
-            activeFieldSymbol(otherField, notesByField[otherField]) != entry.preferredSymbol
+            notesByField[otherField]?.symbol != entry.preferredSymbol
     }
 }
-
-private fun activeFieldSymbol(field: String, note: FidResolutionNote?): String? =
-    if (note?.outcome == FidResolution.CATALOG) {
-        note.symbol
-    } else {
-        FidMap.byField[field]?.symbol ?: note?.symbol
-    }
 
 private fun primaryCandidateAddress(
     entry: FidEntry,

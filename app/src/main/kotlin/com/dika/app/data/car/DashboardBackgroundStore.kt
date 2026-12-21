@@ -2,6 +2,7 @@ package com.dika.app.data.car
 
 import android.content.Context
 import android.net.Uri
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.dtc.CarAutoType
 import com.dika.app.data.local.LocalePreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -29,6 +30,7 @@ import javax.inject.Singleton
 @Singleton
 class DashboardBackgroundStore @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val profileSource: AppCarProfileSource,
 ) {
     private val localePreferences = LocalePreferences(context)
     private val stateLock = Any()
@@ -41,10 +43,8 @@ class DashboardBackgroundStore @Inject constructor(
 
     init {
         storeScope.launch {
-            CarAutoType.detected.collect { code ->
-                if (code != null) {
-                    onAutoTypeDetected(code)
-                }
+            profileSource.updates.collect { profile ->
+                profile.identity.autoType?.let { onAutoTypeDetected(it) }
             }
         }
     }
@@ -192,13 +192,12 @@ class DashboardBackgroundStore @Inject constructor(
 
     private fun loadInitialState(): DashboardBgState {
         val cachedAutoType = localePreferences.getLastDetectedAutoType()
-        CarAutoType.seedFromCache(cachedAutoType)
         val existingFile = CustomPhotoDownscaler.customPhotoFile(context.filesDir)
             .takeIf { it.isFile && it.length() > 0L }
         return DashboardBgState(
             mode = localePreferences.getDashboardBgMode(),
             manualPreset = localePreferences.getDashboardBgPreset(),
-            detectedAutoType = CarAutoType.detected.value ?: cachedAutoType,
+            detectedAutoType = profileSource.profile.identity.autoType ?: cachedAutoType,
             customPhotoPath = existingFile?.absolutePath,
             customPhotoRevision = if (existingFile != null) 1L else 0L,
         )

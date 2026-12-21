@@ -2,7 +2,7 @@ package com.dika.app.ui.settings
 
 import com.dika.app.data.autoservice.FidRegistry.TX_GET_INT
 import com.dika.app.data.vehicle.BatchReadItem
-import com.dika.app.data.vehicle.WriteAllowlist
+import com.dika.car.WriteConstants
 
 /**
  * READ-side state of the electric spoiler (#383) for the diagnostic dump, from the Setting device
@@ -10,13 +10,13 @@ import com.dika.app.data.vehicle.WriteAllowlist
  */
 internal object SpoilerDiagnostics {
 
-    private const val DEV = WriteAllowlist.SPOILER_DEV
+    private const val DEV = WriteConstants.SPOILER_DEV
 
     /** Printed label to fid, all tx=5, in print order. */
     private val FIDS: List<Pair<String, Int>> = listOf(
-        "config" to WriteAllowlist.SPOILER_CONFIG_FID,      // 2 = fitted
-        "status" to WriteAllowlist.SPOILER_STATUS_FID,      // 2/5 up, 3/6 down, 4 anti-pinch
-        "position" to WriteAllowlist.SPOILER_POSITION_FID,  // raw
+        "config" to WriteConstants.SPOILER_CONFIG_FID,      // 2 = fitted
+        "status" to WriteConstants.SPOILER_STATUS_FID,      // 2/5 up, 3/6 down, 4 anti-pinch
+        "position" to WriteConstants.SPOILER_POSITION_FID,  // raw
     )
 
     fun batchItems(): List<BatchReadItem> = FIDS.map { (_, fid) -> BatchReadItem(TX_GET_INT, DEV, fid) }

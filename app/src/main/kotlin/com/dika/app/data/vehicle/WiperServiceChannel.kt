@@ -2,7 +2,9 @@ package com.dika.app.data.vehicle
 
 import android.util.Log
 import com.dika.app.data.autoservice.SentinelDecoder
-import com.dika.app.data.nativestack.FidAddresses
+import com.dika.car.CarProfileSource
+import com.dika.car.FidAddress
+import com.dika.car.WriteConstants
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -37,6 +39,7 @@ class WiperServiceChannel(
     private val speed: suspend () -> Int?,
     /** Current gear (1 = P); null = unknown. */
     private val gear: suspend () -> Int?,
+    private val profile: CarProfileSource,
 ) {
     enum class Result { OK, NOT_EQUIPPED, BLOCKED, NO_EFFECT, UNREACHABLE, UNCONFIRMED }
 
@@ -51,20 +54,20 @@ class WiperServiceChannel(
     private val mutex = Mutex()
 
     suspend fun raise(): Outcome = mutex.withLock {
-        val has = read(WriteAllowlist.WIPER_SERVICE_HAS_FID)
+        val has = read(WriteConstants.WIPER_SERVICE_HAS_FID)
         if (has != HAS_FITTED) return@withLock refused(Move.RAISE.want, has)
-        val before = read(WriteAllowlist.WIPER_SERVICE_STATE_FID)
+        val before = read(WriteConstants.WIPER_SERVICE_STATE_FID)
         actuate(Move.RAISE, before, "Wiper: want=${Move.RAISE.want} has=$has before=${render(before)}")
     }
 
     suspend fun park(): Outcome = mutex.withLock {
         // #527: some DiLink 3.0 firmwares stop reporting HAS_FID=2 while wipers are raised
         // (state=1). Check state first so the driver is never stuck with raised wipers.
-        val before = read(WriteAllowlist.WIPER_SERVICE_STATE_FID)
+        val before = read(WriteConstants.WIPER_SERVICE_STATE_FID)
         val head = if (before == Move.RAISE.target) {
             "Wiper: want=${Move.PARK.want} before=${render(before)} (bypass has)"
         } else {
-            val has = read(WriteAllowlist.WIPER_SERVICE_HAS_FID)
+            val has = read(WriteConstants.WIPER_SERVICE_HAS_FID)
             if (has != HAS_FITTED) return@withLock refused(Move.PARK.want, has)
             "Wiper: want=${Move.PARK.want} has=$has before=${render(before)}"
         }
@@ -113,8 +116,8 @@ class WiperServiceChannel(
     private suspend fun lastCheck(locked: LockedReader): String? {
         // Speed first, gear last: a shift out of P during the speed read must not go out on the old
         // P, and P read last is what stands for the car not moving at the send.
-        val kmh = lockedGuardSpeedKmh(locked)
-        val gearAddr = FidAddresses.of("gear")
+        val kmh = lockedGuardSpeedKmh(locked, profile)
+        val gearAddr = profile.profile.read("gear").address
         val g = readGuarded({ Log.w(TAG, "Wiper: locked gear read failed: ${it.message}") }) {
             locked.readInt(gearAddr.device, gearAddr.fid)
         }
@@ -133,7 +136,7 @@ class WiperServiceChannel(
     private suspend fun readBack(after: MutableList<Int?>, target: Int): Outcome? {
         repeat(READBACK_ATTEMPTS) {
             delay(READBACK_DELAY_MS)
-            val value = read(WriteAllowlist.WIPER_SERVICE_STATE_FID)
+            val value = read(WriteConstants.WIPER_SERVICE_STATE_FID)
             after += value
             if (value == target) return Outcome(Result.OK, "OK", true, value)
         }
@@ -154,7 +157,7 @@ class WiperServiceChannel(
     /** A throwing read is a failed read, not a verdict. */
     private suspend fun read(fid: Int): Int? =
         readGuarded({ Log.w(TAG, "Wiper: read fid=$fid failed: ${it.message}") }) {
-            reader.read(WriteAllowlist.WIPER_DEV, fid)
+            reader.read(WriteConstants.WIPER_DEV, fid)
         }
 
     private enum class Move(val want: String, val action: String, val target: Int, val gated: Boolean) {

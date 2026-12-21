@@ -1,5 +1,7 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
+import com.dika.car.WriteConstants
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,7 +29,7 @@ class SpoilerChannelTest {
         override suspend fun readFloat(dev: Int, fid: Int): Float? { lockedReads++; return lockedSpeed() }
         override suspend fun readInt(dev: Int, fid: Int): Int? = when {
             fid in lockedInts -> lockedInts[fid]
-            fid == WriteAllowlist.SPOILER_STATUS_FID -> lastStatus
+            fid == WriteConstants.SPOILER_STATUS_FID -> lastStatus
             else -> checks[fid]
         }
     }
@@ -39,19 +41,24 @@ class SpoilerChannelTest {
 
     private fun channel(config: Int?, vararg status: Int?, throwOnConfig: Boolean = false): SpoilerChannel {
         val queue = ArrayDeque(status.toList())
-        return SpoilerChannel(writer, speed = { speedKmh }) { fid ->
-            reads += fid
-            when (fid) {
-                WriteAllowlist.SPOILER_CONFIG_FID -> if (throwOnConfig) error("boom") else config
-                WriteAllowlist.SPOILER_STATUS_FID -> queue.removeFirstOrNull().also { lastStatus = it }
-                WriteAllowlist.SPOILER_AUTO_MODE_FID -> if (auto.isEmpty()) error("auto mode unread") else auto.removeFirst()
-                else -> if (fid in checks) checks[fid] else error("unexpected fid $fid")
-            }
-        }
+        return SpoilerChannel(
+            writer,
+            speed = { speedKmh },
+            reader = SpoilerReader { fid ->
+                reads += fid
+                when (fid) {
+                    WriteConstants.SPOILER_CONFIG_FID -> if (throwOnConfig) error("boom") else config
+                    WriteConstants.SPOILER_STATUS_FID -> queue.removeFirstOrNull().also { lastStatus = it }
+                    WriteConstants.SPOILER_AUTO_MODE_FID -> if (auto.isEmpty()) error("auto mode unread") else auto.removeFirst()
+                    else -> if (fid in checks) checks[fid] else error("unexpected fid $fid")
+                }
+            },
+            profile = AppCarProfileSource(),
+        )
     }
 
-    private fun statusReads() = reads.count { it == WriteAllowlist.SPOILER_STATUS_FID }
-    private fun modeReads() = reads.count { it == WriteAllowlist.SPOILER_AUTO_MODE_FID }
+    private fun statusReads() = reads.count { it == WriteConstants.SPOILER_STATUS_FID }
+    private fun modeReads() = reads.count { it == WriteConstants.SPOILER_AUTO_MODE_FID }
 
     @Test fun `no spoiler config values are not equipped and write nothing`() = runTest {
         for (config in listOf(0, 1, 3, 65535)) {
@@ -72,15 +79,15 @@ class SpoilerChannelTest {
     // The BYD voice assistant refuses the same command on these values (ElectricTailApiImpl.GetAllError).
     @Test fun `repair mode, a spoiler warning, motor protection and the navigation pilot refuse without a write`() = runTest {
         val refusals = listOf(
-            WriteAllowlist.SPOILER_REPAIR_FID to 1,
-            WriteAllowlist.SPOILER_WARNING_FID to 1, // speed too high
-            WriteAllowlist.SPOILER_WARNING_FID to 2,
-            WriteAllowlist.SPOILER_WARNING_FID to 3,
-            WriteAllowlist.SPOILER_WARNING_FID to 4,
-            WriteAllowlist.SPOILER_THERMAL_FID to 1,
-            WriteAllowlist.SPOILER_PILOT_FID to 4,
-            WriteAllowlist.SPOILER_PILOT_FID to 6,
-            WriteAllowlist.SPOILER_PILOT_FID to 8,
+            WriteConstants.SPOILER_REPAIR_FID to 1,
+            WriteConstants.SPOILER_WARNING_FID to 1, // speed too high
+            WriteConstants.SPOILER_WARNING_FID to 2,
+            WriteConstants.SPOILER_WARNING_FID to 3,
+            WriteConstants.SPOILER_WARNING_FID to 4,
+            WriteConstants.SPOILER_THERMAL_FID to 1,
+            WriteConstants.SPOILER_PILOT_FID to 4,
+            WriteConstants.SPOILER_PILOT_FID to 6,
+            WriteConstants.SPOILER_PILOT_FID to 8,
         )
         for ((fid, value) in refusals) {
             checks.clear()
@@ -94,18 +101,18 @@ class SpoilerChannelTest {
 
     @Test fun `clear checks and checks that fail to read do not hold the command`() = runTest {
         val clear = mapOf(
-            WriteAllowlist.SPOILER_REPAIR_FID to 0, WriteAllowlist.SPOILER_WARNING_FID to 0,
-            WriteAllowlist.SPOILER_THERMAL_FID to 0, WriteAllowlist.SPOILER_PILOT_FID to 5,
+            WriteConstants.SPOILER_REPAIR_FID to 0, WriteConstants.SPOILER_WARNING_FID to 0,
+            WriteConstants.SPOILER_THERMAL_FID to 0, WriteConstants.SPOILER_PILOT_FID to 5,
         )
         // 65535 and -10011 are how a fid the car does not serve answers: BYD's code sends then too.
         val unserved = clear.keys.associateWith { 65535 }
         // Only the values BYD names refuse; a neighbour value is not a refusal.
         val other = mapOf(
-            WriteAllowlist.SPOILER_REPAIR_FID to 2, WriteAllowlist.SPOILER_WARNING_FID to 5,
-            WriteAllowlist.SPOILER_THERMAL_FID to 2, WriteAllowlist.SPOILER_PILOT_FID to 7,
+            WriteConstants.SPOILER_REPAIR_FID to 2, WriteConstants.SPOILER_WARNING_FID to 5,
+            WriteConstants.SPOILER_THERMAL_FID to 2, WriteConstants.SPOILER_PILOT_FID to 7,
         )
         val failed = clear.keys.associateWith<Int, Int?> { null }
-        for (values in listOf(clear, unserved, other, failed, mapOf(WriteAllowlist.SPOILER_WARNING_FID to -10011))) {
+        for (values in listOf(clear, unserved, other, failed, mapOf(WriteConstants.SPOILER_WARNING_FID to -10011))) {
             checks.clear()
             checks.putAll(values)
             writes.clear()
@@ -170,7 +177,7 @@ class SpoilerChannelTest {
     // voice, it asks the driver to look around and tap (GetAutomaticTailCloseStatus) ──────────
 
     @Test fun `down on a raised spoiler in a standing car is refused without a write`() = runTest {
-        checks[WriteAllowlist.SPOILER_POSITION_FID] = 100
+        checks[WriteConstants.SPOILER_POSITION_FID] = 100
         for (speed in listOf(0, 3, null)) { // an unknown speed does not prove the car is moving
             speedKmh = speed
             val out = channel(2, 5, 3).actuate(up = false)
@@ -184,7 +191,7 @@ class SpoilerChannelTest {
     @Test fun `down is sent while driving, when the spoiler is down, or when it is already closing`() = runTest {
         // position, speed, status before the write
         for ((position, speed, before) in listOf(Triple(100, 4, 5), Triple(10, 0, 6), Triple(100, 0, 3))) {
-            checks[WriteAllowlist.SPOILER_POSITION_FID] = position
+            checks[WriteConstants.SPOILER_POSITION_FID] = position
             speedKmh = speed
             writes.clear()
             val out = channel(2, before, 3).actuate(up = false)
@@ -194,7 +201,7 @@ class SpoilerChannelTest {
     }
 
     @Test fun `up is never held by the standstill guard`() = runTest {
-        checks[WriteAllowlist.SPOILER_POSITION_FID] = 100
+        checks[WriteConstants.SPOILER_POSITION_FID] = 100
         speedKmh = 0
         assertEquals(SpoilerChannel.Result.OK, channel(2, 6, 2).actuate(up = true).result)
         assertEquals(listOf("spoiler_up" to 1), writes)
@@ -202,17 +209,22 @@ class SpoilerChannelTest {
     }
 
     @Test fun `position 11 is raised, and a speed read that throws is an unknown speed`() = runTest {
-        checks[WriteAllowlist.SPOILER_POSITION_FID] = 11
+        checks[WriteConstants.SPOILER_POSITION_FID] = 11
         speedKmh = 0
         assertEquals(SpoilerChannel.Result.BLOCKED, channel(2, 5, 3).actuate(up = false).result)
-        checks[WriteAllowlist.SPOILER_POSITION_FID] = 100
-        val throwing = SpoilerChannel(writer, speed = { error("speed read failed") }) { fid ->
-            when (fid) {
-                WriteAllowlist.SPOILER_CONFIG_FID -> 2
-                WriteAllowlist.SPOILER_STATUS_FID -> 5
-                else -> checks[fid]
-            }
-        }
+        checks[WriteConstants.SPOILER_POSITION_FID] = 100
+        val throwing = SpoilerChannel(
+            writer,
+            speed = { error("speed read failed") },
+            reader = SpoilerReader { fid ->
+                when (fid) {
+                    WriteConstants.SPOILER_CONFIG_FID -> 2
+                    WriteConstants.SPOILER_STATUS_FID -> 5
+                    else -> checks[fid]
+                }
+            },
+            profile = AppCarProfileSource(),
+        )
         val out = throwing.actuate(up = false)
         assertEquals(SpoilerChannel.Result.BLOCKED, out.result)
         assertTrue(out.verdict, out.verdict.startsWith(SPOILER_STANDING))
@@ -222,7 +234,7 @@ class SpoilerChannelTest {
     @Test fun `an unreadable position does not hold the command in a standing car`() = runTest {
         speedKmh = 0
         for (position in listOf(null, 65535, -10011)) {
-            checks[WriteAllowlist.SPOILER_POSITION_FID] = position
+            checks[WriteConstants.SPOILER_POSITION_FID] = position
             writes.clear()
             assertEquals("position=$position", SpoilerChannel.Result.OK, channel(2, 5, 3).actuate(up = false).result)
             assertEquals(listOf("spoiler_down" to 2), writes)
@@ -233,7 +245,7 @@ class SpoilerChannelTest {
     // ── The last check, right before the send: the car may have stopped since the first one ──
 
     @Test fun `a car that stopped after the first check is caught by the last one, down and auto on`() = runTest {
-        checks[WriteAllowlist.SPOILER_POSITION_FID] = 100
+        checks[WriteConstants.SPOILER_POSITION_FID] = 100
         speedKmh = 4 // the first check sees a moving car
         val atTheSend = listOf<suspend () -> Float?>({ 0f }, { 3f }, { null }, { error("locked read failed") })
         for ((i, speed) in atTheSend.withIndex()) {
@@ -252,7 +264,7 @@ class SpoilerChannelTest {
 
     // The first check passes; while the write waits for its audit row and the transport, the car changes its mind.
     @Test fun `a refusal the car raises after the first check holds every command at the send`() = runTest {
-        lockedInts[WriteAllowlist.SPOILER_WARNING_FID] = 3 // the tailgate started to open
+        lockedInts[WriteConstants.SPOILER_WARNING_FID] = 3 // the tailgate started to open
         val up = channel(2, 6, 2).actuate(up = true)
         val down = channel(2, 5, 3).actuate(up = false)
         auto.add(1)
@@ -268,8 +280,8 @@ class SpoilerChannelTest {
     // A raise accepted a moment ago keeps moving the spoiler: not raised at the first check, raised at the send.
     @Test fun `a spoiler that rose after the first check is held at the send in a standing car`() = runTest {
         speedKmh = 0
-        checks[WriteAllowlist.SPOILER_POSITION_FID] = 10
-        lockedInts[WriteAllowlist.SPOILER_POSITION_FID] = 60
+        checks[WriteConstants.SPOILER_POSITION_FID] = 10
+        lockedInts[WriteConstants.SPOILER_POSITION_FID] = 60
         val down = channel(2, 2, 3).actuate(up = false)
         auto.add(1)
         val mode = channel(2, 2).autoOn()
@@ -281,7 +293,7 @@ class SpoilerChannelTest {
     }
 
     @Test fun `a refused last check is not read back`() = runTest {
-        checks[WriteAllowlist.SPOILER_POSITION_FID] = 100
+        checks[WriteConstants.SPOILER_POSITION_FID] = 100
         speedKmh = 4
         lockedSpeed = { 0f }
         channel(2, 5, 3).actuate(up = false)
@@ -289,7 +301,7 @@ class SpoilerChannelTest {
     }
 
     @Test fun `a car still moving at the last check gets the command`() = runTest {
-        checks[WriteAllowlist.SPOILER_POSITION_FID] = 100
+        checks[WriteConstants.SPOILER_POSITION_FID] = 100
         speedKmh = 4
         lockedSpeed = { 3.1f } // rounded up, as the first check does
         assertEquals(SpoilerChannel.Result.OK, channel(2, 5, 3).actuate(up = false).result)
@@ -311,7 +323,7 @@ class SpoilerChannelTest {
     // Already automatic comes before the standstill guard: a raised spoiler in a standing car is still OK.
     @Test fun `auto on with the mode already automatic is ok without a write`() = runTest {
         auto.add(2)
-        checks[WriteAllowlist.SPOILER_POSITION_FID] = 100
+        checks[WriteConstants.SPOILER_POSITION_FID] = 100
         speedKmh = 0
         val out = channel(2, 5).autoOn()
         assertEquals(SpoilerChannel.Result.OK, out.result)
@@ -322,7 +334,7 @@ class SpoilerChannelTest {
     // Automatic mode lowers a raised spoiler at standstill, so the same guard holds it.
     @Test fun `auto on with a raised spoiler in a standing car is refused without a write`() = runTest {
         auto.add(1)
-        checks[WriteAllowlist.SPOILER_POSITION_FID] = 100
+        checks[WriteConstants.SPOILER_POSITION_FID] = 100
         speedKmh = 0
         val out = channel(2, 5).autoOn()
         assertEquals(SpoilerChannel.Result.BLOCKED, out.result)
@@ -334,7 +346,7 @@ class SpoilerChannelTest {
         auto.add(1)
         assertEquals(SpoilerChannel.Result.NOT_EQUIPPED, channel(1).autoOn().result)
         assertEquals(SpoilerChannel.Result.UNREACHABLE, channel(null).autoOn().result)
-        checks[WriteAllowlist.SPOILER_WARNING_FID] = 1
+        checks[WriteConstants.SPOILER_WARNING_FID] = 1
         assertEquals(SpoilerChannel.Result.BLOCKED, channel(2, 6).autoOn().result)
         assertTrue(writes.isEmpty())
     }

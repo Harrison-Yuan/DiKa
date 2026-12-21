@@ -2,6 +2,7 @@ package com.dika.app.data.vehicle
 
 import android.util.Log
 import com.dika.app.data.autoservice.SentinelDecoder
+import com.dika.car.WriteConstants
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -214,8 +215,8 @@ class SteeringHeatChannel(
         internal const val STATE_ABSENT = 0
         private const val PRIMARY_DEV = 1023
         private const val FALLBACK_DEV = 1000
-        private const val CONFIG_FID = WriteAllowlist.STEERING_HEAT_CONFIG_FID
-        private const val GEAR_FID = WriteAllowlist.STEERING_HEAT_GEAR_FID
+        private const val CONFIG_FID = WriteConstants.STEERING_HEAT_CONFIG_FID
+        private const val GEAR_FID = WriteConstants.STEERING_HEAT_GEAR_FID
         private const val READBACK_ATTEMPTS = 2
         /** Same budget as the seat channel: CAN publishes the new state with a delay. */
         private const val READBACK_DELAY_MS = 400L

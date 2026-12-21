@@ -790,15 +790,20 @@ internal fun DiagnosticsRows(
     // the firmware's own method-level channel. The hint line carries the probe answer and the
     // area/state codes this car resolved — what the debug site reads back.
     val windowMethodOn by viewModel.windowMethodOn.collectAsStateWithLifecycle()
+    val windowMethodFromProfile by viewModel.windowMethodFromProfile.collectAsStateWithLifecycle()
     SettingDivider()
     SettingToggleRow(
         title = stringResource(R.string.settings_window_method_title),
         traceId = "window_method",
         description = stringResource(R.string.settings_window_method_desc),
         checked = windowMethodOn,
+        enabled = !windowMethodFromProfile,
         onCheckedChange = { viewModel.setWindowMethod(it) },
         onHelp = { help = R.string.settings_window_method_title to R.string.settings_window_method_help },
     )
+    if (windowMethodFromProfile) {
+        SettingHint(text = stringResource(R.string.settings_window_method_profile))
+    }
     SettingHint(text = viewModel.windowMethodStatus())
 }
 

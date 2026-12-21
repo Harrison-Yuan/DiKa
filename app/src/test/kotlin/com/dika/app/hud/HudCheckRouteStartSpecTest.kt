@@ -2,6 +2,7 @@ package com.dika.app.hud
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.vehicle.BatchReadItem
 import com.dika.app.data.vehicle.HelperBootstrap
 import com.dika.app.data.vehicle.HelperClient
@@ -82,7 +83,7 @@ class HudCheckRouteStartSpecTest {
         coEvery { bootstrap.ensureRunning() } returns true
         val ctl = controller ?: HudController(context, car.helper, bootstrap)
         val bridge = gateway()
-        val check = HudCheck(context, car.helper, bootstrap, ctl).apply {
+        val check = HudCheck(context, car.helper, bootstrap, ctl, AppCarProfileSource()).apply {
             bridgeFactory = { bridge }
             gatewayPresent = { true }
             speedKmh = { 0 }

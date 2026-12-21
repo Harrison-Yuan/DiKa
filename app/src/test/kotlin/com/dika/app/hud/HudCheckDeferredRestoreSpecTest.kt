@@ -2,6 +2,7 @@ package com.dika.app.hud
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.vehicle.BatchReadItem
 import com.dika.app.data.vehicle.HelperBootstrap
 import com.dika.app.data.vehicle.HelperClient
@@ -96,7 +97,7 @@ class HudCheckDeferredRestoreSpecTest {
             every { it.startService(any()) } returns 0
             every { it.fireEvent(any(), any()) } returns 0
         }
-        val check = HudCheck(context, car.helper, bootstrap, ctl).apply {
+        val check = HudCheck(context, car.helper, bootstrap, ctl, AppCarProfileSource()).apply {
             bridgeFactory = { bridge }
             gatewayPresent = { true }
             guidanceActive = { false }

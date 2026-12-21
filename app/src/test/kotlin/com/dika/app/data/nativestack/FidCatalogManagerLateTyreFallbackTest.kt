@@ -121,13 +121,11 @@ class FidCatalogManagerLateTyreFallbackTest {
     @Before
     fun setUp() {
         ctx = ApplicationProvider.getApplicationContext()
-        FidAddresses.resetToConstants()
         File(ctx.filesDir, FidCatalogManager.CACHE_FILE).delete()
     }
 
     @After
     fun tearDown() {
-        FidAddresses.resetToConstants()
         File(ctx.filesDir, FidCatalogManager.CACHE_FILE).delete()
     }
 
@@ -135,12 +133,13 @@ class FidCatalogManagerLateTyreFallbackTest {
     fun `late Tyre high-byte corruption 1537 drops reading and switches tirePressFL to Instrument 262 kPa`() = runTest {
         val helper = ScriptedTyreHelper(tyreWord = 257, instrumentWord = 262)
         val auto = silentAutoservice()
-        val manager = FidCatalogManager(ctx, helper, auto)
-        val reader = NativeParsReader(auto, settings(), helper, activeGate(), kindMonitor(), manager)
+        val source = profileWithConstants()
+        val manager = FidCatalogManager(ctx, helper, auto, source)
+        val reader = NativeParsReader(auto, settings(), helper, activeGate(), kindMonitor(), manager, source)
 
         // 1. Boot resolution: healthy Tyre 257 kPa stays on dev=1016
         manager.ensureResolved()
-        assertEquals(1016, FidAddresses.device("tirePressFL"))
+        assertEquals(1016, source.profile.reads.device("tirePressFL"))
         assertTrue(manager.resolveStatus, manager.resolveStatus.contains("installed"))
 
         // 2-3. Later poll tick emits corrupted high-byte word 1537 -> FieldGuards drops it
@@ -149,8 +148,8 @@ class FidCatalogManagerLateTyreFallbackTest {
         val corruptedTick = reader.fetch()
         assertNotNull(corruptedTick)
         assertNull("1537 must be dropped by FieldGuards on the corrupted tick", corruptedTick!!.tirePressFL)
-        assertEquals(1007, FidAddresses.device("tirePressFL"))
-        assertEquals(1246781456, FidAddresses.fid("tirePressFL"))
+        assertEquals(1007, source.profile.reads.device("tirePressFL"))
+        assertEquals(1246781456, source.profile.reads.fid("tirePressFL"))
 
         // 4. Subsequent fetch reads 262 kPa from Instrument.
         val recoveredTick = reader.fetch()
@@ -163,26 +162,27 @@ class FidCatalogManagerLateTyreFallbackTest {
         // 5a. PSI cluster: Tyre answers 240 (within 0..600) -> no re-probe triggered.
         val psiHelper = ScriptedTyreHelper(tyreWord = 240, instrumentWord = 24)
         val auto = silentAutoservice()
-        val psiManager = FidCatalogManager(ctx, psiHelper, auto)
-        val psiReader = NativeParsReader(auto, settings(), psiHelper, activeGate(), kindMonitor(), psiManager)
+        val psiSource = profileWithConstants()
+        val psiManager = FidCatalogManager(ctx, psiHelper, auto, psiSource)
+        val psiReader = NativeParsReader(auto, settings(), psiHelper, activeGate(), kindMonitor(), psiManager, psiSource)
 
         psiManager.ensureResolved()
         val probesAfterBoot = psiHelper.probeBatchCalls
         val psiTick = psiReader.fetch()
         assertNotNull(psiTick)
         assertEquals(240, psiTick!!.tirePressFL)
-        assertEquals(1016, FidAddresses.device("tirePressFL"))
+        assertEquals(1016, psiSource.profile.reads.device("tirePressFL"))
         assertEquals("healthy 240 must not trigger re-probe", probesAfterBoot, psiHelper.probeBatchCalls)
 
         // 5b. Corrupted Tyre + decibar Instrument (25 < 100): fallback rejected and rate-limited.
-        FidAddresses.resetToConstants()
         File(ctx.filesDir, FidCatalogManager.CACHE_FILE).delete()
         val decibarHelper = ScriptedTyreHelper(tyreWord = 257, instrumentWord = 25)
-        val decibarManager = FidCatalogManager(ctx, decibarHelper, auto)
-        val decibarReader = NativeParsReader(auto, settings(), decibarHelper, activeGate(), kindMonitor(), decibarManager)
+        val decibarSource = profileWithConstants()
+        val decibarManager = FidCatalogManager(ctx, decibarHelper, auto, decibarSource)
+        val decibarReader = NativeParsReader(auto, settings(), decibarHelper, activeGate(), kindMonitor(), decibarManager, decibarSource)
 
         decibarManager.ensureResolved()
-        assertEquals(1016, FidAddresses.device("tirePressFL"))
+        assertEquals(1016, decibarSource.profile.reads.device("tirePressFL"))
         decibarHelper.probeBatchCalls = 0
         decibarHelper.flWord = 1537
 
@@ -191,7 +191,7 @@ class FidCatalogManagerLateTyreFallbackTest {
             assertNotNull(tick)
             assertNull(tick!!.tirePressFL)
         }
-        assertEquals("decibar 25 must be rejected, keeping Tyre dev=1016", 1016, FidAddresses.device("tirePressFL"))
+        assertEquals("decibar 25 must be rejected, keeping Tyre dev=1016", 1016, decibarSource.profile.reads.device("tirePressFL"))
         assertFalse("rate-limit must prevent re-probing on every 1 Hz tick", decibarHelper.probeBatchCalls > 1)
         assertEquals("exactly one re-probe attempt should occur across 5 consecutive ticks", 1, decibarHelper.probeBatchCalls)
     }
@@ -210,34 +210,36 @@ class FidCatalogManagerLateTyreFallbackTest {
             mileageWord = 86357,
         )
         val auto = silentAutoservice()
-        val manager = FidCatalogManager(ctx, helper, auto)
-        val reader = NativeParsReader(auto, settings(), helper, activeGate(), kindMonitor(), manager)
+        val source = profileWithConstants()
+        val manager = FidCatalogManager(ctx, helper, auto, source)
+        val reader = NativeParsReader(auto, settings(), helper, activeGate(), kindMonitor(), manager, source)
 
         manager.ensureResolved()
-        assertEquals(2222222, FidAddresses.fid("mileage"))
-        assertEquals(1.0, FidAddresses.scale("mileage"), 1e-9)
-        assertEquals(1016, FidAddresses.device("tirePressFL"))
-        assertEquals(1016, FidAddresses.device("tirePressFR"))
+        assertEquals(2222222, source.profile.reads.fid("mileage"))
+        assertEquals(1.0, source.profile.reads.scale("mileage"), 1e-9)
+        assertEquals(1016, source.profile.reads.device("tirePressFL"))
+        assertEquals(1016, source.profile.reads.device("tirePressFR"))
 
         helper.mileageWord = null
         helper.flWord = 1537
         reader.fetch()
 
-        assertEquals(1007, FidAddresses.device("tirePressFL"))
-        assertEquals(1246781456, FidAddresses.fid("tirePressFL"))
-        assertEquals(2222222, FidAddresses.fid("mileage"))
-        assertEquals(1.0, FidAddresses.scale("mileage"), 1e-9)
-        assertEquals(1016, FidAddresses.device("tirePressFR"))
-        assertEquals(-1728052952, FidAddresses.fid("tirePressFR"))
+        assertEquals(1007, source.profile.reads.device("tirePressFL"))
+        assertEquals(1246781456, source.profile.reads.fid("tirePressFL"))
+        assertEquals(2222222, source.profile.reads.fid("mileage"))
+        assertEquals(1.0, source.profile.reads.scale("mileage"), 1e-9)
+        assertEquals(1016, source.profile.reads.device("tirePressFR"))
+        assertEquals(-1728052952, source.profile.reads.fid("tirePressFR"))
     }
 
     @Test
     fun `late Tyre to Instrument switch triggers onAddressesUpdated and drops stale Tyre push fid immediately`() = runTest {
         val helper = ScriptedTyreHelper(tyreWord = 257, instrumentWord = 262)
         val auto = silentAutoservice()
-        val manager = FidCatalogManager(ctx, helper, auto)
-        val pushChannel = FidPushChannel(helper)
-        val reader = NativeParsReader(auto, settings(), helper, activeGate(), kindMonitor(), manager)
+        val source = profileWithConstants()
+        val manager = FidCatalogManager(ctx, helper, auto, source)
+        val pushChannel = FidPushChannel(helper, source)
+        val reader = NativeParsReader(auto, settings(), helper, activeGate(), kindMonitor(), manager, source)
 
         manager.ensureResolved()
         pushChannel.resubscribe("boot") { manager.catalog }
@@ -249,8 +251,8 @@ class FidCatalogManagerLateTyreFallbackTest {
         helper.flWord = 1537
         reader.fetch()
 
-        assertEquals(1007, FidAddresses.device("tirePressFL"))
-        assertEquals(1246781456, FidAddresses.fid("tirePressFL"))
+        assertEquals(1007, source.profile.reads.device("tirePressFL"))
+        assertEquals(1246781456, source.profile.reads.fid("tirePressFL"))
         assertEquals(1, resubscribeCalls)
         assertNull(
             "stale Tyre fid must be ignored immediately before resubscribe completes",
@@ -261,7 +263,7 @@ class FidCatalogManagerLateTyreFallbackTest {
         assertEquals(262, recovered.tirePressFL)
         val snapshotFlow = MutableStateFlow<DiParsData?>(recovered)
         pushChannel.fieldFor(-1728052956)?.let { field ->
-            FidPushApplier.patch(snapshotFlow, field, 257, 0.0)
+            FidPushApplier.patch(snapshotFlow, source.profile, field, 257, 0.0)
         }
         assertEquals(262, snapshotFlow.value?.tirePressFL)
     }
@@ -270,12 +272,13 @@ class FidCatalogManagerLateTyreFallbackTest {
     fun `simultaneous 4-wheel high-byte corruption switches all four wheels including RR to Instrument`() = runTest {
         val helper = ScriptedTyreHelper(tyreWord = 257, instrumentWord = 262)
         val auto = silentAutoservice()
-        val manager = FidCatalogManager(ctx, helper, auto)
-        val reader = NativeParsReader(auto, settings(), helper, activeGate(), kindMonitor(), manager)
+        val source = profileWithConstants()
+        val manager = FidCatalogManager(ctx, helper, auto, source)
+        val reader = NativeParsReader(auto, settings(), helper, activeGate(), kindMonitor(), manager, source)
 
         manager.ensureResolved()
         listOf("tirePressFL", "tirePressFR", "tirePressRL", "tirePressRR").forEach { field ->
-            assertEquals(1016, FidAddresses.device(field))
+            assertEquals(1016, source.profile.reads.device(field))
         }
 
         helper.tyreWord = 1537
@@ -293,8 +296,8 @@ class FidCatalogManagerLateTyreFallbackTest {
             "tirePressRR" to 1246781492,
         )
         expectedInstrumentFids.forEach { (field, expectedFid) ->
-            assertEquals("field $field must switch to Instrument", 1007, FidAddresses.device(field))
-            assertEquals(expectedFid, FidAddresses.fid(field))
+            assertEquals("field $field must switch to Instrument", 1007, source.profile.reads.device(field))
+            assertEquals(expectedFid, source.profile.reads.fid(field))
         }
 
         val recoveredTick = reader.fetch()

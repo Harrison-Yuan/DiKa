@@ -21,7 +21,6 @@ import com.dika.app.cluster.ClusterMode
 import com.dika.app.cluster.ClusterVoiceControl
 import com.dika.app.data.autoservice.SentinelDecoder
 import com.dika.app.data.local.entity.ActionDef
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.nativestack.FidCatalogManager
 import com.dika.app.data.remote.DiParsData
 import com.dika.app.data.vehicle.BatchReadItem
@@ -39,7 +38,7 @@ import com.dika.app.data.vehicle.SeatGroup
 import com.dika.app.data.vehicle.VehicleApi
 import com.dika.app.data.vehicle.VehicleWriteError
 import com.dika.app.data.vehicle.WindowPane
-import com.dika.app.data.vehicle.WriteAllowlist
+import com.dika.car.WriteConstants
 import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceArea
 import com.dika.app.helper.HelperBinderProtocol
@@ -56,6 +55,7 @@ import com.dika.app.split.SplitSide
 import com.dika.app.split.SplitStartResult
 import com.dika.app.util.AppStrings
 import com.dika.app.util.appLocalizedContext
+import com.dika.car.CarProfileSource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -88,6 +88,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
     private val mediaDuck: com.dika.voice.input.MediaDuck,
     private val splitSessionManager: SplitSessionManager,
     private val appStrings: AppStrings,
+    private val carProfile: CarProfileSource,
 ) {
     companion object {
         private const val TAG = "ActionDispatcher"
@@ -538,6 +539,8 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
             action.startsWith("wiper_service_") -> R.string.wiper_service_not_equipped
             action.startsWith("front_trunk") -> R.string.front_trunk_not_equipped
             action.contains("trunk") -> R.string.trunk_not_equipped
+            action.startsWith("window_") -> R.string.window_not_equipped
+            action.startsWith("seat:") -> R.string.seat_not_equipped
             action in RearSeatHeat.ACTIONS -> R.string.rear_seat_heat_not_equipped
             action.startsWith("steering_heat_level_") -> R.string.steering_heat_level_not_equipped
             else -> R.string.steering_heat_not_equipped
@@ -758,7 +761,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
      * batch read, decoded like NativeParsReader decodes one: sentinel bits -> null.
      */
     private suspend fun readSpeedViaDaemon(): Float? {
-        val address = FidAddresses.of("speed")
+        val address = carProfile.profile.read("speed").address
         val (status, word) = helper.readBatch(listOf(BatchReadItem(tx = 7, dev = address.device, fid = address.fid)))
             ?.singleOrNull() ?: return null
         return if (status != 0) null else SentinelDecoder.parseFloatFromShellInt(word)
@@ -771,7 +774,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
 
     /** Direct tx=5 batch read of the gear fid through the helper daemon; sentinel or non-zero status -> null. */
     private suspend fun readGearViaDaemon(): Int? {
-        val address = FidAddresses.of("gear")
+        val address = carProfile.profile.read("gear").address
         val (status, word) = helper.readBatch(listOf(BatchReadItem(tx = 5, dev = address.device, fid = address.fid)))
             ?.singleOrNull() ?: return null
         return if (status != 0) null else SentinelDecoder.decodeInt(word)
@@ -1071,7 +1074,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         TOGGLE_SEAT_HEAT_PASSENGER -> seatHeatToggleState(SeatGroup.PASSENGER_HEAT, live?.seatHeatPassenger)
         TOGGLE_SEAT_VENT_DRIVER -> live?.seatVentDriver
         TOGGLE_SEAT_VENT_PASSENGER -> live?.seatVentPassenger
-        TOGGLE_STEERING_HEAT -> helper.read(WriteAllowlist.STEERING_HEAT_STATE_DEV, WriteAllowlist.STEERING_HEAT_STATE_FID)?.toInt()
+        TOGGLE_STEERING_HEAT -> helper.read(WriteConstants.STEERING_HEAT_STATE_DEV, WriteConstants.STEERING_HEAT_STATE_FID)?.toInt()
         else -> null
     }
 

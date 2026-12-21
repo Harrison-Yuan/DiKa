@@ -1,5 +1,6 @@
 package com.dika.app.data.local
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.local.dao.IdleDrainDao
 import com.dika.app.data.local.dao.TripDao
 import com.dika.app.data.local.entity.IdleDrainEntity
@@ -86,7 +87,7 @@ class HistoryImporterKwhSanityTest {
         coEvery { settingsRepository.getString(SettingsRepository.KEY_VEHICLE_KIND, any()) } returns "HYBRID"
         coEvery { tripDao.getAllSnapshot() } returns listOf(poisoned, healthy)
         // A real monitor whose cache is not loaded yet: it still says UNKNOWN.
-        val monitor = com.dika.app.data.nativestack.VehicleKindMonitor(settingsRepository, mockk(relaxed = true))
+        val monitor = com.dika.app.data.nativestack.VehicleKindMonitor(settingsRepository, mockk(relaxed = true), AppCarProfileSource())
         assertEquals(com.dika.app.data.nativestack.VehicleKind.UNKNOWN, monitor.kind.value)
 
         val updated = slot<TripEntity>()

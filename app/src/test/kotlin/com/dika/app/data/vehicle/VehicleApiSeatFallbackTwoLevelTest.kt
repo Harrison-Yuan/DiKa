@@ -3,9 +3,11 @@ package com.dika.app.data.vehicle
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.local.dao.VehicleWriteLogDao
 import com.dika.app.data.nativestack.FidCatalog
+import com.dika.car.BuiltinWrites
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -52,7 +54,8 @@ class VehicleApiSeatFallbackTwoLevelTest {
     }
 
     private val app: Application = ApplicationProvider.getApplicationContext()
-    private val allowlist = WriteAllowlist.loadProduction { "{}" }
+    private val writeTable = BuiltinWrites.loadProduction { "{}" }
+    private val profile = AppCarProfileSource().apply { publishWrites(writeTable) }
     private val dao: VehicleWriteLogDao = mockk(relaxed = true)
     private val autoservice: AutoserviceClient = mockk(relaxed = true)
     private lateinit var helper: HelperClient
@@ -100,12 +103,12 @@ class VehicleApiSeatFallbackTwoLevelTest {
     ): VehicleApiImpl = VehicleApiImpl(
         autoservice = autoservice,
         helper = helper,
-        allowlist = allowlist,
         writeLogDao = dao,
         seatStore = FakeStore(winner),
         windowStore = windowStore,
         seatJournal = withJournal,
         rearCatalog = { catalog },
+        carProfile = profile,
     )
 
     private fun fallbackValues(fid: Int): List<Int> =
@@ -231,11 +234,11 @@ class VehicleApiSeatFallbackTwoLevelTest {
         val subject = VehicleApiImpl(
             autoservice = autoservice,
             helper = helper,
-            allowlist = allowlist,
             writeLogDao = dao,
             seatStore = store,
             windowStore = windowStore,
             rearCatalog = { canFdCatalog },
+            carProfile = profile,
         )
 
         assertTrue(subject.dispatch("主驾座椅加热3档").isSuccess)

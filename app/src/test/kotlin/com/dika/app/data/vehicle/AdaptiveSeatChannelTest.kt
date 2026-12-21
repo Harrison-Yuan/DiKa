@@ -335,11 +335,11 @@ class AdaptiveSeatChannelTest {
     }
 
     // ── Production readback mapping: only the driver groups have a validated status fid,
-    //    so a passenger command can never be contradicted (WriteAllowlist.SEAT_STATUS_FIDS). ──
+    //    so a passenger command can never be contradicted (SeatGroup.STATUS_FIDS). ──
 
     /** Mirrors VehicleApiImpl.readSeatStatus: no status fid for the group → null. */
     private fun mappedReadback(value: Int) = SeatReadback { group ->
-        WriteAllowlist.SEAT_STATUS_FIDS[group]?.let { value }
+        SeatGroup.STATUS_FIDS[group]?.let { value }
     }
 
     @Test fun `passenger commands are never contradicted whatever the status fid reads`() = runTest {

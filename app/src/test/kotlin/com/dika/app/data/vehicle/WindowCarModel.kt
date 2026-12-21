@@ -1,7 +1,10 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.local.dao.VehicleWriteLogDao
+import com.dika.car.BuiltinWrites
+import com.dika.car.WriteTable
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
@@ -103,12 +106,13 @@ internal class WindowCarModel(private val rule: Rule, private val now: () -> Lon
             override fun reprobeExhausted() = false
             override fun claimReprobe() = true
         }
-        val allowlist = WriteAllowlist(
-            (WriteAllowlist.LIVE_VALIDATED + WriteAllowlist.CANDIDATE_UNVALIDATED)
-                .associateBy { it.actionName.lowercase() }
+        val writesTable = WriteTable.build(
+            (BuiltinWrites.LIVE_VALIDATED + BuiltinWrites.CANDIDATE_UNVALIDATED)
+                .associateBy { it.actionName.lowercase() }.values.toList()
         )
+        val profile = AppCarProfileSource().apply { publishWrites(writesTable) }
         val dao = mockk<VehicleWriteLogDao>(relaxed = true)
-        return VehicleApiImpl(autoservice, helper, allowlist, dao, seatStore, store)
+        return VehicleApiImpl(autoservice, helper, dao, seatStore, store, carProfile = profile)
             .also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
     }
 

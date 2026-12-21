@@ -18,7 +18,7 @@ import com.dika.app.domain.battery.BatteryStateRepository
 import com.dika.app.domain.calculator.RangeCalculator
 import com.dika.app.domain.calculator.RangeEstimate
 import com.dika.app.data.vehicle.HelperClient
-import com.dika.app.data.vehicle.WriteAllowlist
+import com.dika.car.WriteConstants
 import com.dika.app.voice.VoiceGate
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -464,7 +464,7 @@ class AgentToolsReadTest {
         // dev=1006 (driveMode) never leaves NORMAL for sand -- the real mode comes from the target fid.
         every { gate.vehicleSnapshot() } returns snapshot().copy(driveMode = 3)
         val helper = mockk<HelperClient>()
-        coEvery { helper.read(WriteAllowlist.DRIVE_MODE_DEV, WriteAllowlist.DRIVE_MODE_TARGET_FID, any()) } returns 5L
+        coEvery { helper.read(WriteConstants.DRIVE_MODE_DEV, WriteConstants.DRIVE_MODE_TARGET_FID, any()) } returns 5L
         val out = JSONObject(
             tools().also { it.injectHelperClient(helper) }.execute(AgentToolCall("1", "get_vehicle_state", "{}")),
         )
@@ -474,7 +474,7 @@ class AgentToolsReadTest {
     @Test fun `drive mode falls back to the dev 1006 mapping when the target read fails`() = runTest {
         every { gate.vehicleSnapshot() } returns snapshot().copy(driveMode = 4)
         val helper = mockk<HelperClient>()
-        coEvery { helper.read(WriteAllowlist.DRIVE_MODE_DEV, WriteAllowlist.DRIVE_MODE_TARGET_FID, any()) } throws RuntimeException("daemon down")
+        coEvery { helper.read(WriteConstants.DRIVE_MODE_DEV, WriteConstants.DRIVE_MODE_TARGET_FID, any()) } throws RuntimeException("daemon down")
         val out = JSONObject(
             tools().also { it.injectHelperClient(helper) }.execute(AgentToolCall("1", "get_vehicle_state", "{}")),
         )

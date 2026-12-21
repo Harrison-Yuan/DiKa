@@ -533,6 +533,8 @@ class LogRecorder internal constructor(
             "EcuFw:*",
             // Fault-code texts: which description tables were loaded for which car type.
             "DtcDesc:*", "CarAutoType:*",
+            // Car profile: which configuration block applied, was skipped or was rejected.
+            "CarProfile:*", "ProfileBlocks:*",
             // Split-screen wave: session/watchdog decisions, pill+picker overlay, widget tap.
             "SplitSessionMgr:*", "SplitOverlayCtrl:*", "SplitPillView:*",
             "WidgetController:*",
@@ -545,8 +547,12 @@ class LogRecorder internal constructor(
             // ADB restore on firmwares that close port 5555 at every reboot: one line per state,
             // plus the protocol client, which reports the TLS upgrade and the handshake outcome.
             "AdbRestore:*", "AdbProtocolClient:*",
-            // Window channel probe verdicts (percent family vs CTRL, #79/#64).
-            "WindowChannelRouter:*",
+            // Window channel probe verdicts (percent family vs CTRL, #79/#64) and the catalog
+            // address a window write was moved to — without the second tag a car whose catalog
+            // relocates the window fids leaves no trace of which fid the glass was told to move.
+            "WindowChannelRouter:*", "WriteAllowlist:*",
+            // Method-level window channel (#549/#552/#553): probe answer, detents and blind-pane writes.
+            "WindowMethodChannel:*",
             // Offline dictionary: load result, self-test and the per-phrase miss line.
             "NluParser:*",
             // Firmware fid catalog: where it came from and every address it moved.

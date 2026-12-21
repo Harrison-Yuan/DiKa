@@ -1,5 +1,6 @@
 package com.dika.app.data.autoservice
 
+import com.dika.app.data.nativestack.profileWithConstants
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,7 +45,7 @@ class AutoserviceClientImplTest {
     fun `getInt returns parsed value when ADB returns valid Parcel`() = runTest {
         val cmd = "service call autoservice 5 i32 1014 i32 1246777400"
         val adb = FakeAdb(responses = mapOf(cmd to parcelInt(91)))
-        val client = AutoserviceClientImpl(adb)
+        val client = AutoserviceClientImpl(adb, profileWithConstants())
 
         val result = client.getInt(dev = 1014, fid = 1246777400)
 
@@ -56,7 +57,7 @@ class AutoserviceClientImplTest {
     fun `getInt returns null when ADB returns sentinel 0xFFFF`() = runTest {
         val cmd = "service call autoservice 5 i32 1014 i32 99999"
         val adb = FakeAdb(responses = mapOf(cmd to parcelInt(0xFFFF)))
-        val client = AutoserviceClientImpl(adb)
+        val client = AutoserviceClientImpl(adb, profileWithConstants())
 
         assertNull(client.getInt(dev = 1014, fid = 99999))
     }
@@ -65,7 +66,7 @@ class AutoserviceClientImplTest {
     fun `getInt returns null when ADB returns -10011 wrong direction`() = runTest {
         val cmd = "service call autoservice 5 i32 1015 i32 12345"
         val adb = FakeAdb(responses = mapOf(cmd to parcelInt(-10011)))
-        val client = AutoserviceClientImpl(adb)
+        val client = AutoserviceClientImpl(adb, profileWithConstants())
 
         assertNull(client.getInt(dev = 1015, fid = 12345))
     }
@@ -74,7 +75,7 @@ class AutoserviceClientImplTest {
     fun `getInt returns null when ADB exec returns null`() = runTest {
         val cmd = "service call autoservice 5 i32 1014 i32 1246777400"
         val adb = FakeAdb(responses = emptyMap(), connected = false)
-        val client = AutoserviceClientImpl(adb)
+        val client = AutoserviceClientImpl(adb, profileWithConstants())
 
         assertNull(client.getInt(dev = 1014, fid = 1246777400))
         assertEquals(listOf(cmd), adb.calls)
@@ -85,7 +86,7 @@ class AutoserviceClientImplTest {
         // 91.0f as int bits = 0x42B60000 = 1119223808 — using a known float fid (LIFETIME_KWH).
         val cmd = "service call autoservice 7 i32 1014 i32 1032871984"
         val adb = FakeAdb(responses = mapOf(cmd to parcelFloat(0x42B60000.toInt())))
-        val client = AutoserviceClientImpl(adb)
+        val client = AutoserviceClientImpl(adb, profileWithConstants())
 
         assertEquals(91.0f, client.getFloat(dev = 1014, fid = 1032871984)!!, 0.001f)
     }
@@ -94,7 +95,7 @@ class AutoserviceClientImplTest {
     fun `getFloat returns null on -1f sentinel (0xBF800000)`() = runTest {
         val cmd = "service call autoservice 7 i32 1014 i32 1032871984"
         val adb = FakeAdb(responses = mapOf(cmd to parcelFloat(0xBF800000.toInt())))
-        val client = AutoserviceClientImpl(adb)
+        val client = AutoserviceClientImpl(adb, profileWithConstants())
 
         assertNull(client.getFloat(dev = 1014, fid = 1032871984))
     }
@@ -112,7 +113,7 @@ class AutoserviceClientImplTest {
             "service call autoservice 5 i32 1014 i32 1246765072" to parcelInt(21165),  // 2116.5 km
             "service call autoservice 7 i32 1001 i32 1128267816" to parcelFloat(0x41600000.toInt())  // 14.0f
         ))
-        val client = AutoserviceClientImpl(adb)
+        val client = AutoserviceClientImpl(adb, profileWithConstants())
 
         val snap = client.readBatterySnapshot()
 
@@ -134,7 +135,7 @@ class AutoserviceClientImplTest {
             "service call autoservice 5 i32 1014 i32 1246765072" to parcelInt(0x000FFFFF),
             "service call autoservice 7 i32 1001 i32 1128267816" to parcelFloat(0x41600000.toInt())
         ))
-        val client = AutoserviceClientImpl(adb)
+        val client = AutoserviceClientImpl(adb, profileWithConstants())
 
         val snap = client.readBatterySnapshot()
         assertNull(snap!!.lifetimeMileageKm)
@@ -143,7 +144,7 @@ class AutoserviceClientImplTest {
     @Test
     fun `readBatterySnapshot returns null when ADB not connected`() = runTest {
         val adb = FakeAdb(responses = emptyMap(), connected = false)
-        val client = AutoserviceClientImpl(adb)
+        val client = AutoserviceClientImpl(adb, profileWithConstants())
 
         assertNull(client.readBatterySnapshot())
     }
@@ -157,7 +158,7 @@ class AutoserviceClientImplTest {
             "service call autoservice 5 i32 1009 i32 -1442840491" to parcelInt(512),
             "service call autoservice 5 i32 1009 i32 -1728053169" to parcelInt(1)
         ))
-        val client = AutoserviceClientImpl(adb)
+        val client = AutoserviceClientImpl(adb, profileWithConstants())
 
         val snap = client.readChargingSnapshot()
 
@@ -171,7 +172,7 @@ class AutoserviceClientImplTest {
     @Test
     fun `isAvailable returns false when ADB not connected`() = runTest {
         val adb = FakeAdb(responses = emptyMap(), connected = false)
-        val client = AutoserviceClientImpl(adb)
+        val client = AutoserviceClientImpl(adb, profileWithConstants())
 
         assertEquals(false, client.isAvailable())
     }
@@ -180,7 +181,7 @@ class AutoserviceClientImplTest {
     fun `isAvailable returns true when ADB connected and SoH read succeeds via getInt`() = runTest {
         val cmd = "service call autoservice 5 i32 1014 i32 1145045032"
         val adb = FakeAdb(responses = mapOf(cmd to parcelInt(100)))
-        val client = AutoserviceClientImpl(adb)
+        val client = AutoserviceClientImpl(adb, profileWithConstants())
 
         assertEquals(true, client.isAvailable())
     }
@@ -189,7 +190,7 @@ class AutoserviceClientImplTest {
     fun `isAvailable returns false when SoH read returns sentinel`() = runTest {
         val cmd = "service call autoservice 5 i32 1014 i32 1145045032"
         val adb = FakeAdb(responses = mapOf(cmd to parcelInt(0xFFFF)))
-        val client = AutoserviceClientImpl(adb)
+        val client = AutoserviceClientImpl(adb, profileWithConstants())
 
         // Connected but SoH returns FEATURE_LINK_ERROR → all 3 fallback fids unavailable
         // (lifetime_kwh and SOC return null from exec since not in map) → false.
@@ -207,7 +208,7 @@ class AutoserviceClientImplTest {
             // lifetime_kwh float returns valid bits 0x44197A66 ≈ 612.6f → non-null → true
             "service call autoservice 7 i32 1014 i32 1032871984" to parcelFloat(0x44197A66)
         ))
-        val client = AutoserviceClientImpl(adb)
+        val client = AutoserviceClientImpl(adb, profileWithConstants())
 
         assertTrue(client.isAvailable())
     }
@@ -221,7 +222,7 @@ class AutoserviceClientImplTest {
             "service call autoservice 7 i32 1014 i32 1032871984" to parcelFloat(0xBF800000.toInt()),
             "service call autoservice 7 i32 1014 i32 1246777400" to parcelFloat(0xBF800000.toInt())
         ))
-        val client = AutoserviceClientImpl(adb)
+        val client = AutoserviceClientImpl(adb, profileWithConstants())
 
         assertFalse(client.isAvailable())
     }
@@ -242,7 +243,7 @@ class AutoserviceClientImplTest {
             f2Cmd to reply(lines[2]),
             tabCmd to "Result: Parcel(\t00000000 00000064   ....d...)"
         ))
-        val client = AutoserviceClientImpl(adb)
+        val client = AutoserviceClientImpl(adb, profileWithConstants())
 
         assertEquals(100, client.getInt(dev = 1014, fid = 1145045032))
         assertEquals(java.lang.Float.intBitsToFloat(0x44124667), client.getFloat(1014, 1032871984)!!, 0.01f)

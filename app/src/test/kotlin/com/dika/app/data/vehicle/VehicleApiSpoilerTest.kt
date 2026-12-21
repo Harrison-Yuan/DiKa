@@ -1,8 +1,11 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.local.dao.VehicleWriteLogDao
 import com.dika.app.data.local.entity.VehicleWriteLogEntity
+import com.dika.car.BuiltinWrites
+import com.dika.car.WritePolicy
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -14,7 +17,8 @@ import org.junit.Test
 /** dispatch() routes the spoiler up/down commands through the presence check and the status readback. */
 class VehicleApiSpoilerTest {
     private val helper: HelperClient = mockk()
-    private val allowlist = WriteAllowlist.loadProduction { "{}" }
+    private val writes = BuiltinWrites.loadProduction { "{}" }
+    private val profile = AppCarProfileSource().apply { publishWrites(writes) }
     private val seatStore = object : SeatChannelStore {
         override fun winner() = SeatChannel.UNKNOWN
         override fun setWinner(channel: SeatChannel) = Unit
@@ -35,9 +39,9 @@ class VehicleApiSpoilerTest {
     /** What the helper's own reader gives the last check for (dev, fid); not listed = the read fails. */
     private val lockedInts = mutableMapOf<Pair<Int, Int>, Int>()
     private val impl = VehicleApiImpl(
-        autoservice, helper, allowlist,
+        autoservice, helper,
         dao, seatStore, windowStore,
-    )
+        carProfile = profile)
 
     private fun verdictRow() = audit.single { it.error?.startsWith("verdict=") == true }
 
@@ -99,12 +103,12 @@ class VehicleApiSpoilerTest {
     }
 
     @Test fun `the auto mode entry is one value on the fid the voice assistant uses`() {
-        val entry = allowlist.find("spoiler_auto_on")!!
+        val entry = writes.find("spoiler_auto_on")!!
         assertEquals(listOf(1023, 1276182596, 1, 1), listOf(entry.dev, entry.writeFid, entry.valueMin, entry.valueMax))
         assertEquals(false, entry.validated)
-        assertEquals(false, WriteAllowlist.isBanned(1023, 1276182596))
+        assertEquals(false, WritePolicy.isBanned(1023, 1276182596))
         // The settings service's table names 0x4C110046 for the same switch; it stays closed.
-        assertTrue(WriteAllowlist.isBanned(1023, 1276182598))
+        assertTrue(WritePolicy.isBanned(1023, 1276182598))
     }
 
     @Test fun `no other auto mode value opens up, whatever the source`() {
@@ -116,9 +120,9 @@ class VehicleApiSpoilerTest {
               "auto_range": { "featureId": 1276182596, "deviceType": 1023, "valueMin": 1, "valueMax": 2 }
             }
         """.trimIndent()
-        val al = WriteAllowlist.loadProduction { fixture }
+        val al = BuiltinWrites.loadProduction { fixture }
         for (name in listOf("auto_any", "auto_zero", "auto_two", "auto_range")) assertEquals(name, null, al.find(name))
-        val values = al.allEntries().filter { it.dev == 1023 && it.writeFid == 1276182596 }.map { it.valueMin }
+        val values = al.entries.filter { it.dev == 1023 && it.writeFid == 1276182596 }.map { it.valueMin }
         assertEquals(listOf(1), values)
     }
 

@@ -1,5 +1,9 @@
 package com.dika.app.data.nativestack
 
+import com.dika.car.AddressTable
+import com.dika.car.FidAddress
+import com.dika.car.ReadTarget
+
 /** Shared inputs of the hybrid fid tests: the Tang DM 2021 catalog (#394) and its live answers. */
 internal object TangHybrid {
     const val MILEAGE_HEV = 1033220136
@@ -57,17 +61,22 @@ internal object TangHybrid {
     fun probe(answers: Map<Int, Int>): FidProbe = FidProbe { requests -> requests.map { answers[it.fid] } }
 
     /** The table the resolver is expected to produce on the Tang catalog, built by hand. */
-    fun table(): ResolvedFidTable {
+    fun table(): AddressTable {
         val catalogFid = mapOf(
             "mileageHevKm" to MILEAGE_HEV, "mileageEvKm" to MILEAGE_EV, "fuelPercent" to FUEL_PERCENT,
             "fuelRangeKm" to FUEL_RANGE, "fuelTotalL" to FUEL_TOTAL, "evRangeKm" to EV_RANGE,
         )
-        return ResolvedFidTable(
-            addresses = FidMap.hybrid.associate { entry ->
-                entry.field to FidAddress(entry.device, catalogFid[entry.field] ?: entry.fid)
+        return AddressTable(
+            targets = FidMap.hybrid.associate { entry ->
+                entry.field to ReadTarget(
+                    entry.field,
+                    FidAddress(entry.device, catalogFid[entry.field] ?: entry.fid),
+                    entry.transact,
+                    entry.scale,
+                )
             },
             notes = emptyList(),
-            source = "test tang",
+            origin = "test tang",
         )
     }
 }

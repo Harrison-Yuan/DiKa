@@ -3,6 +3,7 @@ package com.dika.app.data.vehicle
 import android.os.IBinder
 import android.os.IInterface
 import android.os.Parcel
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.helper.HelperBinderProtocol
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -44,7 +45,7 @@ class HelperClientGlobalSettingTest {
                 return true
             }
         }
-        val client = object : HelperClientImpl() { override fun resolveBinder(): IBinder = fake }
+        val client = object : HelperClientImpl(AppCarProfileSource()) { override fun resolveBinder(): IBinder = fake }
 
         val ok = client.putGlobalSetting("sentrymode_enabled_switch", 1)
         assertTrue(ok)

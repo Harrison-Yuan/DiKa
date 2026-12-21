@@ -9,6 +9,7 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import com.dika.app.car.AppCarProfileSource
 import com.dika.voice.agent.AgentToolCall
 import com.dika.app.agent.AgentTools
 import com.dika.app.agent.agentTools
@@ -411,7 +412,7 @@ class CarAuditReviewR2FixTest {
         prefs.setThemeMode(ThemeMode.DARK)
         setAppNightMode(Configuration.UI_MODE_NIGHT_NO)
 
-        val controller = ThemeModeController(app, prefs, newHelperClientReturningNull())
+        val controller = ThemeModeController(app, prefs, newHelperClientReturningNull(), AppCarProfileSource())
             .also { startedControllers += it }
         val scope = newScope()
         val observedDark = CopyOnWriteArrayList<Boolean>()
@@ -467,7 +468,7 @@ class CarAuditReviewR2FixTest {
         prefs.setThemeMode(ThemeMode.DARK)
         setAppNightMode(Configuration.UI_MODE_NIGHT_NO)
 
-        val controller = ThemeModeController(app, prefs, newHelperClientReturningNull())
+        val controller = ThemeModeController(app, prefs, newHelperClientReturningNull(), AppCarProfileSource())
             .also { startedControllers += it }
         val scope = newScope()
         try {

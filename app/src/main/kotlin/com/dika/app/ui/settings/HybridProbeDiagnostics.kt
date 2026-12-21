@@ -3,8 +3,8 @@ package com.dika.app.ui.settings
 import com.dika.app.data.autoservice.FidRegistry.TX_GET_FLOAT
 import com.dika.app.data.autoservice.FidRegistry.TX_GET_INT
 import com.dika.app.data.nativestack.FidMap
-import com.dika.app.data.nativestack.ResolvedFidTable
 import com.dika.app.data.vehicle.BatchReadItem
+import com.dika.car.AddressTable
 
 /**
  * READ-side probe of the ICE-side parameters for the diagnostic dump (#184).
@@ -50,7 +50,7 @@ internal object HybridProbeDiagnostics {
             ?: listOf("(unavailable)")
 
     /** The polled hybrid fields at the addresses [table] puts them on, in [FidMap.hybrid] order. */
-    fun tableItems(table: ResolvedFidTable): List<BatchReadItem> = FidMap.hybrid.map {
+    fun tableItems(table: AddressTable): List<BatchReadItem> = FidMap.hybrid.map {
         BatchReadItem(it.transact, table.device(it.field), table.fid(it.field))
     }
 
@@ -59,10 +59,10 @@ internal object HybridProbeDiagnostics {
      * (const, catalog, or rejected with the probe value and reason) and the raw word that
      * address answers now, read through [tableItems]; no `now=` when the read failed.
      */
-    fun formatTable(table: ResolvedFidTable, readings: List<Pair<Int, Int>>?): List<String> {
+    fun formatTable(table: AddressTable, readings: List<Pair<Int, Int>>?): List<String> {
         val notes = table.notes.associateBy { it.field }
         val now = FidMap.hybrid.withReadings(readings)?.toMap()
-        return listOf("hybrid table: source=${table.source} ${table.summary()}") + FidMap.hybrid.map { entry ->
+        return listOf("hybrid table: source=${table.origin} ${table.summary()}") + FidMap.hybrid.map { entry ->
             val address = table.address(entry.field)
             val note = notes[entry.field]?.render() ?: "${entry.field} dev=${address.device} fid=${address.fid}"
             val reading = now?.get(entry)?.let { (status, word) -> if (status == 0) " now=$word" else " now=(status=$status)" }

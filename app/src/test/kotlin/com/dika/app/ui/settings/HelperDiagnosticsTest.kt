@@ -1,5 +1,6 @@
 package com.dika.app.ui.settings
 
+import com.dika.app.data.nativestack.constantTable
 import com.dika.app.data.vehicle.HelperClient
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -12,18 +13,20 @@ import org.junit.Test
 
 /** The daemon dump sections share one budget; a section that hangs must not erase the others. */
 class HelperDiagnosticsTest {
-    private val seats = SeatsDiagnostics.batchItems().map { 0 to 1 }
+    /** The dump takes one address snapshot; these cases run on the compiled constants. */
+    private val table = constantTable()
+    private val seats = SeatsDiagnostics.batchItems(table).map { 0 to 1 }
     private val steering = SteeringHeatDiagnostics.batchItems().map { 0 to 1 }
     private val windows = WindowDiagnostics.batchItems().map { 0 to 2 }
     private val helper = mockk<HelperClient> {
         coEvery { isAlive() } returns true
-        coEvery { readBatch(SeatsDiagnostics.batchItems()) } returns seats
+        coEvery { readBatch(SeatsDiagnostics.batchItems(table)) } returns seats
     }
 
     @Test fun `a hanging steering heat batch still yields liveness and seats`() = runTest {
         coEvery { helper.readBatch(SteeringHeatDiagnostics.batchItems()) } coAnswers { awaitCancellation() }
         val diag = DiagnosticDumpWriter.collectHelperDiagnostics(
-            backgroundScope, helper, 3_000L, StandardTestDispatcher(testScheduler),
+            backgroundScope, helper, table, 3_000L, StandardTestDispatcher(testScheduler),
         )
         assertEquals(true, diag.alive)
         assertEquals(seats, diag.seats)
@@ -35,7 +38,7 @@ class HelperDiagnosticsTest {
         coEvery { helper.readBatch(SteeringHeatDiagnostics.batchItems()) } returns steering
         coEvery { helper.readBatch(WindowDiagnostics.batchItems()) } returns windows
         val diag = DiagnosticDumpWriter.collectHelperDiagnostics(
-            backgroundScope, helper, 3_000L, StandardTestDispatcher(testScheduler),
+            backgroundScope, helper, table, 3_000L, StandardTestDispatcher(testScheduler),
         )
         assertEquals(DiagnosticDumpWriter.HelperDiagnostics(true, seats, steering, windows), diag)
     }
@@ -44,7 +47,7 @@ class HelperDiagnosticsTest {
         coEvery { helper.readBatch(SteeringHeatDiagnostics.batchItems()) } returns steering
         coEvery { helper.readBatch(WindowDiagnostics.batchItems()) } coAnswers { awaitCancellation() }
         val diag = DiagnosticDumpWriter.collectHelperDiagnostics(
-            backgroundScope, helper, 3_000L, StandardTestDispatcher(testScheduler),
+            backgroundScope, helper, table, 3_000L, StandardTestDispatcher(testScheduler),
         )
         assertEquals(DiagnosticDumpWriter.HelperDiagnostics(true, seats, steering, null), diag)
     }

@@ -9,7 +9,6 @@ import android.util.Log
 import android.view.Surface
 import java.io.ByteArrayOutputStream
 import com.dika.app.data.autoservice.SentinelDecoder
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.diagnostics.DumpDiagnostics
 import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceArea
@@ -34,6 +33,7 @@ import com.dika.app.helper.push.readRecStatus
 import com.dika.app.helper.push.readStatusTable
 import com.dika.app.helper.push.writeRecStartRequest
 import com.dika.app.helper.push.writeSubscribeRequest
+import com.dika.car.CarProfileSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -825,7 +825,9 @@ interface HelperClient {
 
 @Singleton
 @Suppress("LargeClass") // every app call into the shell-uid daemon, one transaction each
-open class HelperClientImpl @Inject constructor() : HelperClient {
+open class HelperClientImpl @Inject constructor(
+    private val carProfile: CarProfileSource,
+) : HelperClient {
     private val mutex = Mutex()
     @Volatile private var cached: IBinder? = null
     /** Last transport reported by [noteSource] — kept so the log line is printed only on change. */
@@ -1629,8 +1631,8 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
         transactParsed(HelperBinderProtocol.TX_DIAG_JOB_STATUS, { }, parse = ::readFirmwareStatus)
 
     override suspend fun offWiperArm(armed: Boolean): Boolean {
-        val gear = FidAddresses.of("gear")
-        val speed = FidAddresses.of("speed")
+        val gear = carProfile.profile.read("gear").address
+        val speed = carProfile.profile.read("speed").address
         return transactParsed(
             HelperBinderProtocol.TX_OFF_WIPER_ARM,
             { p ->

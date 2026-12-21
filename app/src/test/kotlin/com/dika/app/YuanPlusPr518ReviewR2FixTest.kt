@@ -3,22 +3,22 @@ package com.dika.app
 import android.content.Context
 import android.os.Build
 import androidx.test.core.app.ApplicationProvider
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.nativestack.Decoder
-import com.dika.app.data.nativestack.FidAddress
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.nativestack.FidCatalog
 import com.dika.app.data.nativestack.FidCatalogCache
 import com.dika.app.data.nativestack.FidCatalogManager
 import com.dika.app.data.nativestack.FidEntry
 import com.dika.app.data.nativestack.FidMap
 import com.dika.app.data.nativestack.FidProbe
-import com.dika.app.data.nativestack.FidResolution
 import com.dika.app.data.nativestack.FidResolver
 import com.dika.app.data.vehicle.BatchReadItem
 import com.dika.app.data.vehicle.DumpFidsResult
 import com.dika.app.data.vehicle.FrontSeatHeatState
 import com.dika.app.data.vehicle.HelperClient
+import com.dika.car.AddressSource
+import com.dika.car.FidAddress
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
@@ -44,16 +44,17 @@ class YuanPlusPr518ReviewR2FixTest {
 
     private lateinit var ctx: Context
 
+    /** The car the manager publishes to; the assertions below read the very same instance back. */
+    private val profile = AppCarProfileSource()
+
     @Before
     fun setUp() {
         ctx = ApplicationProvider.getApplicationContext()
-        FidAddresses.resetToConstants()
         cacheFile().delete()
     }
 
     @After
     fun tearDown() {
-        FidAddresses.resetToConstants()
         cacheFile().delete()
     }
 
@@ -149,7 +150,7 @@ class YuanPlusPr518ReviewR2FixTest {
         assertEquals(FidMap.byField.getValue("tirePressFL").fid, outcome.table.fid("tirePressFL"))
         assertEquals(instrumentLf, outcome.table.address("otherSensor"))
         val note = outcome.table.notes.first { it.field == "tirePressFL" }
-        assertEquals(FidResolution.REJECTED, note.outcome)
+        assertEquals(AddressSource.REJECTED, note.source)
         assertEquals("collision", note.reason)
     }
 
@@ -179,11 +180,11 @@ class YuanPlusPr518ReviewR2FixTest {
             }
         }
 
-        FidCatalogManager(ctx, helper, silentAutoservice()).ensureResolved()
+        FidCatalogManager(ctx, helper, silentAutoservice(), profile).ensureResolved()
 
         assertEquals(3, helper.batchCalls)
-        assertEquals(1016, FidAddresses.device("tirePressFL"))
-        assertEquals(111111, FidAddresses.fid("tirePressFL"))
+        assertEquals(1016, profile.profile.reads.device("tirePressFL"))
+        assertEquals(111111, profile.profile.reads.fid("tirePressFL"))
     }
 
     // ─── R2-Y8: keep same-firmware older-schema cache until re-dump succeeds ───
@@ -211,7 +212,7 @@ class YuanPlusPr518ReviewR2FixTest {
         val failingHelper = object : HelperClient by mockk(relaxed = true) {
             override suspend fun dumpFids(): DumpFidsResult = DumpFidsResult.BinderAbsent
         }
-        FidCatalogManager(ctx, failingHelper, silentAutoservice()).ensureResolved()
+        FidCatalogManager(ctx, failingHelper, silentAutoservice(), profile).ensureResolved()
         val afterFailedDump = FidCatalogManager.readCachedCatalog(ctx)
         assertNotNull(
             "Same-firmware schema=1 cache must not be deleted before a fresh dump succeeds",

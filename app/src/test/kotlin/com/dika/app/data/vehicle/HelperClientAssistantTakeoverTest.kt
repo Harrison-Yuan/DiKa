@@ -3,6 +3,7 @@ package com.dika.app.data.vehicle
 import android.os.IBinder
 import android.os.IInterface
 import android.os.Parcel
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.helper.HelperBinderProtocol
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -47,7 +48,7 @@ class HelperClientAssistantTakeoverTest {
                 return true
             }
         }
-        val client = object : HelperClientImpl() { override fun resolveBinder(): IBinder = fake }
+        val client = object : HelperClientImpl(AppCarProfileSource()) { override fun resolveBinder(): IBinder = fake }
 
         assertTrue(client.killNativeAssistant())
         assertEquals(HelperBinderProtocol.TX_KILL_NATIVE_ASSISTANT, seenCode)
@@ -62,7 +63,7 @@ class HelperClientAssistantTakeoverTest {
                 return true
             }
         }
-        val client = object : HelperClientImpl() { override fun resolveBinder(): IBinder = fake }
+        val client = object : HelperClientImpl(AppCarProfileSource()) { override fun resolveBinder(): IBinder = fake }
 
         assertFalse(client.killNativeAssistant())
     }
@@ -71,7 +72,7 @@ class HelperClientAssistantTakeoverTest {
         val fake = object : FakeIBinder() {
             override fun transact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean = false
         }
-        val client = object : HelperClientImpl() { override fun resolveBinder(): IBinder = fake }
+        val client = object : HelperClientImpl(AppCarProfileSource()) { override fun resolveBinder(): IBinder = fake }
 
         assertFalse(client.killNativeAssistant())
         assertFalse(client.setAssistantGuard(HelperBinderProtocol.GUARD_ARM))
@@ -90,7 +91,7 @@ class HelperClientAssistantTakeoverTest {
                 return true
             }
         }
-        val client = object : HelperClientImpl() { override fun resolveBinder(): IBinder = fake }
+        val client = object : HelperClientImpl(AppCarProfileSource()) { override fun resolveBinder(): IBinder = fake }
 
         assertTrue(client.setAssistantGuard(HelperBinderProtocol.GUARD_ARM))
         assertTrue(client.setAssistantGuard(HelperBinderProtocol.GUARD_DISARM))

@@ -1,5 +1,7 @@
 package com.dika.app.data.nativestack
 
+import com.dika.car.AddressSource
+import com.dika.car.TpmsSourceStrategy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -50,7 +52,7 @@ class FidResolverTest {
         assertEquals(
             "only $STALE_BY_DESIGN and windowRRGen3 may move on Leopard 3",
             listOf(STALE_BY_DESIGN, "windowRRGen3").sorted(),
-            outcome.table.notes.filter { it.outcome != FidResolution.CONST }.map { it.field }.sorted(),
+            outcome.table.notes.filter { it.source != AddressSource.CONSTANT }.map { it.field }.sorted(),
         )
     }
 
@@ -130,7 +132,7 @@ class FidResolverTest {
         assertEquals(0, outcome.table.catalogCount)
         assertTrue(outcome.table.rejectedCount > 0)
         val note = outcome.table.notes.first { it.field == "soc" }
-        assertEquals(FidResolution.REJECTED, note.outcome)
+        assertEquals(AddressSource.REJECTED, note.source)
         assertEquals(FidMap.byField.getValue("soc").fid, outcome.table.fid("soc"))
     }
 
@@ -142,7 +144,7 @@ class FidResolverTest {
         }
         val outcome = FidResolver.resolve(FidMap.all, catalog("songplus"), outOfRange, "test")
         val note = outcome.table.notes.first { it.field == "insideTemp" }
-        assertEquals(FidResolution.REJECTED, note.outcome)
+        assertEquals(AddressSource.REJECTED, note.source)
         assertEquals("out of range", note.reason)
         assertEquals(FidMap.byField.getValue("insideTemp").fid, outcome.table.fid("insideTemp"))
     }
@@ -183,7 +185,7 @@ class FidResolverTest {
     @Test
     fun `an empty catalog is the same as no catalog`() = runTest {
         val outcome = FidResolver.resolve(FidMap.all, FidCatalog.EMPTY, alwaysPlausible, "test")
-        assertEquals(FidMap.all.size, outcome.table.constCount)
+        assertEquals(FidMap.all.size, outcome.table.constantCount)
         FidMap.all.forEach { assertEquals(it.fid, outcome.table.fid(it.field)) }
     }
 
@@ -237,7 +239,7 @@ class FidResolverTest {
         )
         val outcome = FidResolver.resolve(FidMap.all, catalog, alwaysPlausible, "test")
         val note = outcome.table.notes.first { it.field == "windowRR" }
-        assertEquals(FidResolution.CATALOG, note.outcome)
+        assertEquals(AddressSource.CATALOG, note.source)
         assertEquals(1267728408, outcome.table.fid("windowRR"))
     }
 
@@ -256,7 +258,7 @@ class FidResolverTest {
         )
         val moved = FidCatalog(mapOf("Statistic.ODO" to 200), mapOf("STATISTIC" to 1014))
         val outcome = FidResolver.resolve(entries, moved, FidProbe { requests -> requests.map { null } }, "test")
-        assertEquals(FidResolution.REJECTED, outcome.table.notes.first().outcome)
+        assertEquals(AddressSource.REJECTED, outcome.table.notes.first().source)
         assertEquals(100, outcome.table.fid("odo"))
         assertEquals(0.1, outcome.table.scale("odo"), 0.0)
     }
@@ -299,13 +301,13 @@ class FidResolverTest {
             assertEquals("device for $field", address.first, outcome.table.device(field))
             assertEquals("fid for $field", address.second, outcome.table.fid(field))
             val note = outcome.table.notes.first { it.field == field }
-            assertEquals("outcome for $field", FidResolution.CATALOG, note.outcome)
+            assertEquals("outcome for $field", AddressSource.CATALOG, note.source)
             assertEquals("symbol for $field", FidMap.byField.getValue(field).preferredSymbol, note.symbol)
         }
         // No other field may move on this catalog: the preference is scoped to the four tyres.
         assertEquals(
             listOf("tirePressFL", "tirePressFR", "tirePressRL", "tirePressRR"),
-            outcome.table.notes.filter { it.outcome != FidResolution.CONST }.map { it.field }.sorted(),
+            outcome.table.notes.filter { it.source != AddressSource.CONSTANT }.map { it.field }.sorted(),
         )
     }
 
@@ -331,8 +333,8 @@ class FidResolverTest {
                 assertEquals("$name moved $field", entry.fid, outcome.table.fid(field))
                 assertEquals(
                     "$name outcome for $field",
-                    FidResolution.CONST,
-                    outcome.table.notes.first { it.field == field }.outcome,
+                    AddressSource.CONSTANT,
+                    outcome.table.notes.first { it.field == field }.source,
                 )
             }
         }
@@ -355,7 +357,7 @@ class FidResolverTest {
             assertEquals("device for $field", entry.device, outcome.table.device(field))
             assertEquals("fid for $field", entry.fid, outcome.table.fid(field))
             val note = outcome.table.notes.first { it.field == field }
-            assertEquals("outcome for $field", FidResolution.REJECTED, note.outcome)
+            assertEquals("outcome for $field", AddressSource.REJECTED, note.source)
             assertEquals("reason for $field", "no answer", note.reason)
         }
     }
@@ -378,8 +380,8 @@ class FidResolverTest {
             assertEquals("fid for $field", entry.fid, outcome.table.fid(field))
             assertEquals(
                 "outcome for $field",
-                FidResolution.CONST,
-                outcome.table.notes.first { it.field == field }.outcome,
+                AddressSource.CONSTANT,
+                outcome.table.notes.first { it.field == field }.source,
             )
         }
     }
@@ -402,7 +404,7 @@ class FidResolverTest {
         assertEquals(entry.device, outcome.table.device("tirePressFL"))
         assertEquals(entry.fid, outcome.table.fid("tirePressFL"))
         val note = outcome.table.notes.first { it.field == "tirePressFL" }
-        assertEquals(FidResolution.REJECTED, note.outcome)
+        assertEquals(AddressSource.REJECTED, note.source)
         assertEquals("out of range", note.reason)
     }
 
@@ -420,7 +422,7 @@ class FidResolverTest {
                 assertEquals("device for $field ($sample)", 1016, outcome.table.device(field))
                 assertEquals("fid for $field ($sample)", entry.fid, outcome.table.fid(field))
                 val note = outcome.table.notes.first { it.field == field }
-                assertEquals("outcome for $field ($sample)", FidResolution.REJECTED, note.outcome)
+                assertEquals("outcome for $field ($sample)", AddressSource.REJECTED, note.source)
                 assertEquals("reason for $field ($sample)", "out of range", note.reason)
             }
         }
@@ -436,7 +438,7 @@ class FidResolverTest {
             assertEquals("device for $field", 1016, outcome.table.device(field))
             assertEquals("fid for $field", entry.fid, outcome.table.fid(field))
             val note = outcome.table.notes.first { it.field == field }
-            assertEquals("outcome for $field", FidResolution.REJECTED, note.outcome)
+            assertEquals("outcome for $field", AddressSource.REJECTED, note.source)
             assertEquals("reason for $field", "out of range", note.reason)
         }
     }
@@ -450,7 +452,7 @@ class FidResolverTest {
             val outcome = FidResolver.resolve(FidMap.all, yuanPlus, probe, "test")
             fields.forEach { field ->
                 val note = outcome.table.notes.first { it.field == field }
-                assertEquals("outcome for $field at $rejectedValue", FidResolution.REJECTED, note.outcome)
+                assertEquals("outcome for $field at $rejectedValue", AddressSource.REJECTED, note.source)
                 assertEquals("reason for $field at $rejectedValue", "out of range", note.reason)
             }
         }
@@ -459,7 +461,7 @@ class FidResolverTest {
             val outcome = FidResolver.resolve(FidMap.all, yuanPlus, probe, "test")
             fields.forEach { field ->
                 val note = outcome.table.notes.first { it.field == field }
-                assertEquals("outcome for $field at $acceptedValue", FidResolution.CATALOG, note.outcome)
+                assertEquals("outcome for $field at $acceptedValue", AddressSource.CATALOG, note.source)
                 assertEquals("device for $field at $acceptedValue", 1007, outcome.table.device(field))
             }
         }
@@ -486,7 +488,7 @@ class FidResolverTest {
                 assertEquals("device for $field", 1016, outcome.table.device(field))
                 assertEquals("fid for $field", entry.fid, outcome.table.fid(field))
                 val note = outcome.table.notes.first { it.field == field }
-                assertEquals("outcome for $field", FidResolution.CONST, note.outcome)
+                assertEquals("outcome for $field", AddressSource.CONSTANT, note.source)
             }
         }
 
@@ -519,7 +521,7 @@ class FidResolverTest {
             assertEquals("device for $field", 1007, outcome.table.device(field))
             assertEquals("fid for $field", expectedFid, outcome.table.fid(field))
             val note = outcome.table.notes.first { it.field == field }
-            assertEquals("outcome for $field", FidResolution.CATALOG, note.outcome)
+            assertEquals("outcome for $field", AddressSource.CATALOG, note.source)
         }
     }
 
@@ -549,9 +551,74 @@ class FidResolverTest {
             assertEquals(1016, outcome.table.device("tirePressFL"))
             assertEquals(111111, outcome.table.fid("tirePressFL"))
             val note = outcome.table.notes.first { it.field == "tirePressFL" }
-            assertEquals(FidResolution.CATALOG, note.outcome)
+            assertEquals(AddressSource.CATALOG, note.source)
             assertEquals("Tyre.TYRE_PRESSURE_VALUE_LEFT_FRONT", note.symbol)
         }
+
+    @Test
+    fun `withTpmsSource swaps tyre primary and fallback for INSTRUMENT_PREFERRED and drops them for UNAVAILABLE`() {
+        val swapped = FidResolver.withTpmsSource(FidMap.all, TpmsSourceStrategy.INSTRUMENT_PREFERRED)
+        val fl = swapped.first { it.field == "tirePressFL" }
+        val original = FidMap.byField.getValue("tirePressFL")
+        assertEquals(original.preferredSymbol, fl.symbol)
+        assertEquals(original.symbol, fl.preferredSymbol)
+        assertEquals(FidMap.byField.getValue("speed"), swapped.first { it.field == "speed" })
+
+        val dropped = FidResolver.withTpmsSource(FidMap.all, TpmsSourceStrategy.UNAVAILABLE)
+        assertTrue(dropped.none { it.field.startsWith("tirePress") })
+        assertTrue(dropped.any { it.field == "speed" })
+    }
+
+    @Test
+    fun `INSTRUMENT_PREFERRED resolves the Instrument source as primary`() = runTest {
+        val catalog = FidCatalog(
+            mapOf(
+                "Tyre.TYRE_PRESSURE_VALUE_LEFT_FRONT" to -1728052956,
+                "Tyre.TYRE_PRESSURE_VALUE_RIGHT_FRONT" to -1728052952,
+                "Tyre.TYRE_PRESSURE_VALUE_LEFT_REAR" to -1728052948,
+                "Tyre.TYRE_PRESSURE_VALUE_RIGHT_REAR" to -1728052944,
+                "Instrument.INSTRUMENT_2IN1_LF_TYRE_PRESSURE" to 1246781456,
+                "Instrument.INSTRUMENT_2IN1_RF_TYRE_PRESSURE" to 1246781468,
+                "Instrument.INSTRUMENT_2IN1_LB_TYRE_PRESSURE" to 1246781480,
+                "Instrument.INSTRUMENT_2IN1_RB_TYRE_PRESSURE" to 1246781492,
+            ),
+            mapOf("TYRE" to 1016, "INSTRUMENT" to 1007),
+        )
+        val probe = FidProbe { requests -> requests.map { request -> if (request.device == 1007) 250 else 240 } }
+        val entries = FidResolver.withTpmsSource(FidMap.all, TpmsSourceStrategy.INSTRUMENT_PREFERRED)
+        val outcome = FidResolver.resolve(entries, catalog, probe, "test")
+
+        assertEquals(1007, outcome.table.device("tirePressFL"))
+        assertEquals(1246781456, outcome.table.fid("tirePressFL"))
+        val note = outcome.table.notes.first { it.field == "tirePressFL" }
+        assertEquals(AddressSource.CATALOG, note.source)
+        assertEquals(FidMap.byField.getValue("tirePressFL").preferredSymbol, note.symbol)
+    }
+
+    @Test
+    fun `the strict envelope follows the Instrument symbol when it is primary`() = runTest {
+        val catalog = FidCatalog(
+            mapOf(
+                "Tyre.TYRE_PRESSURE_VALUE_LEFT_FRONT" to -1728052956,
+                "Tyre.TYRE_PRESSURE_VALUE_RIGHT_FRONT" to -1728052952,
+                "Tyre.TYRE_PRESSURE_VALUE_LEFT_REAR" to -1728052948,
+                "Tyre.TYRE_PRESSURE_VALUE_RIGHT_REAR" to -1728052944,
+                "Instrument.INSTRUMENT_2IN1_LF_TYRE_PRESSURE" to 1246781456,
+                "Instrument.INSTRUMENT_2IN1_RF_TYRE_PRESSURE" to 1246781468,
+                "Instrument.INSTRUMENT_2IN1_LB_TYRE_PRESSURE" to 1246781480,
+                "Instrument.INSTRUMENT_2IN1_RB_TYRE_PRESSURE" to 1246781492,
+            ),
+            mapOf("TYRE" to 1016, "INSTRUMENT" to 1007),
+        )
+        // 24 is a decibar reading: valid as kPa by the normal envelope, rejected for Instrument.
+        val probe = FidProbe { requests -> requests.map { request -> if (request.device == 1007) 24 else 240 } }
+        val entries = FidResolver.withTpmsSource(FidMap.all, TpmsSourceStrategy.INSTRUMENT_PREFERRED)
+        val outcome = FidResolver.resolve(entries, catalog, probe, "test")
+
+        val note = outcome.table.notes.first { it.field == "tirePressFL" }
+        assertEquals(AddressSource.REJECTED, note.source)
+        assertEquals("out of range", note.reason)
+    }
 
     private companion object {
         const val STALE_BY_DESIGN = "chargeBatteryVolt"

@@ -4,6 +4,7 @@ import com.dika.app.data.autoservice.FidRegistry.TX_GET_FLOAT
 import com.dika.app.data.autoservice.FidRegistry.TX_GET_INT
 import com.dika.app.data.remote.DiParsData
 import com.dika.app.data.vehicle.BatchReadItem
+import com.dika.car.FidAddress
 
 /**
  * #429: on some DiLink 5 cars the float read of the battery current answers -1.0 while its push

@@ -3,11 +3,11 @@ package com.dika.app.data.push
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.nativestack.BatchMode
 import com.dika.app.data.nativestack.BatchReadGate
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.nativestack.FidEntry
 import com.dika.app.data.nativestack.FidMap
 import com.dika.app.data.nativestack.NativeParsReader
 import com.dika.app.data.nativestack.kindMonitor
+import com.dika.app.data.nativestack.profileWithConstants
 import com.dika.app.data.remote.DiParsData
 import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.data.vehicle.HelperClient
@@ -49,16 +49,17 @@ class PollPushParityTest {
     private val settings = mockk<SettingsRepository>().also { coEvery { it.getBatteryCapacity() } returns 72.9 }
     private val gate = mockk<BatchReadGate>().also { coEvery { it.mode() } returns BatchMode.OFF }
     private val helper = mockk<HelperClient>()
+    private val source = profileWithConstants()
 
     /** The poll snapshot when exactly [answers] (field to raw sample) answer, nothing else. */
     private suspend fun poll(answers: Map<String, Number>): DiParsData {
         byAddress.clear()
         for ((field, raw) in answers) {
-            val a = FidAddresses.of(field)
+            val a = source.profile.read(field).address
             byAddress[a.device to a.fid] = raw
         }
         // A fresh reader per poll: driveMode is held between polls, which would leak samples.
-        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor())
+        val reader = NativeParsReader(auto, settings, helper, gate, kindMonitor(), source)
         return checkNotNull(reader.fetch()) { "fetch() returned null for $answers" }
             .also { clearMocks(auto, settings, gate, helper, answers = false) }
     }
@@ -69,9 +70,9 @@ class PollPushParityTest {
     /** Push of one sample over the baseline; tx 7 carries the float as a double, tx 5 the int. */
     private fun push(b: DiParsData, entry: FidEntry, sample: Number): DiParsData? =
         if (entry.transact == 7) {
-            FidPushApplier.apply(b, entry.field, 0, (sample as Float).toDouble())
+            FidPushApplier.apply(b, source.profile, entry.field, 0, (sample as Float).toDouble())
         } else {
-            FidPushApplier.apply(b, entry.field, sample as Int, 0.0)
+            FidPushApplier.apply(b, source.profile, entry.field, sample as Int, 0.0)
         }
 
     private data class Result(val p: DiParsData, val q: DiParsData?)

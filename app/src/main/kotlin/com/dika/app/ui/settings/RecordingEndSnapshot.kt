@@ -1,10 +1,12 @@
 package com.dika.app.ui.settings
 
 import android.content.Context
+import com.dika.app.car.CarProfileFormat
 import com.dika.app.cluster.ClusterProjectionManager
 import com.dika.app.cluster.SteeringWheelKeyService
 import com.dika.app.data.automation.AutomationEngine
 import com.dika.app.data.push.FidPushChannel
+import com.dika.car.CarProfileSource
 import com.dika.app.diagnostics.EndSnapshotSource
 import com.dika.app.helper.push.FID_PUSH_OK
 import com.dika.app.hud.HudController
@@ -36,11 +38,15 @@ class RecordingEndSnapshot @Inject constructor(
     private val automationEngine: AutomationEngine,
     private val splitJournal: SplitJournal,
     private val fidPushChannel: FidPushChannel,
+    private val carProfile: CarProfileSource,
 ) : EndSnapshotSource {
 
     override suspend fun lines(sinceMs: Long): List<String> {
         val out = mutableListOf<String>()
         out += "timestamp: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}"
+        // The profile as it stands at the end: a strategy resolved mid-recording (e.g. the poll
+        // pinning hvCurrent, or a late block match) shows up here against the header's snapshot.
+        part(out, "car profile") { CarProfileFormat.dumpLines(carProfile.profile) }
         part(out, "hud") {
             val diag = hudController.counters()
             val cluster = hudController.amapCluster

@@ -1,5 +1,6 @@
 package com.dika.app.ui.settings
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.voice.core.VoiceSettingsKeys
 
 import com.dika.voice.session.VoiceJournal
@@ -290,6 +291,8 @@ class SettingsViewModelTest {
         llmConnectionResolver: LlmConnectionResolver? = null,
         voiceJournal: com.dika.voice.session.VoiceJournal = com.dika.voice.session.VoiceJournal(),
         continuousAsr: com.dika.voice.asr.ContinuousAsr? = null,
+        windowMethodChannel: com.dika.app.data.vehicle.WindowMethodChannel? = null,
+        carProfileSource: AppCarProfileSource = AppCarProfileSource(),
     ): SettingsViewModel {
         val ctx: Context = ApplicationProvider.getApplicationContext()
 
@@ -380,7 +383,6 @@ class SettingsViewModelTest {
             ),
             cloudOverWifiManager = cloudOverWifiManager,
             fidCatalogManager = mockk(relaxed = true),
-            writeAllowlist = com.dika.app.data.vehicle.WriteAllowlist.EMPTY,
             ruleDao = ruleDao,
             automationEngine = automationEngine,
             voiceJournal = voiceJournal,
@@ -390,6 +392,8 @@ class SettingsViewModelTest {
             clusterMusicBridge = clusterMusicBridge,
             vehicleWriteLogDao = vehicleWriteLogDao,
             vehicleKindMonitor = vehicleKindMonitor,
+            carAutoTypeReader = com.dika.app.data.dtc.CarAutoTypeReader(helperClient, carProfileSource),
+            carProfile = carProfileSource,
         )
         return SettingsViewModel(
             appContext = ctx,
@@ -430,11 +434,45 @@ class SettingsViewModelTest {
             appStrings = com.dika.app.util.AppStrings(ctx),
             vehicleKindMonitor = vehicleKindMonitor,
             llmConnectionCheck = LlmConnectionCheck(resolvedLlmConnectionResolver, openRouterClient, settingsRepo),
+            windowMethod = windowMethodChannel,
+            carProfile = carProfileSource,
             voiceSettings = com.dika.app.data.settings.voiceSettingsRepositoryOf(ctx),
         )
     }
 
     // --- Tests ---
+
+    @Test
+    fun `window method switch follows a profile that selects METHOD_AREA`() = runTest {
+        val store = object : com.dika.app.data.vehicle.WindowChannelStore {
+            override fun winner() = com.dika.app.data.vehicle.WindowChannel.UNKNOWN
+            override fun setWinner(channel: com.dika.app.data.vehicle.WindowChannel) = Unit
+            override fun ctrlCandidateAtMs() = 0L
+            override fun setCtrlCandidateAtMs(ts: Long) = Unit
+            override fun methodChannelEnabled() = false
+        }
+        val block = com.dika.car.ProfileOverride.parse(
+            """{ "id": "method", "match": { "autoTypes": [90] }, "strategies": { "windows": "METHOD_AREA" } }""",
+        )
+        val profile = AppCarProfileSource(
+            com.dika.car.WriteTable.EMPTY,
+            com.dika.car.ProfileBlocks.Loaded(listOf(block), emptyList()),
+        )
+        val channel = com.dika.app.data.vehicle.WindowMethodChannel(
+            mockk(relaxed = true), { null }, store,
+            strategy = { profile.profile.strategies.windows },
+        )
+        val vm = buildViewModel(windowMethodChannel = channel, carProfileSource = profile)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.windowMethodFromProfile.value)
+        assertFalse(vm.windowMethodOn.value)
+
+        profile.publishAutoType(90)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.windowMethodFromProfile.value)
+        assertTrue(vm.windowMethodOn.value)
+    }
 
     @Test
     fun `setFontScale writes through to LocalePreferences and updates the flow`() = runTest {

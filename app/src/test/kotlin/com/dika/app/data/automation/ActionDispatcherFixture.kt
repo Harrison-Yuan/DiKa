@@ -1,11 +1,13 @@
 package com.dika.app.data.automation
 
 import android.content.Context
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.cluster.ClusterVoiceControl
 import com.dika.app.data.vehicle.HelperClient
 import com.dika.app.data.vehicle.VehicleApi
 import com.dika.app.split.SplitSessionManager
 import com.dika.app.util.AppStrings
+import com.dika.car.CarProfileSource
 import com.dika.voice.input.MediaDuck
 import com.dika.app.voice.VoiceAutomationActions
 import io.mockk.mockk
@@ -27,7 +29,8 @@ fun testDispatcher(
     mediaDuck: MediaDuck = mockk(relaxed = true),
     splitSessionManager: SplitSessionManager = mockk(relaxed = true),
     appStrings: AppStrings = mockk(relaxed = true),
+    carProfile: CarProfileSource = AppCarProfileSource(),
 ) = ActionDispatcher(
     vehicleApi, helper, context, dagger.Lazy { voiceActions }, clusterVoiceControl,
-    mediaDuck, splitSessionManager, appStrings,
+    mediaDuck, splitSessionManager, appStrings, carProfile,
 )

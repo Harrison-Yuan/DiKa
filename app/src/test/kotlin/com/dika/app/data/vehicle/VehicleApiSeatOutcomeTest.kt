@@ -1,8 +1,11 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.local.dao.VehicleWriteLogDao
 import com.dika.app.data.local.entity.VehicleWriteLogEntity
+import com.dika.car.BuiltinWrites
+import com.dika.car.WriteTable
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -16,9 +19,8 @@ class VehicleApiSeatOutcomeTest {
     private val autoservice: AutoserviceClient = mockk(relaxed = true)
     private val helper: HelperClient = mockk()
     private val writeLogDao: VehicleWriteLogDao = mockk(relaxed = true)
-    private val allowlist = WriteAllowlist(
-        WriteAllowlist.LIVE_VALIDATED.associateBy { it.actionName.lowercase() }
-    )
+    private val writes = WriteTable.build(BuiltinWrites.LIVE_VALIDATED)
+    private val profile = AppCarProfileSource().apply { publishWrites(writes) }
     private val seatStore = object : SeatChannelStore {
         override fun winner() = SeatChannel.UNKNOWN
         override fun setWinner(channel: SeatChannel) {}
@@ -32,16 +34,16 @@ class VehicleApiSeatOutcomeTest {
         override fun ctrlCandidateAtMs() = 0L
         override fun setCtrlCandidateAtMs(ts: Long) {}
     }
-    private val impl = VehicleApiImpl(autoservice, helper, allowlist, writeLogDao, seatStore, windowStore)
+    private val impl = VehicleApiImpl(autoservice, helper, writeLogDao, seatStore, windowStore, carProfile = profile)
 
     @Test fun `doWriteOutcome maps status 1 to REAL`() = runTest {
-        val e = allowlist.find("driver_seat_vent_switch")!!
+        val e = writes.find("driver_seat_vent_switch")!!
         coEvery { helper.writeStatus(e.dev, e.writeFid, 1) } returns 1
         assertEquals(WriteOutcome.REAL, impl.doWriteOutcome("driver_seat_vent_switch", 1))
     }
 
     @Test fun `doWriteOutcome maps status -10011 to PERMANENT_DENIED`() = runTest {
-        val e = allowlist.find("driver_seat_vent_switch")!!
+        val e = writes.find("driver_seat_vent_switch")!!
         coEvery { helper.writeStatus(e.dev, e.writeFid, 1) } returns -10011
         assertEquals(WriteOutcome.PERMANENT_DENIED, impl.doWriteOutcome("driver_seat_vent_switch", 1))
     }
@@ -53,7 +55,7 @@ class VehicleApiSeatOutcomeTest {
     // NOOP (never REAL) AND the audit row must record ok=false (persisted status=-1),
     // so no doWriteOutcome caller can ever observe a no-op write as a hard success.
     @Test fun `doWriteOutcome maps status 0 to NOOP for a validated entry and logs ok=false`() = runTest {
-        val e = allowlist.find("driver_seat_vent_switch")!!
+        val e = writes.find("driver_seat_vent_switch")!!
         assertTrue("this guard is only meaningful for a validated entry", e.validated)
         coEvery { helper.writeStatus(e.dev, e.writeFid, 1) } returns 0
         val insertions = mutableListOf<VehicleWriteLogEntity>()
@@ -66,7 +68,7 @@ class VehicleApiSeatOutcomeTest {
         assertTrue(outcomeRow.validated)
     }
 
-    @Test fun `doWriteOutcome on allowlist miss is TRANSIENT and skips helper`() = runTest {
+    @Test fun `doWriteOutcome on write-table miss is TRANSIENT and skips helper`() = runTest {
         assertEquals(WriteOutcome.TRANSIENT, impl.doWriteOutcome("no_such_action", 1))
     }
 
@@ -78,7 +80,7 @@ class VehicleApiSeatOutcomeTest {
     // ── readSeatStatus: the verifier's only evidence, so a sentinel must read as
     //    "no evidence" (null) — two of them in a row would push a healthy car to the fallback. ──
 
-    private fun statusFid(group: SeatGroup) = WriteAllowlist.SEAT_STATUS_FIDS.getValue(group)
+    private fun statusFid(group: SeatGroup) = SeatGroup.STATUS_FIDS.getValue(group)
 
     @Test fun `readSeatStatus passes a real status value through`() = runTest {
         coEvery { helper.read(1000, statusFid(SeatGroup.DRIVER_VENT), 5) } returns 1L

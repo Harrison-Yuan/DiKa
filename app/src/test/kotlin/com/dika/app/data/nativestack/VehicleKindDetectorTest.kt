@@ -134,7 +134,7 @@ class VehicleKindDetectorTest {
 
     @Test fun `two hybrid reads 10 s apart persist the kind and its evidence`() = runTest {
         val store = Store()
-        val monitor = VehicleKindMonitor(store.settings, helperAnswering(hybridReply, hybridReply))
+        val monitor = VehicleKindMonitor(store.settings, helperAnswering(hybridReply, hybridReply), profileWithConstants())
 
         monitor.onServiceStart(0L)
         assertEquals(VehicleKind.UNKNOWN, monitor.kind.value)
@@ -154,7 +154,7 @@ class VehicleKindDetectorTest {
         val store = Store()
         store.values[SettingsRepository.KEY_VEHICLE_KIND] = "HYBRID"
         val helper = mockk<HelperClient>()
-        val monitor = VehicleKindMonitor(store.settings, helper)
+        val monitor = VehicleKindMonitor(store.settings, helper, profileWithConstants())
 
         monitor.awaitCache()
 
@@ -165,7 +165,9 @@ class VehicleKindDetectorTest {
     @Test fun `failed reads after a confirmation keep the cached kind`() = runTest {
         val store = Store()
         store.values[SettingsRepository.KEY_VEHICLE_KIND] = "HYBRID"
-        val monitor = VehicleKindMonitor(store.settings, helperAnswering(null, listOf(-998 to 0, -998 to 0, -998 to 0)))
+        val monitor = VehicleKindMonitor(
+            store.settings, helperAnswering(null, listOf(-998 to 0, -998 to 0, -998 to 0)), profileWithConstants(),
+        )
 
         monitor.onServiceStart(0L)
         assertTrue(monitor.claimProbe(10_000L))
@@ -181,7 +183,7 @@ class VehicleKindDetectorTest {
         val store = Store()
         val helper = mockk<HelperClient>()
         coEvery { helper.readBatch(any()) } returns null
-        val monitor = VehicleKindMonitor(store.settings, helper)
+        val monitor = VehicleKindMonitor(store.settings, helper, profileWithConstants())
 
         monitor.onServiceStart(0L)
         for (i in 1 until VehicleKindMonitor.MAX_ATTEMPTS) {
@@ -209,7 +211,7 @@ class VehicleKindDetectorTest {
         coEvery { helper.readBatch(capture(items)) } returns null
         coEvery { auto.isAvailable() } returns false
 
-        NativeParsReader(auto, settings, helper, gate, kindMonitor()).fetch()
+        NativeParsReader(auto, settings, helper, gate, kindMonitor(), profileWithConstants()).fetch()
 
         assertEquals(EV_POLL_BATCH_SIZE, items.captured.size)
     }

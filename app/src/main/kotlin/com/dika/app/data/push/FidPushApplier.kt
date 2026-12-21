@@ -1,13 +1,15 @@
 package com.dika.app.data.push
 
 import com.dika.app.data.nativestack.Decoder
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.nativestack.FidEntry
 import com.dika.app.data.nativestack.FidMap
 import com.dika.app.data.nativestack.FieldGuards
 import com.dika.app.data.nativestack.HvCurrent
 import com.dika.app.data.nativestack.ParamDecoder
 import com.dika.app.data.remote.DiParsData
+import com.dika.car.AddressTable
+import com.dika.car.CarProfile
+import com.dika.car.HvCurrentStrategy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
@@ -32,16 +34,23 @@ object FidPushApplier {
     /**
      * Returns the patched snapshot, or null when the field is not patched from push or the value
      * did not survive its decoder or guard (sentinel, out of range) — in both cases the poll stays
-     * the last word.
+     * the last word. [profile] is the car snapshot the value is decoded against: its reads give
+     * the address/scale, its strategies the hvCurrent encoding.
      */
-    fun apply(data: DiParsData, field: String, intValue: Int, doubleValue: Double): DiParsData? {
+    fun apply(data: DiParsData, profile: CarProfile, field: String, intValue: Int, doubleValue: Double): DiParsData? {
         val entry = FidMap.byField[field] ?: return null
+        val table = profile.reads
+        // A field the car's profile does not carry cannot be attributed to this event: an
+        // override block that removes a read leaves no address or scale for it, and decoding
+        // against the static FidMap constants would push a value read from one address onto a
+        // field this firmware answers somewhere else. The poll stays the last word instead.
+        if (!table.supports(field)) return null
         INT_SETTERS[field]?.let { setter ->
             val value = decodeInt(entry, intValue) ?: return null
             return setter(data, value)
         }
         DOUBLE_SETTERS[field]?.let { setter ->
-            val value = decodeDouble(entry, intValue, doubleValue) ?: return null
+            val value = decodeDouble(entry, table, profile.strategies.hvCurrent, intValue, doubleValue) ?: return null
             return setter(data, value)
         }
         return null
@@ -54,6 +63,7 @@ object FidPushApplier {
      */
     fun patch(
         flow: MutableStateFlow<DiParsData?>,
+        profile: CarProfile,
         field: String,
         intValue: Int,
         doubleValue: Double,
@@ -64,7 +74,7 @@ object FidPushApplier {
             if (current == null) {
                 current
             } else {
-                apply(current, field, intValue, doubleValue)?.also { applied = true } ?: current
+                apply(current, profile, field, intValue, doubleValue)?.also { applied = true } ?: current
             }
         }
         return applied
@@ -81,9 +91,15 @@ object FidPushApplier {
      * that decode to a double are INT_SCALED, and their scale is the one in force for the
      * address the subscription was built from.
      */
-    private fun decodeDouble(entry: FidEntry, rawInt: Int, doubleValue: Double): Double? {
+    private fun decodeDouble(
+        entry: FidEntry,
+        table: AddressTable,
+        hvCurrentStrategy: HvCurrentStrategy,
+        rawInt: Int,
+        doubleValue: Double,
+    ): Double? {
         val decoded = when {
-            entry.field == "hvCurrent" && HvCurrent.intMode ->
+            entry.field == "hvCurrent" && hvCurrentStrategy == HvCurrentStrategy.CAN_INT ->
                 HvCurrent.fromCanInt(rawInt)?.toDouble()
             entry.transact == 7 ->
                 ParamDecoder.decodeFloat(
@@ -91,7 +107,7 @@ object FidPushApplier {
                     entry.decoder,
                 )
             entry.decoder == Decoder.INT_SCALED ->
-                ParamDecoder.decodeScaled(rawInt, FidAddresses.scale(entry.field))
+                ParamDecoder.decodeScaled(rawInt, table.scale(entry.field))
             else -> null
         }
         return decoded?.let { FieldGuards.double(entry.field, it) }

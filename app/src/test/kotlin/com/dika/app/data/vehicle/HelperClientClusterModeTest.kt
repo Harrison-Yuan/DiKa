@@ -3,6 +3,7 @@ package com.dika.app.data.vehicle
 import android.os.IBinder
 import android.os.IInterface
 import android.os.Parcel
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.helper.HelperBinderProtocol
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -43,7 +44,7 @@ class HelperClientClusterModeTest {
                 return true
             }
         }
-        val client = object : HelperClientImpl() { override fun resolveBinder(): IBinder = fake }
+        val client = object : HelperClientImpl(AppCarProfileSource()) { override fun resolveBinder(): IBinder = fake }
 
         val ok = client.setClusterContainerMode(true)
         assertTrue(ok)
@@ -63,7 +64,7 @@ class HelperClientClusterModeTest {
                 return true
             }
         }
-        val client = object : HelperClientImpl() { override fun resolveBinder(): IBinder = fake }
+        val client = object : HelperClientImpl(AppCarProfileSource()) { override fun resolveBinder(): IBinder = fake }
 
         val result = client.setClusterContainerMode(false)
         assertFalse(result)

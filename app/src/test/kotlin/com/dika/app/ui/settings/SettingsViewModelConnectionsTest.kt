@@ -1,5 +1,6 @@
 package com.dika.app.ui.settings
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.voice.session.VoiceJournal
 import com.dika.voice.session.VoiceJournalEntry
 
@@ -267,7 +268,6 @@ class SettingsViewModelConnectionsTest {
             ),
             cloudOverWifiManager = mockk(relaxed = true),
             fidCatalogManager = mockk(relaxed = true),
-            writeAllowlist = com.dika.app.data.vehicle.WriteAllowlist.EMPTY,
             ruleDao = ruleDao,
             automationEngine = mockk(relaxed = true),
             voiceJournal = com.dika.voice.session.VoiceJournal(),
@@ -277,6 +277,8 @@ class SettingsViewModelConnectionsTest {
             clusterMusicBridge = mockk(relaxed = true),
             vehicleWriteLogDao = mockk(relaxed = true),
             vehicleKindMonitor = vehicleKindMonitor,
+            carAutoTypeReader = com.dika.app.data.dtc.CarAutoTypeReader(helperClient, AppCarProfileSource()),
+            carProfile = AppCarProfileSource(),
         )
         return SettingsViewModel(
             appContext = ctx,
@@ -317,6 +319,7 @@ class SettingsViewModelConnectionsTest {
             appStrings = com.dika.app.util.AppStrings(ctx),
             vehicleKindMonitor = vehicleKindMonitor,
             llmConnectionCheck = LlmConnectionCheck(activeResolver, openRouterClient, settingsRepo),
+            carProfile = AppCarProfileSource(),
             voiceSettings = com.dika.app.data.settings.voiceSettingsRepositoryOf(ctx),
         )
     }

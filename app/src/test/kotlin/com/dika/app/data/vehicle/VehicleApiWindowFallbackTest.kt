@@ -1,8 +1,11 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.local.dao.VehicleWriteLogDao
-import com.dika.app.data.nativestack.FidAddresses
+import com.dika.car.BuiltinWrites
+import com.dika.car.WriteAction
+import com.dika.car.WriteTable
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -29,6 +32,10 @@ import org.junit.Assert.assertTrue
  */
 class VehicleApiWindowFallbackTest {
 
+    /** The car the api reads its window/trunk addresses from; the stubs are set at the same ones. */
+    private val writes = WriteTable.build(BuiltinWrites.LIVE_VALIDATED + BuiltinWrites.CANDIDATE_UNVALIDATED)
+    private val profile = AppCarProfileSource().apply { publishWrites(writes) }
+
     private companion object {
         const val DEV = 1001
         const val DRIVER_OPEN_FID = 1125122104
@@ -49,11 +56,6 @@ class VehicleApiWindowFallbackTest {
         coEvery { it.write(any(), any(), any()) } returns true
     }
 
-    private val allowlist = WriteAllowlist(
-        (WriteAllowlist.LIVE_VALIDATED + WriteAllowlist.CANDIDATE_UNVALIDATED)
-            .associateBy { it.actionName.lowercase() }
-    )
-
     private val seatStore = object : SeatChannelStore {
         override fun winner() = SeatChannel.UNKNOWN
         override fun setWinner(channel: SeatChannel) = Unit
@@ -70,7 +72,8 @@ class VehicleApiWindowFallbackTest {
 
     /** Unconfined readback scope so every "before" sample is taken before its write. */
     private fun api(channel: WindowChannel): VehicleApiImpl = VehicleApiImpl(
-        autoservice, helper, allowlist, writeLogDao, seatStore, fixedStore(channel),
+        autoservice, helper, writeLogDao, seatStore, fixedStore(channel),
+        carProfile = profile,
     ).also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
 
     /** Window positions the readback sees, in order; the last one repeats once used up. */
@@ -246,22 +249,22 @@ class VehicleApiWindowFallbackTest {
     // the entries mirror it exactly (dev/fid/value, per the car's own fid-resolve dump).
     private fun trunkApi(channel: WindowChannel = WindowChannel.PERCENT): VehicleApiImpl {
         val trunkEntries = listOf(
-            WriteEntry("open_trunk", 1001, 1125122080, null, 1, 1, "trunk", true, "live-car-2026-12-19"),
-            WriteEntry("close_trunk", 1001, 1125122080, null, 3, 3, "trunk", true, "live-car-2026-12-19"),
+            WriteAction("open_trunk", 1001, 1125122080, null, 1, 1, "trunk", true, "live-car-2026-12-19"),
+            WriteAction("close_trunk", 1001, 1125122080, null, 3, 3, "trunk", true, "live-car-2026-12-19"),
         )
-        val full = WriteAllowlist(
-            (WriteAllowlist.LIVE_VALIDATED + WriteAllowlist.CANDIDATE_UNVALIDATED + trunkEntries)
-                .associateBy { it.actionName.lowercase() }
-        )
-        return VehicleApiImpl(autoservice, helper, full, writeLogDao, seatStore, fixedStore(channel))
-            .also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
+        val full = WriteTable.build(BuiltinWrites.LIVE_VALIDATED + BuiltinWrites.CANDIDATE_UNVALIDATED + trunkEntries)
+        val fullProfile = AppCarProfileSource().apply { publishWrites(full) }
+        return VehicleApiImpl(
+            autoservice, helper, writeLogDao, seatStore, fixedStore(channel),
+            carProfile = fullProfile,
+        ).also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
     }
 
     /** The voice-ctrl trunk fid is accepted and moves nothing when the body ECU has no tailgate
      *  at all — the position fid answers a definite no-data sentinel. The driver must hear
      *  "no powered tailgate", not "done". */
     @Test fun `trunk open refused when the car answers no tailgate position`() = runTest {
-        val trunk = FidAddresses.of("trunk")
+        val trunk = profile.profile.read("trunk").address
         coEvery { helper.read(trunk.device, trunk.fid) } returns -10011L
 
         val result = trunkApi().doWrite("open_trunk", 1)
@@ -271,7 +274,7 @@ class VehicleApiWindowFallbackTest {
     }
 
     @Test fun `trunk close still writes when a tailgate position is reported`() = runTest {
-        val trunk = FidAddresses.of("trunk")
+        val trunk = profile.profile.read("trunk").address
         coEvery { helper.read(trunk.device, trunk.fid) } returns 2L // 2=closed: the subsystem exists
 
         assertTrue(trunkApi().doWrite("close_trunk", 3).isSuccess)
@@ -280,7 +283,7 @@ class VehicleApiWindowFallbackTest {
 
     /** A failed or hung read is not evidence of absence: the write goes out exactly as before. */
     @Test fun `a transient trunk state read failure is not evidence of absence`() = runTest {
-        val trunk = FidAddresses.of("trunk")
+        val trunk = profile.profile.read("trunk").address
         coEvery { helper.read(trunk.device, trunk.fid) } throws IllegalStateException("binder mute")
 
         assertTrue(trunkApi().doWrite("close_trunk", 3).isSuccess)
@@ -302,7 +305,7 @@ class VehicleApiWindowFallbackTest {
             override fun ctrlFamilyDead() = dead
             override fun setCtrlFamilyDead(value: Boolean) { dead = value }
         }
-        val impl = VehicleApiImpl(autoservice, helper, allowlist, writeLogDao, seatStore, store)
+        val impl = VehicleApiImpl(autoservice, helper, writeLogDao, seatStore, store, carProfile = profile)
             .also { it.readbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined) }
 
         // Phase 1: the driver pane is SEEN stuck on ctrl and moved by the percent twin.

@@ -197,7 +197,7 @@ class YearInReviewCodexR1FixesTest {
 
     @Test
     fun `R1-12 body class uses detectedAutoType over manual silhouette preset and R1-11 UNKNOWN infers HYBRID from fuel trips`() {
-        val bgStore = DashboardBackgroundStore(ctx).apply {
+        val bgStore = DashboardBackgroundStore(ctx, com.dika.app.car.AppCarProfileSource()).apply {
             setManualPreset(CarPresetId.LEOPARD_3)
             onAutoTypeDetected(SEAL_AUTO_TYPE)
         }
@@ -495,7 +495,7 @@ class YearInReviewCodexR1FixesTest {
         assertEquals(MiddleRightMetric.AC_SHARE, mixedSummary.middleRightMetric)
 
         // F12: unmapped detectedAutoType must NOT override user's manual preset (SEAL sedan vs GENERIC_SUV)
-        val bgStore = DashboardBackgroundStore(ctx).apply {
+        val bgStore = DashboardBackgroundStore(ctx, com.dika.app.car.AppCarProfileSource()).apply {
             setManualPreset(CarPresetId.SEAL)
             onAutoTypeDetected(999_999)
         }

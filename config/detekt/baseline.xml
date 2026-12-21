@@ -98,7 +98,6 @@
     <ID>CyclomaticComplexMethod:VoiceController.kt$VoiceController$private suspend fun agentFallback(transcript: String, decodeMs: Long)</ID>
     <ID>CyclomaticComplexMethod:VoiceReadiness.kt$fun voiceReadiness(input: ReadinessInput): VoiceReadiness</ID>
     <ID>CyclomaticComplexMethod:WidgetController.kt$WidgetController.WidgetTouchListener$override fun onTouch(v: android.view.View, event: MotionEvent): Boolean</ID>
-    <ID>CyclomaticComplexMethod:WriteAllowlist.kt$WriteAllowlist.Companion$private fun inferCategory(name: String): String</ID>
     <ID>DestructuringDeclarationWithTooManyEntries:FidResolverTest.kt$FidResolverTest$(field, device, fid, _)</ID>
     <ID>EmptyFunctionBlock:AdbProtocolClientStlsTest.kt$AdbProtocolClientStlsTest.FakeSocket${}</ID>
     <ID>EmptyFunctionBlock:AdbRestoreSystem.kt$AndroidAdbRestoreSystem.&lt;no name provided&gt;${}</ID>
@@ -279,7 +278,6 @@
     <ID>LoopWithTooManyJumpStatements:Split37Daemon.kt$for</ID>
     <ID>LoopWithTooManyJumpStatements:TripRepository.kt$TripRepository$for</ID>
     <ID>LoopWithTooManyJumpStatements:TtsRouter.kt$TtsRouter.OnlineSpeechQueue$for</ID>
-    <ID>LoopWithTooManyJumpStatements:WriteAllowlist.kt$WriteAllowlist.Companion$while</ID>
     <ID>MatchingDeclarationName:AppLaunchPicker.kt$InstalledApp</ID>
     <ID>MatchingDeclarationName:ScheduleTrigger.kt$ScheduleSpec</ID>
     <ID>MatchingDeclarationName:SettingRows.kt$SettingButtonStyle</ID>
@@ -419,7 +417,6 @@
     <ID>TooGenericExceptionCaught:WidgetController.kt$WidgetController$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WidgetController.kt$WidgetController.WidgetTouchListener$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WindowChannelRouter.kt$WindowChannelRouter$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:WriteAllowlist.kt$WriteAllowlist.Companion$e: Exception</ID>
     <ID>TooGenericExceptionThrown:AgentToolsLaunchTest.kt$AgentToolsLaunchTest$throw RuntimeException("pm down")</ID>
     <ID>TooGenericExceptionThrown:GrantSelfHealTest.kt$GrantSelfHealTest$throw RuntimeException("simulated error")</ID>
     <ID>TooGenericExceptionThrown:HelperDaemonBatchTest.kt$HelperDaemonBatchTest$throw RuntimeException("boom")</ID>

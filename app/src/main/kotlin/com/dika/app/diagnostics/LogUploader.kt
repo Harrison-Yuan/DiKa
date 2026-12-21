@@ -3,7 +3,10 @@ package com.dika.app.diagnostics
 import android.os.Build
 import android.util.Log
 import com.dika.app.BuildConfig
+import com.dika.app.car.CarProfileFormat
 import com.dika.app.data.repository.SettingsRepository
+import com.dika.car.CarProfile
+import com.dika.car.CarProfileSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
@@ -57,6 +60,8 @@ class LogUploader internal constructor(
     private val baseUrl: String,
     /** The unit's six-letter [DeviceCode]; a provider so tests never touch prefs. */
     private val deviceCode: () -> String = { "" },
+    /** The current car profile for the upload's car-identity headers; null when omitted in tests. */
+    private val profile: () -> CarProfile? = { null },
 ) {
     @Inject
     constructor(
@@ -64,7 +69,8 @@ class LogUploader internal constructor(
         recorder: LogRecorder,
         settings: SettingsRepository,
         http: OkHttpClient,
-    ) : this(recorder, settings, http, DEFAULT_BASE_URL, { DeviceCode.get(ctx) })
+        carProfile: CarProfileSource,
+    ) : this(recorder, settings, http, DEFAULT_BASE_URL, { DeviceCode.get(ctx) }, { carProfile.profile })
 
     private val client: OkHttpClient = http.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -133,17 +139,8 @@ class LogUploader internal constructor(
             Log.w(TAG, "upload too big: ${size / 1024} KB")
             return@withContext LogUploadResult.TooLarge
         }
-        val safeName = file.name.replace(HEADER_BREAKING_CHARS, "_")
-        val request = Request.Builder()
-            .url("${baseUrl.trimEnd('/')}/api/logs")
-            .header("User-Agent", "DiKa/${BuildConfig.VERSION_NAME}")
-            .header("X-File-Name", URLEncoder.encode(safeName, "UTF-8").replace("+", "%20"))
-            .header("X-App-Version", BuildConfig.VERSION_NAME)
-            .header("X-Device-Model", (Build.MODEL ?: "").replace(HEADER_BREAKING_CHARS, "_"))
-            // Six letters the owner can read aloud; the site lists a unit's uploads by them.
-            .header("X-Device-Code", deviceCode())
-            .post(file.asRequestBody(TEXT_MEDIA_TYPE))
-            .build()
+        val carProfile = profile()
+        val request = buildRequest(file, carProfile)
         try {
             client.newCall(request).execute().use { response ->
                 val body = response.body?.string().orEmpty()
@@ -164,7 +161,8 @@ class LogUploader internal constructor(
                     Log.w(TAG, "upload failed: bad response")
                     return@withContext LogUploadResult.Failed("bad response")
                 }
-                Log.i(TAG, "upload ok: size=${size / 1024} KB id=$id")
+                val profileSummary = carProfile?.let(CarProfileFormat::summary) ?: "profile=-"
+                Log.i(TAG, "upload ok: size=${size / 1024} KB id=$id $profileSummary")
                 LogUploadResult.Uploaded(id = id, url = url)
             }
         } catch (e: CancellationException) {
@@ -173,6 +171,22 @@ class LogUploader internal constructor(
             Log.w(TAG, "upload failed: ${e.javaClass.simpleName}: ${e.message}")
             LogUploadResult.Failed(e.message ?: e.javaClass.simpleName)
         }
+    }
+
+    private fun buildRequest(file: File, carProfile: CarProfile?): Request {
+        val safeName = file.name.replace(HEADER_BREAKING_CHARS, "_")
+        val builder = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}/api/logs")
+            .header("User-Agent", "DiKa/${BuildConfig.VERSION_NAME}")
+            .header("X-File-Name", URLEncoder.encode(safeName, "UTF-8").replace("+", "%20"))
+            .header("X-App-Version", BuildConfig.VERSION_NAME)
+            .header("X-Device-Model", (Build.MODEL ?: "").replace(HEADER_BREAKING_CHARS, "_"))
+            // Six letters the owner can read aloud; the site lists a unit's uploads by them.
+            .header("X-Device-Code", deviceCode())
+        if (carProfile != null) {
+            DebugUploadHeaders.of(carProfile).forEach { (name, value) -> builder.header(name, value) }
+        }
+        return builder.post(file.asRequestBody(TEXT_MEDIA_TYPE)).build()
     }
 
     companion object {

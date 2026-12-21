@@ -1,11 +1,15 @@
 package com.dika.app.data.nativestack
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.autoservice.SentinelDecoder
 import com.dika.app.data.remote.DiParsData
 import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.data.vehicle.BatchReadItem
 import com.dika.app.data.vehicle.HelperClient
+import com.dika.car.AddressTable
+import com.dika.car.FidAddress
+import com.dika.car.HvCurrentStrategy
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.roundToInt
@@ -28,7 +32,10 @@ class NativeParsReader : ParsReader {
     private val gate: BatchReadGate
     private val vehicleKind: VehicleKindMonitor
     private val fidCatalogManager: FidCatalogManager?
+    private val carProfile: AppCarProfileSource
+    private val pollValues: PollFieldValues
 
+    @Suppress("LongParameterList") // Hilt-injected dependencies
     @Inject constructor(
         autoservice: AutoserviceClient,
         settings: SettingsRepository,
@@ -36,6 +43,8 @@ class NativeParsReader : ParsReader {
         gate: BatchReadGate,
         vehicleKind: VehicleKindMonitor,
         fidCatalogManager: FidCatalogManager,
+        carProfile: AppCarProfileSource,
+        pollValues: PollFieldValues,
     ) {
         this.autoservice = autoservice
         this.settings = settings
@@ -43,6 +52,8 @@ class NativeParsReader : ParsReader {
         this.gate = gate
         this.vehicleKind = vehicleKind
         this.fidCatalogManager = fidCatalogManager
+        this.carProfile = carProfile
+        this.pollValues = pollValues
     }
 
     internal constructor(
@@ -51,6 +62,7 @@ class NativeParsReader : ParsReader {
         helperClient: HelperClient,
         gate: BatchReadGate,
         vehicleKind: VehicleKindMonitor,
+        carProfile: AppCarProfileSource,
     ) {
         this.autoservice = autoservice
         this.settings = settings
@@ -58,16 +70,38 @@ class NativeParsReader : ParsReader {
         this.gate = gate
         this.vehicleKind = vehicleKind
         this.fidCatalogManager = null
+        this.carProfile = carProfile
+        this.pollValues = PollFieldValues()
+    }
+
+    @Suppress("LongParameterList") // same seven collaborators as the injected constructor, for tests
+    internal constructor(
+        autoservice: AutoserviceClient,
+        settings: SettingsRepository,
+        helperClient: HelperClient,
+        gate: BatchReadGate,
+        vehicleKind: VehicleKindMonitor,
+        fidCatalogManager: FidCatalogManager,
+        carProfile: AppCarProfileSource,
+    ) {
+        this.autoservice = autoservice
+        this.settings = settings
+        this.helperClient = helperClient
+        this.gate = gate
+        this.vehicleKind = vehicleKind
+        this.fidCatalogManager = fidCatalogManager
+        this.carProfile = carProfile
+        this.pollValues = PollFieldValues()
     }
 
     /**
-     * Batch request for one poll tick, built against [table] — the snapshot of
-     * [FidAddresses] this fetch works from. Same entries in the same order, so the reply
+     * Batch request for one poll tick, built against [table] — the snapshot of the car profile
+     * this fetch works from. Same entries in the same order, so the reply
      * still lines up with [FidMap.entries] index by index. A HYBRID car gets [FidMap.hybrid]
      * appended at the addresses of [hybrid] (null on any other car); the EV part is untouched
      * either way.
      */
-    private fun batchItems(table: ResolvedFidTable, hybrid: ResolvedFidTable?): List<BatchReadItem> {
+    private fun batchItems(table: AddressTable, hybrid: AddressTable?): List<BatchReadItem> {
         val items = FidMap.entries.map {
             val address = table.address(it.field)
             BatchReadItem(it.transact, address.device, address.fid)
@@ -90,16 +124,17 @@ class NativeParsReader : ParsReader {
     private val techLogThrottle = com.dika.app.data.autoservice.LogThrottle(60_000L)
 
     /**
-     * One snapshot of [FidAddresses] per fetch. The global table is @Volatile and the
-     * catalog resolution can install a new one at any moment: taking the address from one
+     * One snapshot of the car profile per fetch. The profile is replaced wholesale by the
+     * catalog resolution at any moment: taking the address from one
      * table and the scale from another would decode a word read at the old address with
      * the new scale (a 10x odometer glitch for one tick).
      */
     override suspend fun fetch(): DiParsData? {
-        val table = FidAddresses.table
+        val profile = carProfile.profile
+        val table = profile.reads
         // One read of the kind per fetch, so the request and its decoding agree; the hybrid
         // table is snapshotted with it for the same reason.
-        val hybrid = FidAddresses.hybrid.takeIf { vehicleKind.kind.value == VehicleKind.HYBRID }
+        val hybrid = profile.hybrid.takeIf { vehicleKind.kind.value == VehicleKind.HYBRID }
         return when (gate.mode()) {
             BatchMode.ACTIVE -> fetchViaBatch(table, hybrid) ?: fetchViaAdb(table, hybrid)
             BatchMode.OFF -> fetchViaAdb(table, hybrid)
@@ -110,7 +145,10 @@ class NativeParsReader : ParsReader {
                     gate.recordBatchUnavailable()
                 } else {
                     val batchDecoded = decodeBatch(batchRaw, table, hybrid != null)
-                    resolveHvCurrentFromBatch(helperClient, batchRaw, batchDecoded, table, hvCurrentIndex, rememberMode = false)
+                    resolveHvCurrentFromBatch(
+                        helperClient, batchRaw, batchDecoded, table, hvCurrentIndex,
+                        rememberMode = false, profileSource = carProfile,
+                    )
                     gate.recordComparison(
                         adb,
                         // Shadow snapshot: compared, never returned — so it must not update
@@ -127,10 +165,13 @@ class NativeParsReader : ParsReader {
         }
     }
 
-    private suspend fun fetchViaBatch(table: ResolvedFidTable, hybrid: ResolvedFidTable?): DiParsData? {
+    private suspend fun fetchViaBatch(table: AddressTable, hybrid: AddressTable?): DiParsData? {
         val pairs = helperClient.readBatch(batchItems(table, hybrid)) ?: return null
         val decoded = decodeBatch(pairs, table, hybrid != null)
-        resolveHvCurrentFromBatch(helperClient, pairs, decoded, table, hvCurrentIndex, rememberMode = true)
+        resolveHvCurrentFromBatch(
+            helperClient, pairs, decoded, table, hvCurrentIndex,
+            rememberMode = true, profileSource = carProfile,
+        )
         val snapshot = assembleSnapshot(decoded, windowRrRawFromBatch(pairs))
         if (snapshot != null) checkCorruptedPrimaryTyre(fidCatalogManager, decoded, table)
         return snapshot
@@ -151,7 +192,7 @@ class NativeParsReader : ParsReader {
      */
     private fun decodeBatch(
         pairs: List<Pair<Int, Int>>,
-        table: ResolvedFidTable,
+        table: AddressTable,
         hybrid: Boolean,
     ): MutableMap<String, Any?> {
         val decoded = mutableMapOf<String, Any?>()
@@ -217,7 +258,7 @@ class NativeParsReader : ParsReader {
     }
 
 
-    private suspend fun fetchViaAdb(table: ResolvedFidTable, hybrid: ResolvedFidTable?): DiParsData? {
+    private suspend fun fetchViaAdb(table: AddressTable, hybrid: AddressTable?): DiParsData? {
         if (!autoservice.isAvailable()) return null
 
         // Decoded values keyed by FidEntry.field.
@@ -236,7 +277,7 @@ class NativeParsReader : ParsReader {
                     decodeTx5(entry, windowRrRaw?.let { SentinelDecoder.decodeInt(it) }, table)
                 }
                 entry.transact == 5 -> decodeTx5(entry, autoservice.getInt(address.device, address.fid), table)
-                entry.transact == 7 -> readFloatViaAdb(autoservice, entry, address, entry === hvCurrentEntry)
+                entry.transact == 7 -> readFloatViaAdb(autoservice, entry, address, entry === hvCurrentEntry, carProfile)
                 else -> null
             }
             decoded[entry.field] = value
@@ -257,7 +298,7 @@ class NativeParsReader : ParsReader {
      * sample. [table] is the fetch's own snapshot: the scale must be the one that goes with
      * the address the word was read from.
      */
-    private fun decodeTx5(entry: FidEntry, raw: Int?, table: ResolvedFidTable): Any? = raw?.let {
+    private fun decodeTx5(entry: FidEntry, raw: Int?, table: AddressTable): Any? = raw?.let {
         val value = when (entry.decoder) {
             Decoder.INT_SCALED -> ParamDecoder.decodeScaled(it, table.scale(entry.field))
             else               -> ParamDecoder.decodeInt(it, entry.decoder)
@@ -286,7 +327,7 @@ class NativeParsReader : ParsReader {
     ): DiParsData? {
         // What the poll read this tick, for the `poll≠push` dump comparison. Shadow snapshots
         // are compared and thrown away, so they must not overwrite the returned tick's values.
-        if (rememberSticky) PollFieldValues.record(decoded)
+        if (rememberSticky) pollValues.record(decoded)
         // Battery capacity comes from user settings, not from autoservice.
         val batteryCapacityKwh = settings.getBatteryCapacity()
 
@@ -521,7 +562,7 @@ private const val HV_CURRENT_FLOAT_SENTINEL = -1.0f
 private suspend fun checkCorruptedPrimaryTyre(
     fidCatalogManager: FidCatalogManager?,
     decoded: Map<String, Any?>,
-    table: ResolvedFidTable,
+    table: AddressTable,
 ) {
     val manager = fidCatalogManager ?: return
     val corrupted = FidCatalogManager.TYRE_FIELDS.mapNotNull { name ->
@@ -547,12 +588,13 @@ private suspend fun resolveHvCurrentFromBatch(
     helperClient: HelperClient,
     pairs: List<Pair<Int, Int>>,
     decoded: MutableMap<String, Any?>,
-    table: ResolvedFidTable,
+    table: AddressTable,
     hvCurrentIndex: Int,
     rememberMode: Boolean,
+    profileSource: AppCarProfileSource,
 ) {
     if (decoded["hvCurrent"] != null) {
-        if (rememberMode) HvCurrent.setIntMode(false)
+        if (rememberMode) publishHvCurrentStrategy(profileSource, HvCurrentStrategy.FLOAT)
         return
     }
     val (status, word) = pairs.getOrNull(hvCurrentIndex) ?: return
@@ -563,7 +605,7 @@ private suspend fun resolveHvCurrentFromBatch(
     if (reply.first != 0) return
     val amps = HvCurrent.fromCanInt(reply.second) ?: return
     decoded["hvCurrent"] = amps.toDouble()
-    if (rememberMode && HvCurrent.setIntMode(true)) {
+    if (rememberMode && publishHvCurrentStrategy(profileSource, HvCurrentStrategy.CAN_INT)) {
         logHvCurrentIntMode(address, reply.second, amps)
     }
 }
@@ -577,17 +619,31 @@ private suspend fun readFloatViaAdb(
     entry: FidEntry,
     address: FidAddress,
     isHvCurrent: Boolean,
+    profileSource: AppCarProfileSource,
 ): Double? {
     val f = autoservice.getFloat(address.device, address.fid)
     if (f != null) {
-        if (isHvCurrent) HvCurrent.setIntMode(false)
+        if (isHvCurrent) publishHvCurrentStrategy(profileSource, HvCurrentStrategy.FLOAT)
         return ParamDecoder.decodeFloat(java.lang.Float.floatToRawIntBits(f), entry.decoder)
     }
     if (!isHvCurrent) return null
     val raw = autoservice.getInt(address.device, address.fid) ?: return null
     val amps = HvCurrent.fromCanInt(raw) ?: return null
-    if (HvCurrent.setIntMode(true)) logHvCurrentIntMode(address, raw, amps)
+    if (publishHvCurrentStrategy(profileSource, HvCurrentStrategy.CAN_INT)) {
+        logHvCurrentIntMode(address, raw, amps)
+    }
     return amps.toDouble()
+}
+
+/**
+ * Publishes the observed hvCurrent encoding into the profile. Returns true only when the value
+ * actually changed, so the poll does not bump the profile revision on every tick.
+ */
+private fun publishHvCurrentStrategy(profileSource: AppCarProfileSource, strategy: HvCurrentStrategy): Boolean {
+    val current = profileSource.profile.strategies
+    if (current.hvCurrent == strategy) return false
+    profileSource.publishStrategies(current.copy(hvCurrent = strategy))
+    return true
 }
 
 private fun logHvCurrentIntMode(address: FidAddress, raw: Int, amps: Float) {
@@ -628,7 +684,7 @@ private fun decodeHybrid(entry: FidEntry, word: Int): Any? = when (entry.transac
 }
 
 /** The [FidMap.hybrid] fields read one by one over the plain path, at the addresses of [table]. */
-private suspend fun readHybridViaAdb(autoservice: AutoserviceClient, table: ResolvedFidTable): Map<String, Any?> =
+private suspend fun readHybridViaAdb(autoservice: AutoserviceClient, table: AddressTable): Map<String, Any?> =
     FidMap.hybrid.associate { entry ->
         val address = table.address(entry.field)
         entry.field to when (entry.transact) {

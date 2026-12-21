@@ -3,9 +3,8 @@ package com.dika.app.data.dtc
 import android.content.SharedPreferences
 import android.util.Log
 import com.dika.app.data.loop.TimedSnapshot
-import com.dika.app.data.nativestack.FidAddress
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.vehicle.HelperClient
+import com.dika.car.FidAddress
 import com.dika.app.helper.dtc.DtcAddressResult
 import com.dika.app.helper.dtc.DtcEraseResult
 import com.dika.app.helper.dtc.DtcScanStatus
@@ -89,9 +88,11 @@ class DtcScanRepository(
     private val serviceRunning: () -> Boolean,
     private val elapsedNow: () -> Long,
     private val wallNow: () -> Long,
-    private val gearAddress: () -> FidAddress = { FidAddresses.of("gear") },
+    private val gearAddress: () -> FidAddress,
     private val describer: DtcDescriber? = null,
-    private val speedAddress: () -> FidAddress = { FidAddresses.of("speed") },
+    private val speedAddress: () -> FidAddress,
+    /** The car's AutoType, for the firmware hint when no diagnostic service answers. */
+    private val autoType: suspend () -> Int?,
 ) {
     private val _state = MutableStateFlow(DtcScanState())
     val state: StateFlow<DtcScanState> = _state
@@ -146,7 +147,7 @@ class DtcScanRepository(
     }
 
     private suspend fun run() {
-        autotype = CarAutoType.read(helper)
+        autotype = autoType()
         Log.i(TAG, "scan autotype=${autotype ?: "?"}")
         val address = gearAddress()
         val reply = runCatching { helper.dtcScanStart(address.device, address.fid) }.getOrNull()

@@ -2,7 +2,7 @@ package com.dika.app.ui.settings
 
 import com.dika.app.data.autoservice.FidRegistry.TX_GET_INT
 import com.dika.app.data.vehicle.BatchReadItem
-import com.dika.app.data.vehicle.WriteAllowlist
+import com.dika.car.WriteConstants
 
 /**
  * READ-side snapshot of the steering wheel heater for the diagnostic dump. The write is not
@@ -14,14 +14,14 @@ internal object SteeringHeatDiagnostics {
 
     /** Printed label to fid, all tx=5 on the state's device, in print order. */
     private val FIDS: List<Pair<String, Int>> = listOf(
-        "state" to WriteAllowlist.STEERING_HEAT_STATE_FID,
+        "state" to WriteConstants.STEERING_HEAT_STATE_FID,
         "config" to 1116733496,  // 1/4 = on/off only, 2/5 = 3 levels, 3/6 = 5 levels, 0 = judge by state
         "gear" to 1116733465,
         "mode" to 1116733462,
     )
 
     fun batchItems(): List<BatchReadItem> =
-        FIDS.map { (_, fid) -> BatchReadItem(TX_GET_INT, WriteAllowlist.STEERING_HEAT_STATE_DEV, fid) }
+        FIDS.map { (_, fid) -> BatchReadItem(TX_GET_INT, WriteConstants.STEERING_HEAT_STATE_DEV, fid) }
 
     /**
      * One line per fid from raw (status, value) pairs in [FIDS] order. A null [readings]
@@ -32,7 +32,7 @@ internal object SteeringHeatDiagnostics {
         return FIDS.mapIndexed { i, (name, fid) ->
             val (status, value) = readings[i]
             val rendered = if (status == 0) value.toString() else "(status=$status)"
-            "$name[dev=${WriteAllowlist.STEERING_HEAT_STATE_DEV} fid=$fid]=$rendered"
+            "$name[dev=${WriteConstants.STEERING_HEAT_STATE_DEV} fid=$fid]=$rendered"
         }
     }
 }

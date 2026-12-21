@@ -4,10 +4,15 @@ import android.util.Log
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.autoservice.BatteryReading
 import com.dika.app.data.autoservice.SentinelDecoder
-import com.dika.app.data.nativestack.FidAddress
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.nativestack.FidCatalog
 import com.dika.app.data.nativestack.WriteFidSymbols
+import com.dika.car.BuiltinWrites
+import com.dika.car.CarProfileSource
+import com.dika.car.FidAddress
+import com.dika.car.SeatHeatStrategy
+import com.dika.car.WindowStrategy
+import com.dika.car.WriteAction
+import com.dika.car.WriteConstants
 import com.dika.app.data.local.dao.VehicleWriteLogDao
 import com.dika.app.data.local.entity.VehicleWriteLogEntity
 import com.dika.app.diagnostics.Trace
@@ -34,7 +39,6 @@ import javax.inject.Singleton
 class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt-injected dependencies + test seams
     private val autoservice: AutoserviceClient,
     private val helper: HelperClient,
-    private val allowlist: WriteAllowlist,
     private val writeLogDao: VehicleWriteLogDao,
     private val seatStore: SeatChannelStore,
     private val windowStore: WindowChannelStore,
@@ -46,6 +50,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
     // 549: method-level detent channel for the fully blind side panes (opt-in per car); null in
     // unit tests and on any store that has never seen the switch = the fid paths run untouched.
     private val windowMethod: WindowMethodChannel? = null,
+    private val carProfile: CarProfileSource,
 ) : VehicleApi {
 
     private val seatChannel = AdaptiveSeatChannel(
@@ -61,25 +66,27 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
     private val steeringHeatChannel = SteeringHeatChannel(
         SeatWriter { name, value -> doWriteOutcome(name, value, journaled = false) },
         SteeringHeatReadback { readSteeringHeatState() },
-        readFid = { fid -> helper.read(WriteAllowlist.STEERING_HEAT_STATE_DEV, fid)?.toInt() },
+        readFid = { fid -> helper.read(WriteConstants.STEERING_HEAT_STATE_DEV, fid)?.toInt() },
     )
 
     private val hudSwitchChannel = HudSwitchChannel(
         SeatWriter { name, value -> doWriteOutcome(name, value, journaled = false) },
-        HudReader { fid -> helper.read(WriteAllowlist.HUD_DEV, fid)?.toInt() },
+        HudReader { fid -> helper.read(WriteConstants.HUD_DEV, fid)?.toInt() },
     )
 
     private val spoilerChannel = SpoilerChannel(
         GuardedWriter { name, value, beforeSend -> doWriteOutcome(name, value, journaled = false, beforeSend = beforeSend) },
-        speed = { guardSpeedKmh { dev, fid -> autoservice.getFloat(dev, fid) } },
+        speed = { guardSpeedKmh(carProfile) { dev, fid -> autoservice.getFloat(dev, fid) } },
         SpoilerReader { fid -> helper.read(spoilerDev(fid), fid)?.toInt() },
+        carProfile,
     )
 
     private val wiperServiceChannel = WiperServiceChannel(
         GuardedWriter { name, value, beforeSend -> doWriteOutcome(name, value, journaled = false, beforeSend = beforeSend) },
         WiperReader { dev, fid -> helper.read(dev, fid)?.toInt() },
-        speed = { guardSpeedKmh { dev, fid -> autoservice.getFloat(dev, fid) } },
-        gear = { FidAddresses.of("gear").let { autoservice.getInt(it.device, it.fid) } },
+        speed = { guardSpeedKmh(carProfile) { dev, fid -> autoservice.getFloat(dev, fid) } },
+        gear = { carProfile.profile.read("gear").address.let { autoservice.getInt(it.device, it.fid) } },
+        carProfile,
     )
 
     private val rearSeatHeatChannel = RearSeatHeatChannel(
@@ -92,12 +99,14 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         SeatWriter { name, value -> doWriteOutcome(name, value, journaled = false) },
         PreheatReader { dev, fid -> helper.read(dev, fid)?.toInt() },
         PreheatAudit { logWrite(it.action, it.dev, it.fid, it.value, it.state, it.ok, it.verdict, validated = false) },
+        carProfile = carProfile,
     )
 
     private val driveModeChannel = DriveModeChannel(
         GuardedWriter { name, value, beforeSend -> doWriteOutcome(name, value, journaled = false, beforeSend = beforeSend) },
-        DriveModeReader { fid -> helper.read(WriteAllowlist.DRIVE_MODE_DEV, fid)?.toInt() },
-        speed = { guardSpeedKmh { dev, fid -> autoservice.getFloat(dev, fid) } },
+        DriveModeReader { fid -> helper.read(WriteConstants.DRIVE_MODE_DEV, fid)?.toInt() },
+        speed = { guardSpeedKmh(carProfile) { dev, fid -> autoservice.getFloat(dev, fid) } },
+        carProfile,
     )
 
     // Owns the window position samples taken around a write. A write that fails before the
@@ -124,6 +133,11 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
             return withContext(NonCancellable) { rearSeatHeat(cmd) }
         }
         CommandTranslator.resolveSeat(commandString)?.let { seat ->
+            if (carProfile.profile.strategies.seatHeat == SeatHeatStrategy.UNAVAILABLE) {
+                Log.i(TAG, "dispatch: seat command refused: seat comfort unavailable on this profile")
+                logWrite("seat:${seat.group}", -1, -1, seat.level, null, false, "seat_unavailable", validated = false)
+                return Result.failure(VehicleWriteError.NotEquipped("seat:${seat.group}"))
+            }
             // Seat writes are switch then level (two binder transacts). Wrap in NonCancellable
             // so a hard stop between the two writes never leaves the seat half-commanded
             // (e.g. heat switched on but level unset).
@@ -173,7 +187,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
     // ─── Core write helper ─────────────────────────────────────────────────────
 
     /**
-     * Fail-soft write via WriteAllowlist + HelperClient. Never throws — wraps
+     * Fail-soft write via the profile write table + HelperClient. Never throws — wraps
      * all failures in Result.failure(VehicleWriteError). Audit entry always
      * written via [logWrite]. Validated failures additionally logged via
      * [maybeReportValidatedFailure].
@@ -203,6 +217,13 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         requestedValue: Int,
         verifyInto: MutableList<WindowVerify>? = null,
     ): Result<Unit> {
+        if (requestedAction.startsWith("window_") &&
+            carProfile.profile.strategies.windows == WindowStrategy.UNAVAILABLE
+        ) {
+            Log.w(TAG, "doWrite: action=$requestedAction refused: no window control on this profile")
+            logWrite(requestedAction, -1, -1, requestedValue, null, false, "window_unavailable", validated = false)
+            return Result.failure(VehicleWriteError.NotEquipped(requestedAction))
+        }
         // Percent window writes are re-targeted to the CTRL channel on firmwares without
         // the percent family (#79). Percent-capable units and an undecided probe get the
         // request back unchanged, so their write path is untouched.
@@ -225,13 +246,13 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         val actionName = deadTwin?.first ?: routed.actionName
         val value = deadTwin?.second ?: routed.value
 
-        val baseEntry = allowlist.find(actionName) ?: run {
+        val baseEntry = carProfile.profile.write(actionName) ?: run {
             Log.w(TAG, "doWrite: action=$actionName not in allowlist")
             logWrite(actionName, -1, -1, value, null, false, "allowlist_miss", validated = false)
             val err = VehicleWriteError.AllowlistMiss(actionName)
             return Result.failure(err)
         }
-        val entry = WriteAllowlist.resolveEntry(baseEntry, rearCatalog())
+        val entry = WriteCatalogResolver.resolve(baseEntry, rearCatalog())
 
         if (value < entry.valueMin || value > entry.valueMax) {
             Log.w(TAG, "doWrite: action=$actionName value=$value out of range [${entry.valueMin}..${entry.valueMax}]")
@@ -296,7 +317,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         // whatever it answers, the fid is released before anything else happens (see
         // [releasePercentTarget]). The pair runs under the fid's own lock, so another command to
         // the same window cannot land its percent between them and have it reset by ours.
-        val reset = WriteAllowlist.percentResetFor(entry)
+        val reset = BuiltinWrites.percentResetFor(entry)
         val lock = reset?.let { percentLocks.computeIfAbsent(it.writeFid) { Mutex() } }
         lock?.lock()
         var sent = false
@@ -447,7 +468,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
      */
     private suspend fun trunkChannelMissing(actionName: String): Boolean {
         val field = trunkStateFields[actionName.lowercase()] ?: return false
-        val addr = runCatching { FidAddresses.of(field) }.getOrNull() ?: return false
+        val addr = runCatching { carProfile.profile.read(field).address }.getOrNull() ?: return false
         val raw = runCatching { helper.read(addr.device, addr.fid) }.getOrNull() ?: return false
         return raw !in TRUNK_POSITION_SEEN
     }
@@ -462,8 +483,8 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         return { locked ->
             // Speed first, gear last: a shift out of P during the speed read must not go out on
             // the old P, and P read last stands for the car not moving at the send.
-            val kmh = lockedGuardSpeedKmh(locked)
-            val gearAddr = FidAddresses.of("gear")
+            val kmh = lockedGuardSpeedKmh(locked, carProfile)
+            val gearAddr = carProfile.profile.read("gear").address
             val gear = readGuarded({ Log.w(TAG, "doWrite: locked gear read failed: ${it.message}") }) {
                 locked.readInt(gearAddr.device, gearAddr.fid)?.let(SentinelDecoder::decodeInt)
             }
@@ -479,7 +500,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
      * [readbackScope], so it never delays the caller or a rule's next step, and its answer
      * changes no verdict.
      */
-    private suspend fun verifyLate(actionName: String, entry: WriteEntry, value: Int) {
+    private suspend fun verifyLate(actionName: String, entry: WriteAction, value: Int) {
         val cause = Trace.cause()
         val state = LATE_VERIFY_STATE[actionName] ?: FidAddress(entry.dev, entry.writeFid)
         readbackScope.launch {
@@ -533,7 +554,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
      * proves nothing (a healthy unit can answer -10011 at a cold start, and a catalog that is
      * not loaded says nothing about the car).
      */
-    private fun percentSymbolAbsent(entry: WriteEntry): Boolean {
+    private fun percentSymbolAbsent(entry: WriteAction): Boolean {
         val symbol = WriteFidSymbols.byFid[entry.writeFid] ?: return false
         val catalog = rearCatalog()?.takeIf { it.symbols.isNotEmpty() } ?: return false
         if (catalog.fidOf(symbol) != null) return false
@@ -579,7 +600,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         outcome: SteeringHeatChannel.Outcome,
         fallbackValue: Int,
     ): Result<Unit> {
-        val entry = allowlist.find(action)
+        val entry = carProfile.profile.write(action)
         logWrite(
             action, outcome.dev, entry?.writeFid ?: -1, entry?.valueMin ?: fallbackValue, outcome.state,
             outcome.result == SteeringHeatChannel.Result.OK, "verdict=${outcome.verdict}", validated = false,
@@ -602,9 +623,9 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
      */
     private suspend fun hudSwitch(action: String): Result<Unit> {
         val outcome = hudSwitchChannel.actuate(on = action == "hud_on")
-        val entry = allowlist.find(action)
+        val entry = carProfile.profile.write(action)
         logWrite(
-            action, if (outcome.written) WriteAllowlist.HUD_DEV else 0, entry?.writeFid ?: -1, entry?.valueMin ?: -1,
+            action, if (outcome.written) WriteConstants.HUD_DEV else 0, entry?.writeFid ?: -1, entry?.valueMin ?: -1,
             outcome.state, outcome.result == HudSwitchChannel.Result.OK, "verdict=${outcome.verdict}", validated = false,
         )
         return when (outcome.result) {
@@ -625,9 +646,9 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
      */
     private suspend fun spoiler(action: String): Result<Unit> {
         val outcome = if (action == "spoiler_auto_on") spoilerChannel.autoOn() else spoilerChannel.actuate(up = action == "spoiler_up")
-        val entry = allowlist.find(action)
+        val entry = carProfile.profile.write(action)
         logWrite(
-            action, if (outcome.written) WriteAllowlist.SPOILER_DEV else 0, entry?.writeFid ?: -1, entry?.valueMin ?: -1,
+            action, if (outcome.written) WriteConstants.SPOILER_DEV else 0, entry?.writeFid ?: -1, entry?.valueMin ?: -1,
             outcome.state, outcome.result == SpoilerChannel.Result.OK, "verdict=${outcome.verdict}", validated = false,
         )
         return when (outcome.result) {
@@ -650,9 +671,9 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
      */
     private suspend fun wiperService(action: String): Result<Unit> {
         val outcome = if (action == "wiper_service_up") wiperServiceChannel.raise() else wiperServiceChannel.park()
-        val entry = allowlist.find(action)
+        val entry = carProfile.profile.write(action)
         logWrite(
-            action, if (outcome.written) WriteAllowlist.WIPER_DEV else 0, entry?.writeFid ?: -1, entry?.valueMin ?: -1,
+            action, if (outcome.written) WriteConstants.WIPER_DEV else 0, entry?.writeFid ?: -1, entry?.valueMin ?: -1,
             outcome.state, outcome.result == WiperServiceChannel.Result.OK, "verdict=${outcome.verdict}", validated = false,
         )
         return when (outcome.result) {
@@ -675,8 +696,15 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
      */
     private suspend fun rearSeatHeat(cmd: RearSeatCommand): Result<Unit> {
         val action = RearSeatHeat.actionName(cmd.seat)
+        if (rearSeatHeatUnavailable()) {
+            logWrite(
+                action, 0, -1, RearSeatHeat.writeValue(cmd.level), null, false,
+                "rear_seat_heat_unavailable", validated = false,
+            )
+            return Result.failure(VehicleWriteError.NotEquipped(action))
+        }
         val outcome = rearSeatHeatChannel.actuate(cmd.seat, cmd.level)
-        val entry = allowlist.find(action)
+        val entry = carProfile.profile.write(action)
         logWrite(
             action, if (outcome.written) entry?.dev ?: -1 else 0, entry?.writeFid ?: -1, RearSeatHeat.writeValue(cmd.level),
             outcome.state, outcome.result == RearSeatHeatChannel.Result.OK, "verdict=${outcome.verdict}", validated = false,
@@ -693,7 +721,14 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
     }
 
     override suspend fun rearSeatHeatSides(): Set<RearSeat> =
-        RearSeat.entries.filter { rearSeatHeatChannel.equipped(it) }.toSet()
+        if (rearSeatHeatUnavailable()) emptySet()
+        else RearSeat.entries.filter { rearSeatHeatChannel.equipped(it) }.toSet()
+
+    /** A profile whose trim declares no rear heat skips the has-fid probe entirely. */
+    private fun rearSeatHeatUnavailable(): Boolean =
+        carProfile.profile.strategies.seatHeat.let {
+            it == SeatHeatStrategy.FRONT_ONLY || it == SeatHeatStrategy.UNAVAILABLE
+        }
 
     override suspend fun steeringHeatLevelCount(): Int = steeringHeatChannel.levelCount()
 
@@ -705,10 +740,10 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
     private suspend fun driveMode(mode: DriveMode): Result<Unit> {
         val outcome = driveModeChannel.actuate(mode)
         val action = mode.actionName
-        val entry = allowlist.find(action)
+        val entry = carProfile.profile.write(action)
         val ok = outcome.result == DriveModeChannel.Result.OK
         logWrite(
-            action, WriteAllowlist.DRIVE_MODE_DEV, WriteAllowlist.DRIVE_MODE_WRITE_FID, mode.value,
+            action, WriteConstants.DRIVE_MODE_DEV, WriteConstants.DRIVE_MODE_WRITE_FID, mode.value,
             outcome.target, ok, "verdict=${outcome.verdict}", entry?.validated ?: false,
         )
         return when (outcome.result) {
@@ -727,7 +762,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
     }
 
     /** Logcat line plus audit row for a write that went through. */
-    private suspend fun logSuccess(actionName: String, entry: WriteEntry, value: Int, readback: Long?) {
+    private suspend fun logSuccess(actionName: String, entry: WriteAction, value: Int, readback: Long?) {
         // INFO so a successful dispatch is visible in logcat (the DAO row is private).
         // Pair with the HelperClient "status=" line to tell a real action from a no-op.
         Log.i(TAG, "doWrite OK: action=$actionName dev=${entry.dev} fid=${entry.writeFid} value=$value readback=$readback validated=${entry.validated}")
@@ -744,7 +779,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
      * write to the fid always comes after it; NonCancellable so a cancelled command still leaves 255 behind. A
      * reset that is not accepted is tried once more, then logged as left undone.
      */
-    private suspend fun releasePercentTarget(reset: WriteEntry, percent: Int) = withContext(NonCancellable) {
+    private suspend fun releasePercentTarget(reset: WriteAction, percent: Int) = withContext(NonCancellable) {
         delay(PERCENT_RESET_DELAY_MS)
         val window = WindowPane.of(reset.actionName).name.lowercase()
         for (attempt in 1..PERCENT_RESET_ATTEMPTS) {
@@ -774,7 +809,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
      *  position sample taken around the write. */
     internal class WindowVerify(
         val actionName: String,
-        val entry: WriteEntry,
+        val entry: WriteAction,
         val value: Int,
         val target: Int,
         val before: Deferred<Pair<FidAddress, Int?>>,
@@ -785,7 +820,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         actionName: String,
         requestedAction: String,
         requestedValue: Int,
-        entry: WriteEntry,
+        entry: WriteAction,
         value: Int,
     ): WindowVerify? {
         val target = windowTargetPercent(requestedAction, requestedValue) ?: return null
@@ -1134,10 +1169,11 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
 
     /** Read address actually sampled, plus the position read right now (raw, sentinels kept as-is). */
     private suspend fun resolveWindowReadFid(primaryField: String): Pair<FidAddress, Int?> {
-        val primary = FidAddresses.of(primaryField)
+        val table = carProfile.profile.reads
+        val primary = table.address(primaryField)
         val raw = readWindowRaw(primary)
         if (primaryField == WINDOW_RR_FIELD && raw == SentinelDecoder.FEATURE_LINK_ERROR) {
-            val gen3 = FidAddresses.of(WINDOW_RR_GEN3_FIELD)
+            val gen3 = table.address(WINDOW_RR_GEN3_FIELD)
             return gen3 to readWindowRaw(gen3)
         }
         return primary to raw
@@ -1171,7 +1207,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         journaled: Boolean = true,
         beforeSend: (suspend (LockedReader) -> Boolean)? = null,
     ): WriteOutcome {
-        val entry = allowlist.find(actionName) ?: run {
+        val entry = carProfile.profile.write(actionName) ?: run {
             Log.w(TAG, "doWriteOutcome: action=$actionName not in allowlist")
             logWrite(actionName, -1, -1, value, null, false, "allowlist_miss", validated = false)
             return WriteOutcome.TRANSIENT
@@ -1206,7 +1242,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
 
     /** Raw steering wheel heat state — sentinels kept, 65535 (no CAN link) is a verdict there. */
     private suspend fun readSteeringHeatState(): Int? =
-        helper.read(WriteAllowlist.STEERING_HEAT_STATE_DEV, WriteAllowlist.STEERING_HEAT_STATE_FID)?.toInt()
+        helper.read(WriteConstants.STEERING_HEAT_STATE_DEV, WriteConstants.STEERING_HEAT_STATE_FID)?.toInt()
 
     /**
      * dev=1000 status fid of [group] (1=on, 2=off), or null when the read carries no verdict:
@@ -1218,8 +1254,8 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
      */
     // internal for testing the sentinel filtering (private has no other seam).
     internal suspend fun readSeatStatus(group: SeatGroup): Int? =
-        WriteAllowlist.SEAT_STATUS_FIDS[group]
-            ?.let { helper.read(WriteAllowlist.SEAT_STATUS_DEV, it) }
+        SeatGroup.STATUS_FIDS[group]
+            ?.let { helper.read(SeatGroup.STATUS_DEV, it) }
             ?.let { SentinelDecoder.decodeInt(it.toInt()) }
 
     /**
@@ -1239,7 +1275,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
      * failures: the action was live-confirmed on Leopard 3, so a failure means
      * the helper daemon is down or the vehicle state machine rejected the command.
      */
-    private fun maybeReportValidatedFailure(actionName: String, err: VehicleWriteError, entry: WriteEntry) {
+    private fun maybeReportValidatedFailure(actionName: String, err: VehicleWriteError, entry: WriteAction) {
         if (entry.validated && (err is VehicleWriteError.HelperUnreachable || err is VehicleWriteError.ReadbackMismatch)) {
             Log.w(VALIDATED_FAILURE_TAG, "action=$actionName error=${err::class.simpleName}: ${err.message}")
         }
@@ -1256,7 +1292,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
      * Callers: doWrite, after range gate passes, BEFORE helper.write.
      * Skip on AllowlistMiss / OutOfRange — no helper call → no cancellation risk.
      */
-    private suspend fun logAttempt(action: String, entry: WriteEntry, value: Int) {
+    private suspend fun logAttempt(action: String, entry: WriteAction, value: Int) {
         runCatching {
             writeLogDao.insert(
                 VehicleWriteLogEntity(

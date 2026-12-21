@@ -8,7 +8,7 @@ import android.os.Parcel
  * can be round-tripped in a test without either side.
  *
  * Every fid travels with the device it belongs to: the app resolves both through
- * [com.dika.app.data.nativestack.FidAddresses], and the daemon has no resolved catalog of its
+ * [com.dika.car.CarProfile.reads], and the daemon has no resolved catalog of its
  * own — deriving the device from the fid on the daemon side would break on any car whose catalog
  * moved the address.
  */

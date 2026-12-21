@@ -15,11 +15,11 @@ sealed class VehicleWriteError(
     val details: String,
 ) : RuntimeException("$action: $details") {
 
-    /** Action name not present in WriteAllowlist (competitor JSON + LIVE_VALIDATED). */
+    /** Action name not present in the profile write table (competitor JSON + LIVE_VALIDATED). */
     class AllowlistMiss(action: String, details: String = "no allowlist entry")
         : VehicleWriteError(action, details)
 
-    /** Requested value outside the valueMin..valueMax range declared in WriteEntry. */
+    /** Requested value outside the valueMin..valueMax range declared in WriteAction. */
     class OutOfRange(action: String, details: String) : VehicleWriteError(action, details)
 
     /** HelperClient threw an exception or returned false for a validated entry. */

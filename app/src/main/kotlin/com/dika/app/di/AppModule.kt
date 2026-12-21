@@ -548,6 +548,10 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideCarProfileSource(impl: com.dika.app.car.AppCarProfileSource): com.dika.car.CarProfileSource = impl
+
+    @Provides
+    @Singleton
     fun provideAdbOnDeviceClient(
         @ApplicationContext context: Context,
         keyStore: com.dika.app.data.autoservice.AdbKeyStore
@@ -557,9 +561,10 @@ object AppModule {
     @Provides
     @Singleton
     fun provideAutoserviceClient(
-        adb: com.dika.app.data.autoservice.AdbOnDeviceClient
+        adb: com.dika.app.data.autoservice.AdbOnDeviceClient,
+        carProfile: com.dika.car.CarProfileSource,
     ): com.dika.app.data.autoservice.AutoserviceClient =
-        com.dika.app.data.autoservice.AutoserviceClientImpl(adb)
+        com.dika.app.data.autoservice.AutoserviceClientImpl(adb, carProfile)
 
     @Provides
     @Singleton
@@ -624,8 +629,10 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideHelperClient(): com.dika.app.data.vehicle.HelperClient =
-        com.dika.app.data.vehicle.HelperClientImpl()
+    fun provideHelperClient(
+        carProfile: com.dika.car.CarProfileSource,
+    ): com.dika.app.data.vehicle.HelperClient =
+        com.dika.app.data.vehicle.HelperClientImpl(carProfile)
 
     @Provides
     @Singleton
@@ -633,6 +640,8 @@ object AppModule {
         @ApplicationContext context: Context,
         helper: com.dika.app.data.vehicle.HelperClient,
         vehicleKindMonitor: com.dika.app.data.nativestack.VehicleKindMonitor,
+        profileSource: com.dika.app.car.AppCarProfileSource,
+        carAutoTypeReader: com.dika.app.data.dtc.CarAutoTypeReader,
     ): com.dika.app.data.dtc.DtcScanRepository = com.dika.app.data.dtc.DtcScanRepository(
         helper = helper,
         prefs = context.getSharedPreferences(com.dika.app.data.dtc.DtcScanRepository.PREFS_NAME, Context.MODE_PRIVATE),
@@ -641,9 +650,10 @@ object AppModule {
         serviceRunning = { com.dika.app.service.TrackingService.isRunning.value },
         elapsedNow = { android.os.SystemClock.elapsedRealtime() },
         wallNow = { System.currentTimeMillis() },
+        gearAddress = { profileSource.profile.read("gear").address },
         describer = com.dika.app.data.dtc.DtcDescriber(
             open = { name -> context.assets.open("dtc/$name").reader(Charsets.UTF_8) },
-            autoType = { com.dika.app.data.dtc.CarAutoType.read(helper) },
+            autoType = { carAutoTypeReader.read() },
             energy = {
                 when (vehicleKindMonitor.kind.value) {
                     com.dika.app.data.nativestack.VehicleKind.EV -> com.dika.app.data.dtc.DtcEnergy.EV
@@ -652,6 +662,8 @@ object AppModule {
                 }
             },
         ),
+        speedAddress = { profileSource.profile.read("speed").address },
+        autoType = { carAutoTypeReader.read() },
     )
 
     @Provides
@@ -660,6 +672,7 @@ object AppModule {
         @ApplicationContext context: Context,
         helper: com.dika.app.data.vehicle.HelperClient,
         settings: SettingsRepository,
+        profileSource: com.dika.app.car.AppCarProfileSource,
     ): com.dika.app.data.tpms.TpmsRepository = com.dika.app.data.tpms.TpmsRepository(
         helper = helper,
         prefs = context.getSharedPreferences(com.dika.app.data.tpms.TpmsRepository.PREFS_NAME, Context.MODE_PRIVATE),
@@ -669,6 +682,8 @@ object AppModule {
         serviceRunning = { com.dika.app.service.TrackingService.isRunning.value },
         elapsedNow = { android.os.SystemClock.elapsedRealtime() },
         wallNow = { System.currentTimeMillis() },
+        gearAddress = { profileSource.profile.read("gear").address },
+        speedAddress = { profileSource.profile.read("speed").address },
     )
 
     @Provides
@@ -676,6 +691,7 @@ object AppModule {
     fun provideEcuFirmwareRepository(
         @ApplicationContext context: Context,
         helper: com.dika.app.data.vehicle.HelperClient,
+        profileSource: com.dika.app.car.AppCarProfileSource,
     ): com.dika.app.data.dtc.EcuFirmwareRepository = com.dika.app.data.dtc.EcuFirmwareRepository(
         helper = helper,
         prefs = context.getSharedPreferences(com.dika.app.data.dtc.EcuFirmwareRepository.PREFS_NAME, Context.MODE_PRIVATE),
@@ -685,14 +701,25 @@ object AppModule {
         elapsedNow = { android.os.SystemClock.elapsedRealtime() },
         wallNow = { System.currentTimeMillis() },
         huBuild = { android.os.Build.FINGERPRINT.orEmpty() },
+        gearAddress = { profileSource.profile.read("gear").address },
     )
 
     @Provides
     @Singleton
-    fun provideWriteAllowlist(@ApplicationContext context: Context): com.dika.app.data.vehicle.WriteAllowlist =
-        com.dika.app.data.vehicle.WriteAllowlist.loadProduction {
-            context.assets.open("competitor-actions.json").bufferedReader().use { it.readText() }
-        }
+    fun provideWriteTable(@ApplicationContext context: Context): com.dika.car.WriteTable =
+        com.dika.car.BuiltinWrites.loadProduction(
+            assetReader = {
+                context.assets.open("competitor-actions.json").bufferedReader().use { it.readText() }
+            },
+            warn = { message -> android.util.Log.w("WriteAllowlist", message) },
+        )
+
+    @Provides
+    @Singleton
+    fun provideProfileBlocks(
+        @ApplicationContext context: Context,
+    ): com.dika.car.ProfileBlocks.Loaded =
+        com.dika.app.car.ProfileBlockLoader(context).load()
 
     @Provides
     @Singleton
@@ -737,9 +764,11 @@ object AppModule {
         helper: com.dika.app.data.vehicle.HelperClient,
         windowChannelStore: com.dika.app.data.vehicle.WindowChannelStore,
         fidCatalogManager: com.dika.app.data.nativestack.FidCatalogManager,
+        carProfile: com.dika.car.CarProfileSource,
     ): com.dika.app.data.vehicle.WindowMethodChannel =
         com.dika.app.data.vehicle.WindowMethodChannel(
             helper, { fidCatalogManager.catalog }, windowChannelStore, ctx,
+            strategy = { carProfile.profile.strategies.windows },
         )
 
     /** The wake microphone energy probe (wake breakthrough): the coexistence verdict for system-uid cars, fed by
@@ -755,18 +784,19 @@ object AppModule {
     fun provideVehicleApi(
         autoservice: com.dika.app.data.autoservice.AutoserviceClient,
         helper: com.dika.app.data.vehicle.HelperClient,
-        allowlist: com.dika.app.data.vehicle.WriteAllowlist,
         writeLogDao: VehicleWriteLogDao,
         seatChannelStore: com.dika.app.data.vehicle.SeatChannelStore,
         windowChannelStore: com.dika.app.data.vehicle.WindowChannelStore,
         seatCommandJournal: com.dika.app.data.vehicle.SeatCommandJournal,
         fidCatalogManager: com.dika.app.data.nativestack.FidCatalogManager,
         windowMethodChannel: com.dika.app.data.vehicle.WindowMethodChannel,
+        carProfile: com.dika.car.CarProfileSource,
     ): com.dika.app.data.vehicle.VehicleApi =
         com.dika.app.data.vehicle.VehicleApiImpl(
-            autoservice, helper, allowlist, writeLogDao, seatChannelStore, windowChannelStore,
+            autoservice, helper, writeLogDao, seatChannelStore, windowChannelStore,
             seatCommandJournal, rearCatalog = { fidCatalogManager.catalog },
             windowMethod = windowMethodChannel,
+            carProfile = carProfile,
         )
 
     @Provides

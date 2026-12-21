@@ -2,10 +2,9 @@ package com.dika.app.data.tpms
 
 import android.content.SharedPreferences
 import android.util.Log
-import com.dika.app.data.nativestack.FidAddress
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.data.vehicle.HelperClient
+import com.dika.car.FidAddress
 import com.dika.app.data.loop.TimedSnapshot
 import com.dika.app.helper.dtc.DtcScanner
 import com.dika.app.helper.dtc.DtcWire
@@ -78,8 +77,8 @@ class TpmsRepository(
     private val serviceRunning: () -> Boolean,
     private val elapsedNow: () -> Long,
     private val wallNow: () -> Long,
-    private val gearAddress: () -> FidAddress = { FidAddresses.of("gear") },
-    private val speedAddress: () -> FidAddress = { FidAddresses.of("speed") },
+    private val gearAddress: () -> FidAddress,
+    private val speedAddress: () -> FidAddress,
 ) {
     private val _state = MutableStateFlow(initialState())
     val state: StateFlow<TpmsUiState> get() = _state

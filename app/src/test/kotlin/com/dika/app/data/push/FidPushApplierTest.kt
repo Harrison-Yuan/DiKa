@@ -1,9 +1,11 @@
 package com.dika.app.data.push
 
 import com.dika.app.data.nativestack.FidMap
-import com.dika.app.data.nativestack.HvCurrent
+import com.dika.app.data.nativestack.constantTable
 import com.dika.app.data.remote.DiParsData
 import com.dika.app.data.remote.diParsData
+import com.dika.car.CarProfile
+import com.dika.car.HvCurrentStrategy
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,9 +15,11 @@ import org.junit.Test
 
 class FidPushApplierTest {
 
+    private val profile = CarProfile(reads = constantTable())
+
     /** tx 5 fields arrive as an int, tx 7 fields as a double — the other number is then unused. */
     private fun apply(field: String, intValue: Int = 0, doubleValue: Double = 0.0) =
-        FidPushApplier.apply(diParsData(), field, intValue, doubleValue)
+        FidPushApplier.apply(diParsData(), profile, field, intValue, doubleValue)
 
     @Test fun `the whole FidMap is subscribed`() {
         assertEquals(FidMap.all.size, FidPushApplier.PUSH_FIELDS.size)
@@ -23,7 +27,7 @@ class FidPushApplierTest {
     }
 
     @Test fun `an enum field is patched with the raw value`() {
-        val patched = FidPushApplier.apply(diParsData(turnSignal = 1), "turnSignal", 4, 0.0)
+        val patched = FidPushApplier.apply(diParsData(turnSignal = 1), profile, "turnSignal", 4, 0.0)
         assertEquals(4, patched?.turnSignal)
     }
 
@@ -34,7 +38,7 @@ class FidPushApplierTest {
     }
 
     @Test fun `a sentinel value is not applied`() {
-        assertNull(FidPushApplier.apply(diParsData(gear = 4), "gear", 65535, 0.0))
+        assertNull(FidPushApplier.apply(diParsData(gear = 4), profile, "gear", 65535, 0.0))
     }
 
     @Test fun `a scaled field uses the scale of the address in force`() {
@@ -60,10 +64,10 @@ class FidPushApplierTest {
 
     @Test fun `patching a battery power factor recomputes the product`() {
         val withVoltage =
-            FidPushApplier.apply(diParsData().copy(hvCurrent = 10.0), "hvVoltage", 500, 0.0)
+            FidPushApplier.apply(diParsData().copy(hvCurrent = 10.0), profile, "hvVoltage", 500, 0.0)
         assertEquals(5000.0, withVoltage?.batteryPowerW!!, 0.001)
         val withCurrent =
-            FidPushApplier.apply(diParsData().copy(hvVoltage = 500), "hvCurrent", 0, 10.0)
+            FidPushApplier.apply(diParsData().copy(hvVoltage = 500), profile, "hvCurrent", 0, 10.0)
         assertEquals(5000.0, withCurrent?.batteryPowerW!!, 0.001)
     }
 
@@ -87,7 +91,7 @@ class FidPushApplierTest {
         val poll = diParsData(soc = 80, speed = 60)
         val flow = RacingStateFlow(MutableStateFlow(diParsData(soc = 79, speed = 0, turnSignal = 0)), poll)
 
-        assertTrue(FidPushApplier.patch(flow, "turnSignal", 4, 0.0))
+        assertTrue(FidPushApplier.patch(flow, profile, "turnSignal", 4, 0.0))
 
         // The patch is rebuilt on the snapshot the poll published, not on the one it started from.
         assertEquals(4, flow.value?.turnSignal)
@@ -97,25 +101,23 @@ class FidPushApplierTest {
 
     @Test fun `without a snapshot nothing is patched`() {
         val flow = MutableStateFlow<DiParsData?>(null)
-        assertFalse(FidPushApplier.patch(flow, "turnSignal", 4, 0.0))
+        assertFalse(FidPushApplier.patch(flow, profile, "turnSignal", 4, 0.0))
         assertNull(flow.value)
     }
 
     @Test fun `a value the decoder rejects leaves the snapshot alone`() {
         val flow = MutableStateFlow<DiParsData?>(diParsData(windowFL = 10))
-        assertFalse(FidPushApplier.patch(flow, "windowFL", 255, 0.0))
+        assertFalse(FidPushApplier.patch(flow, profile, "windowFL", 255, 0.0))
         assertEquals(10, flow.value?.windowFL)
     }
 
     @Test fun `in HvCurrent int mode a push with rawInt 0 leaves hvCurrent unchanged`() {
-        HvCurrent.setIntMode(true)
-        try {
-            val flow = MutableStateFlow<DiParsData?>(diParsData().copy(hvCurrent = 12.3))
-            assertFalse(FidPushApplier.patch(flow, "hvCurrent", intValue = 0, doubleValue = 0.0))
-            assertEquals(12.3, flow.value?.hvCurrent!!, 0.001)
-        } finally {
-            HvCurrent.reset()
-        }
+        val canInt = profile.copy(
+            strategies = profile.strategies.copy(hvCurrent = HvCurrentStrategy.CAN_INT),
+        )
+        val flow = MutableStateFlow<DiParsData?>(diParsData().copy(hvCurrent = 12.3))
+        assertFalse(FidPushApplier.patch(flow, canInt, "hvCurrent", intValue = 0, doubleValue = 0.0))
+        assertEquals(12.3, flow.value?.hvCurrent!!, 0.001)
     }
 
     /**

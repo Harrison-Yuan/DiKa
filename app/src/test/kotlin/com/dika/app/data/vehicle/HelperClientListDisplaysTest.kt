@@ -3,6 +3,7 @@ package com.dika.app.data.vehicle
 import android.os.IBinder
 import android.os.IInterface
 import android.os.Parcel
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.helper.HelperBinderProtocol
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -29,7 +30,7 @@ class HelperClientListDisplaysTest {
         override fun unlinkToDeath(recipient: IBinder.DeathRecipient, flags: Int): Boolean = true
     }
 
-    private fun clientWith(binder: IBinder?): HelperClientImpl = object : HelperClientImpl() {
+    private fun clientWith(binder: IBinder?): HelperClientImpl = object : HelperClientImpl(AppCarProfileSource()) {
         override fun resolveBinder(): IBinder? = binder
     }
 

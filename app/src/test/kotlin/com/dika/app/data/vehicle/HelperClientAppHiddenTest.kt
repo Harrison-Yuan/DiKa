@@ -3,6 +3,7 @@ package com.dika.app.data.vehicle
 import android.os.IBinder
 import android.os.IInterface
 import android.os.Parcel
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.helper.HelperBinderProtocol
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -46,7 +47,7 @@ class HelperClientAppHiddenTest {
                 return true
             }
         }
-        val client = object : HelperClientImpl() { override fun resolveBinder(): IBinder = fake }
+        val client = object : HelperClientImpl(AppCarProfileSource()) { override fun resolveBinder(): IBinder = fake }
 
         val ok = client.setAppHidden("com.byd.autovoice", hidden = true)
         assertTrue(ok)

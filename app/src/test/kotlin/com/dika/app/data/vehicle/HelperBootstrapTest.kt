@@ -2,6 +2,7 @@ package com.dika.app.data.vehicle
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AdbConnectFailure
 import com.dika.app.data.autoservice.AdbOnDeviceClient
 import com.dika.app.helper.HelperBinderHolder
@@ -94,7 +95,7 @@ class HelperBootstrapTest {
     private open class FakeHelper(
         @Volatile var alive: Boolean,
         @Volatile var version: Long? = null,
-    ) : HelperClientImpl() {
+    ) : HelperClientImpl(AppCarProfileSource()) {
         override suspend fun isAlive(): Boolean = alive
         override suspend fun daemonVersion(): Long? = version
     }

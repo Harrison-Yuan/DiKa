@@ -26,11 +26,33 @@ const MAX_LOG_BYTES = Number.parseInt(process.env.MAX_LOG_BYTES ?? String(50 * 1
 const RETENTION_DAYS = Number.parseInt(process.env.RETENTION_DAYS ?? "90", 10);
 const ID_PATTERN = /^[A-Za-z0-9_-]{8,40}$/;
 const API_PREFIX = "/api/logs";
+const CAR_HEADERS = [
+  "X-Car-Auto-Type",
+  "X-Car-Powertrain",
+  "X-Car-Profile",
+  "X-Car-Fingerprint",
+  "X-Car-Strategies",
+];
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, X-File-Name, X-App-Version, X-Device-Model",
+  "Access-Control-Allow-Headers": [
+    "Content-Type",
+    "X-File-Name",
+    "X-App-Version",
+    "X-Device-Model",
+    "X-Device-Code",
+    ...CAR_HEADERS,
+  ].join(", "),
 };
+
+/** One-line header value for the stored metadata (defends against header injection). */
+function headerValue(req, name, max) {
+  return String(req.headers[name.toLowerCase()] ?? "")
+    .replace(/[\r\n]+/g, " ")
+    .trim()
+    .slice(0, max);
+}
 
 function log(message) {
   console.log(`${new Date().toISOString()} ${message}`);
@@ -149,6 +171,13 @@ async function handleUpload(req, res) {
     // with GET /api/logs?device=CODE without any USB round-trip.
     deviceCode: String(req.headers["x-device-code"] ?? "").slice(0, 16).toUpperCase(),
     contentType: String(req.headers["content-type"] ?? "text/plain").slice(0, 64),
+    // Car profile in force when the log was produced (CarProfile + configuration block).
+    // Older app builds omit these headers, so every field defaults to an empty string.
+    carAutoType: headerValue(req, "x-car-auto-type", 8),
+    carPowertrain: headerValue(req, "x-car-powertrain", 16),
+    carProfile: headerValue(req, "x-car-profile", 128),
+    carFingerprint: headerValue(req, "x-car-fingerprint", 240),
+    carStrategies: headerValue(req, "x-car-strategies", 240),
   };
 
   await writeAtomic(path.join(DATA_DIR, `${id}.log`), body.buffer);
@@ -191,13 +220,15 @@ async function streamFile(req, res, filePath, headers) {
 
 /** GET /api/logs?device=CODE&limit=N — newest-first list of one unit's uploads (gap ⑧).
  *  ?model=SUBSTR matches a device-model fragment instead (finds uploads stored before the
- *  device-code header existed). A file named bootreport_<CODE>_* / wakereport_<CODE>_* also
- *  matches its embedded code, rescuing uploads whose meta predates the deviceCode field. */
+ *  device-code header existed). ?profile=SUBSTR matches the car-profile block id that was in
+ *  force. A file named bootreport_<CODE>_* / wakereport_<CODE>_* also matches its embedded
+ *  code, rescuing uploads whose meta predates the deviceCode field. */
 async function handleList(req, res, url) {
   const device = String(url.searchParams.get("device") ?? "").toUpperCase().slice(0, 16);
   const model = String(url.searchParams.get("model") ?? "").toLowerCase().slice(0, 64);
+  const profile = String(url.searchParams.get("profile") ?? "").toLowerCase().slice(0, 64);
   const limit = Math.min(Number.parseInt(url.searchParams.get("limit") ?? "50", 10) || 50, 500);
-  if (!device && !model) {
+  if (!device && !model && !profile) {
     sendJson(res, 400, { ok: false, error: "device_or_model_required" });
     return;
   }
@@ -211,11 +242,18 @@ async function handleList(req, res, url) {
     const embedded = String(meta.originalName ?? "").match(/^(?:boot|wake)report_([A-Z0-9]{6})_/)?.[1] ?? "";
     const hit =
       (device && (meta.deviceCode === device || embedded === device)) ||
-      (model && String(meta.deviceModel ?? "").toLowerCase().includes(model));
+      (model && String(meta.deviceModel ?? "").toLowerCase().includes(model)) ||
+      (profile && String(meta.carProfile ?? "").toLowerCase().includes(profile));
     if (hit) {
       metas.push({
         id: meta.id, originalName: meta.originalName, receivedAt: meta.receivedAt,
         size: meta.size, appVersion: meta.appVersion,
+        deviceCode: meta.deviceCode ?? "",
+        deviceModel: meta.deviceModel ?? "",
+        carProfile: meta.carProfile ?? "",
+        carAutoType: meta.carAutoType ?? "",
+        carPowertrain: meta.carPowertrain ?? "",
+        carStrategies: meta.carStrategies ?? "",
       });
     }
   }

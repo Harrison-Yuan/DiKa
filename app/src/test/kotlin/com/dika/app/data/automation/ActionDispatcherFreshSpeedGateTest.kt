@@ -3,9 +3,9 @@ package com.dika.app.data.automation
 import android.app.NotificationManager
 import android.content.Context
 import com.dika.app.R
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.cluster.ClusterVoiceControl
 import com.dika.app.data.local.entity.ActionDef
-import com.dika.app.data.nativestack.FidAddresses
 import com.dika.app.data.remote.diParsData
 import com.dika.app.data.vehicle.BatchReadItem
 import com.dika.app.data.vehicle.HelperClient
@@ -36,7 +36,9 @@ class ActionDispatcherFreshSpeedGateTest {
         every { createConfigurationContext(any()) } answers { self as Context }
         every { getString(R.string.gate_frunk_speed_unknown) } returns FRUNK_SPEED_UNKNOWN
     }
-    private val dispatcher = testDispatcher(vehicleApi, helper, context)
+    /** The car the dispatcher reads the guard speed from; the expectation below uses the same table. */
+    private val profile = AppCarProfileSource()
+    private val dispatcher = testDispatcher(vehicleApi, helper, context, carProfile = profile)
 
     private fun param(command: String) = ActionDef(command = command, displayName = command, kind = "param")
 
@@ -84,7 +86,7 @@ class ActionDispatcherFreshSpeedGateTest {
         daemonSpeed(0f)
 
         assertTrue(dispatcher.dispatch(param(WINDOW_OPEN), diParsData(speed = 60)).success)
-        val speed = FidAddresses.of("speed")
+        val speed = profile.profile.read("speed").address
         coVerify(exactly = 1) { helper.readBatch(listOf(BatchReadItem(tx = 7, dev = speed.device, fid = speed.fid))) }
         coVerify(exactly = 1) { vehicleApi.dispatch(WINDOW_OPEN) }
         confirmVerified(vehicleApi)

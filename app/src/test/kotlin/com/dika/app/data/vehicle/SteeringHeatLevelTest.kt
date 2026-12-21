@@ -1,5 +1,6 @@
 package com.dika.app.data.vehicle
 
+import com.dika.car.BuiltinWrites
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -19,7 +20,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class SteeringHeatLevelTest {
 
-    private val allowlist = WriteAllowlist.loadProduction { "{}" }
+    private val writes = BuiltinWrites.loadProduction { "{}" }
 
     @Suppress("LongParameterList") // one knob per scripted car input
     private class FakeCar(
@@ -62,8 +63,8 @@ class SteeringHeatLevelTest {
     private fun assertIsLevelWrite(actionName: String, expectedValue: Int, actualValue: Int) {
         assertTrue("expected level write, got on/off action=$actionName", actionName !in ON_OFF_ACTIONS)
         assertEquals(expectedValue, actualValue)
-        val entry = allowlist.find(actionName)
-        assertNotNull("action=$actionName must exist in WriteAllowlist", entry)
+        val entry = writes.find(actionName)
+        assertNotNull("action=$actionName must exist in BuiltinWrites", entry)
         assertEquals(1023, entry!!.dev)
         assertEquals(LEVEL_WRITE_FID, entry.writeFid)
     }

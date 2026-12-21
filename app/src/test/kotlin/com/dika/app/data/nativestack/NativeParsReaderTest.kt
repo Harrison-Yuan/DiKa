@@ -26,12 +26,14 @@ import org.junit.Test
  */
 class NativeParsReaderTest {
 
+    private val source = profileWithConstants()
+
     /** Builds a reader pinned to BatchMode.OFF, so fetch() always dispatches straight to
      *  fetchViaAdb() — keeps this file's pre-batch-wave (wave L) semantics unchanged. */
     private fun nativeReader(auto: AutoserviceClient, settings: SettingsRepository): NativeParsReader {
         val gate = mockk<BatchReadGate>()
         coEvery { gate.mode() } returns BatchMode.OFF
-        return NativeParsReader(auto, settings, mockk<HelperClient>(), gate, kindMonitor())
+        return NativeParsReader(auto, settings, mockk<HelperClient>(), gate, kindMonitor(), source)
     }
 
     private fun loadFixture(): JSONObject {

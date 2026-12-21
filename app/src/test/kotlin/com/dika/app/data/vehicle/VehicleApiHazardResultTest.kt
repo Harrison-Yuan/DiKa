@@ -1,7 +1,10 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.local.dao.VehicleWriteLogDao
+import com.dika.car.BuiltinWrites
+import com.dika.car.WriteTable
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
@@ -36,9 +39,8 @@ class VehicleApiHazardResultTest {
 
     private val helper: HelperClient = mockk()
     private val autoservice: AutoserviceClient = mockk(relaxed = true)
-    private val allowlist = WriteAllowlist(
-        (WriteAllowlist.LIVE_VALIDATED + WriteAllowlist.CANDIDATE_UNVALIDATED).associateBy { it.actionName.lowercase() }
-    )
+    private val writes = WriteTable.build(BuiltinWrites.LIVE_VALIDATED + BuiltinWrites.CANDIDATE_UNVALIDATED)
+    private val profile = AppCarProfileSource().apply { publishWrites(writes) }
     private val seatStore = object : SeatChannelStore {
         override fun winner() = SeatChannel.UNKNOWN
         override fun setWinner(channel: SeatChannel) = Unit
@@ -63,7 +65,7 @@ class VehicleApiHazardResultTest {
         coEvery { autoservice.getInt(DEV, MASK_FID) } coAnswers {
             mask(testScheduler.currentTime)?.takeIf { it in 0L..1000L }?.toInt()
         }
-        return VehicleApiImpl(autoservice, helper, allowlist, mockk<VehicleWriteLogDao>(relaxed = true), seatStore, windowStore)
+        return VehicleApiImpl(autoservice, helper, mockk<VehicleWriteLogDao>(relaxed = true), seatStore, windowStore, carProfile = profile)
             .also { it.readbackScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)) }
     }
 

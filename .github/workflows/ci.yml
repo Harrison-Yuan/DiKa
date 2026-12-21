@@ -10,6 +10,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The car-profile boundary rules run in seconds and guard the direction the whole
+  # refactor is moving in, so they gate independently of the slow unit-test suite.
+  architecture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Car profile contract tests
+        run: ./gradlew :car-core:test --stacktrace
+
+      - name: Architecture rules
+        run: ./gradlew :app:testDebugUnitTest --tests "com.dika.app.architecture.*" --stacktrace
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -28,7 +49,7 @@ jobs:
       # прогона нет, там тесты обязательны.
       - name: Unit tests
         if: github.event_name == 'pull_request'
-        run: ./gradlew :app:testDebugUnitTest :voice-core:test :voice-models:testDebugUnitTest :voice-input:testDebugUnitTest :voice-asr:testDebugUnitTest :voice-nlu:testDebugUnitTest :voice-tts:testDebugUnitTest :agent:testDebugUnitTest :voice-session:testDebugUnitTest --stacktrace
+        run: ./gradlew :app:testDebugUnitTest :car-core:test :voice-core:test :voice-models:testDebugUnitTest :voice-input:testDebugUnitTest :voice-asr:testDebugUnitTest :voice-nlu:testDebugUnitTest :voice-tts:testDebugUnitTest :agent:testDebugUnitTest :voice-session:testDebugUnitTest --stacktrace
 
       - name: Android Lint
         run: ./gradlew :app:lintDebug --stacktrace

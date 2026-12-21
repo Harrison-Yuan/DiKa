@@ -22,7 +22,6 @@ import java.security.SecureRandom
 import java.util.Base64
 import java.util.Locale
 import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -55,7 +54,9 @@ class KeyPageServer(
     private val wrongTokens = AtomicInteger(0)
     private val submitState = AtomicInteger(SUBMIT_IDLE)
     private val submitScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val activeSockets: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
+    // Guarded iteration: end() takes a snapshot while the accept loop and workers add/remove.
+    // A concurrent key set's iterator can throw NoSuchElementException under that race.
+    private val activeSockets: MutableSet<Socket> = java.util.Collections.synchronizedSet(HashSet())
 
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -132,7 +133,7 @@ class KeyPageServer(
         if (!ended.compareAndSet(false, true)) return
         running.set(false)
         KeyPageHttp.closeQuietly(serverSocket)
-        val openSockets = activeSockets.toList()
+        val openSockets = synchronized(activeSockets) { activeSockets.toList() }
         activeSockets.clear()
         for (s in openSockets) KeyPageHttp.closeQuietly(s)
         timer?.shutdownNow()

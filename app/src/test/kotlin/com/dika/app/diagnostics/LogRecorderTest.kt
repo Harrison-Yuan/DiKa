@@ -116,6 +116,8 @@ class LogRecorderTest {
         assertTrue(spawned[0].contains("BootReceiver:*"))
         // #180: the "decode rejected" line lives on this tag.
         assertTrue(spawned[0].contains("NativeParsReader:*"))
+        // The window write address this car's catalog chose: the line a side-window report needs.
+        assertTrue(spawned[0].contains("WriteAllowlist:*"))
         // Voice speed wave: TTS source + synth time, LLM retries, token usage lines.
         assertTrue(spawned[0].contains("TtsRouter:*"))
         assertTrue(spawned[0].contains("LlmAgentBackend:*"))
@@ -656,6 +658,20 @@ class LogRecorderTest {
         recorder.stop()
 
         assertTrue(started.file.readText().endsWith("--- end snapshot ---\n(failed: IllegalStateException)\n"))
+    }
+
+    @Test
+    fun `logcat args include the car profile and method window channel tags`() = runTest {
+        val recorder = recorder()
+        val result = recorder.startWithHeader()
+
+        assertTrue(result is LogRecorder.StartResult.Started)
+        val args = spawned[0].toList()
+        listOf("CarProfile:*", "ProfileBlocks:*", "WindowMethodChannel:*").forEach { tag ->
+            assertTrue("expected $tag in $args", args.contains(tag))
+        }
+
+        recorder.stop()
     }
 
     @Test

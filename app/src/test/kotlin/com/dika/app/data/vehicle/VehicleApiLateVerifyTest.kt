@@ -1,9 +1,12 @@
 package com.dika.app.data.vehicle
 
+import com.dika.app.car.AppCarProfileSource
 import com.dika.app.data.autoservice.AutoserviceClient
 import com.dika.app.data.local.dao.VehicleWriteLogDao
 import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceRecorder
+import com.dika.car.BuiltinWrites
+import com.dika.car.WriteTable
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -31,9 +34,12 @@ class VehicleApiLateVerifyTest {
     @get:Rule val trace = TraceRecorder()
 
     private val helper: HelperClient = mockk()
-    private val allowlist = WriteAllowlist(
-        (WriteAllowlist.LIVE_VALIDATED + WriteAllowlist.CANDIDATE_UNVALIDATED).associateBy { it.actionName.lowercase() }
+    private val writes = WriteTable.build(
+        (BuiltinWrites.LIVE_VALIDATED + BuiltinWrites.CANDIDATE_UNVALIDATED)
+            .associateBy { it.actionName.lowercase() }
+            .values.toList()
     )
+    private val profile = AppCarProfileSource().apply { publishWrites(writes) }
     private val seatStore = object : SeatChannelStore {
         override fun winner() = SeatChannel.UNKNOWN
         override fun setWinner(channel: SeatChannel) = Unit
@@ -48,14 +54,14 @@ class VehicleApiLateVerifyTest {
     }
 
     private fun api(scope: CoroutineScope) = VehicleApiImpl(
-        mockk<AutoserviceClient>(relaxed = true), helper, allowlist,
+        mockk<AutoserviceClient>(relaxed = true), helper,
         mockk<VehicleWriteLogDao>(relaxed = true), seatStore, windowStore,
-    ).also { it.readbackScope = scope }
+        carProfile = profile).also { it.readbackScope = scope }
 
     private fun events() = trace.events().map { it.replace(Regex(" #\\d+"), "").replace(Regex(" +"), " ") }
 
     @Test fun `a write without readback is read once after the delay, linked to its cause`() = runTest {
-        val entry = allowlist.find("doors_lock")!!
+        val entry = writes.find("doors_lock")!!
         coEvery { helper.write(entry.dev, entry.writeFid, 2) } returns true
         coEvery { helper.read(entry.dev, entry.writeFid) } returns 1L
         val api = api(CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)))
@@ -76,7 +82,7 @@ class VehicleApiLateVerifyTest {
     }
 
     @Test fun `a failed read is traced as null, not thrown`() = runTest {
-        val entry = allowlist.find("ac_on")!!
+        val entry = writes.find("ac_on")!!
         coEvery { helper.write(entry.dev, entry.writeFid, 1) } returns true
         coEvery { helper.read(any(), any()) } throws IllegalStateException("daemon gone")
         val api = api(CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)))
@@ -89,7 +95,7 @@ class VehicleApiLateVerifyTest {
     }
 
     @Test fun `a failed write is not read back`() = runTest {
-        val entry = allowlist.find("ac_on")!!
+        val entry = writes.find("ac_on")!!
         coEvery { helper.write(entry.dev, entry.writeFid, 1) } returns false
         val api = api(CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)))
 

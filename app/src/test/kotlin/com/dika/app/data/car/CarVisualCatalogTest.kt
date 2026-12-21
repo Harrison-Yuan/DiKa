@@ -87,6 +87,7 @@ class CarVisualCatalogTest {
             CarPresetId.LEOPARD_8 to listOf(155, 447),
             CarPresetId.SONG_L to listOf(265),
             CarPresetId.SONG_PLUS to listOf(162, 173, 243, 330),
+            CarPresetId.SONG_PRO to listOf(90),
             CarPresetId.YUAN_PLUS to listOf(91),
             CarPresetId.YUAN_UP to listOf(345, 418),
             CarPresetId.TANG to listOf(52, 156, 223, 125),

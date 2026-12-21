@@ -199,6 +199,7 @@ class SettingsViewModelPresetTest {
             appStrings = appStrings,
             vehicleKindMonitor = mockk<VehicleKindMonitor>(relaxed = true),
             llmConnectionCheck = LlmConnectionCheck(llmConnectionResolver, openRouterClient, settingsRepo),
+            carProfile = com.dika.app.car.AppCarProfileSource(),
             voiceSettings = com.dika.app.data.settings.voiceSettingsRepositoryOf(ctx),
         )
     }

@@ -9,7 +9,6 @@ import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.test.runTest
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -17,8 +16,6 @@ import org.junit.Test
 
 /** The car-type probe reads the hybrid kind fids from the installed hybrid table (#394). */
 class VehicleKindMonitorTangTest {
-
-    @After fun restoreConstants() = FidAddresses.resetToConstants()
 
     private val settings: SettingsRepository = mockk<SettingsRepository>().also { s ->
         val map = slot<Map<String, String>>()
@@ -34,10 +31,11 @@ class VehicleKindMonitorTangTest {
     }
 
     @Test fun `with the Tang table two reads 10 s apart on the catalog addresses confirm HYBRID`() = runTest {
-        FidAddresses.installHybrid(TangHybrid.table())
+        val source = profileWithConstants()
+        source.publishHybrid(TangHybrid.table())
         val helper = mockk<HelperClient>()
         coEvery { helper.readBatch(tangItems()) } returns listOf(0 to 52000, 0 to 31000, 0 to 40)
-        val monitor = VehicleKindMonitor(settings, helper)
+        val monitor = VehicleKindMonitor(settings, helper, source)
 
         monitor.onServiceStart(0L)
         assertTrue(monitor.claimProbe(10_000L))
@@ -50,7 +48,7 @@ class VehicleKindMonitorTangTest {
     @Test fun `with the default table the probe batch is exactly the compiled ITEMS`() = runTest {
         val helper = mockk<HelperClient>()
         coEvery { helper.readBatch(VehicleKindMonitor.ITEMS) } returns listOf(0 to 52000, 0 to 31000, 0 to 40)
-        val monitor = VehicleKindMonitor(settings, helper)
+        val monitor = VehicleKindMonitor(settings, helper, profileWithConstants())
 
         monitor.onServiceStart(0L)
 
@@ -64,7 +62,8 @@ class VehicleKindMonitorTangTest {
             seen += firstArg<List<BatchReadItem>>()
             listOf(0 to -10011, 0 to -10011, 0 to -10011)
         }
-        val monitor = VehicleKindMonitor(settings, helper)
+        val source = profileWithConstants()
+        val monitor = VehicleKindMonitor(settings, helper, source)
 
         monitor.onServiceStart(0L)
         for (i in 1 until VehicleKindMonitor.MAX_ATTEMPTS) {
@@ -75,7 +74,7 @@ class VehicleKindMonitorTangTest {
         val roundEnd = 100_000L
         assertFalse("the round is spent", monitor.claimProbe(roundEnd))
 
-        FidAddresses.installHybrid(TangHybrid.table())
+        source.publishHybrid(TangHybrid.table())
 
         assertTrue("a new table restarts the round", monitor.claimProbe(roundEnd))
         monitor.probe(roundEnd)

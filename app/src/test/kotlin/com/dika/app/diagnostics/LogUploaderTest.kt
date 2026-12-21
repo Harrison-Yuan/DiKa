@@ -2,6 +2,12 @@ package com.dika.app.diagnostics
 
 import com.dika.app.data.local.dao.FakeSettingsDao
 import com.dika.app.data.repository.SettingsRepository
+import com.dika.car.CarIdentity
+import com.dika.car.CarProfile
+import com.dika.car.ChannelStrategies
+import com.dika.car.HvCurrentStrategy
+import com.dika.car.Powertrain
+import com.dika.car.WindowStrategy
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,6 +72,46 @@ class LogUploaderTest {
         assertEquals("text/plain; charset=utf-8", recorded.getHeader("Content-Type"))
         assertEquals("dika_logs_20261219_101112.txt", recorded.getHeader("X-File-Name"))
         assertEquals("hello log\n", recorded.body.readUtf8())
+    }
+
+    @Test fun `upload carries the car profile headers`() = runTest {
+        server.enqueue(
+            MockResponse().setResponseCode(201).setBody(
+                """{"ok":true,"id":"abcd1234","url":"https://debug.cosvast.com/?log=abcd1234"}""",
+            ),
+        )
+        val profile = CarProfile(
+            identity = CarIdentity(
+                autoType = 90,
+                powertrain = Powertrain.HYBRID,
+                firmwareFingerprint = "qti/trinket/trinket:10/abc",
+                overrideId = "song-pro-dmi",
+            ),
+            strategies = ChannelStrategies(
+                windows = WindowStrategy.METHOD_AREA,
+                hvCurrent = HvCurrentStrategy.CAN_INT,
+            ),
+        )
+        val recorder = mockk<LogRecorder>(relaxed = true) {
+            every { state } returns MutableStateFlow(LogRecorder.State())
+        }
+        val settings = SettingsRepository(FakeSettingsDao(), mockk(relaxed = true))
+        val withProfile = LogUploader(
+            recorder, settings, OkHttpClient(), server.url("/").toString().trimEnd('/'),
+            profile = { profile },
+        )
+
+        withProfile.upload(logFile())
+
+        val recorded = server.takeRequest()
+        assertEquals("90", recorded.getHeader("X-Car-Auto-Type"))
+        assertEquals("HYBRID", recorded.getHeader("X-Car-Powertrain"))
+        assertEquals("song-pro-dmi", recorded.getHeader("X-Car-Profile"))
+        assertEquals("qti/trinket/trinket:10/abc", recorded.getHeader("X-Car-Fingerprint"))
+        assertEquals(
+            "windows=METHOD_AREA,tpms=TYRE_PREFERRED,seatHeat=AUTO,hvCurrent=CAN_INT",
+            recorded.getHeader("X-Car-Strategies"),
+        )
     }
 
     @Test fun `a 413 response is reported as TooLarge`() = runTest {
