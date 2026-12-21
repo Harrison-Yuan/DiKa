@@ -14,8 +14,12 @@ abstract class DownloadKwsTask : DefaultTask() {
     @get:org.gradle.api.tasks.Input
     abstract val archiveUrl: org.gradle.api.provider.Property<String>
 
-    @get:org.gradle.api.tasks.InputDirectory
-    @get:org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.NONE)
+    // Not an @InputDirectory: `.kws-cache/` is git-ignored scratch the task itself creates, and a
+    // declared input must already exist when Gradle snapshots it. On a clean checkout (CI) that
+    // validation failed the build before the task action ever ran ("property 'cacheDirProp'
+    // specifies directory ... which doesn't exist"). The fetched files land in @OutputDirectory,
+    // which is what the build consumes.
+    @get:org.gradle.api.tasks.Internal
     abstract val cacheDirProp: org.gradle.api.file.DirectoryProperty
 
     @get:org.gradle.api.tasks.OutputDirectory
