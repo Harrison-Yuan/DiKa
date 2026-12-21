@@ -286,11 +286,11 @@ class VoiceControllerLanguageTest {
         assertFalse(Regex("[\\u0400-\\u04FF]").containsMatchIn(r.shown.get().orEmpty()))
     }
 
-    @Test fun `english relative temp with unknown acTemp keeps Russian journal reason and shows English overlay`() {
+    @Test fun `english relative temp with unknown acTemp records the English journal reason and shows English overlay`() {
         val r = rig(diParsData(acTemp = null), language = VoiceLanguage.EN)
         val entry = r.say("warmer")
 
-        assertEquals("Не знаю текущую температуру", entry.reason)
+        assertEquals(VoiceOverlayText.tempUnknown(VoiceLanguage.EN), entry.reason)
         awaitTrue {
             r.shown.get() == VoiceOverlayText.refused(
                 VoiceLanguage.EN,

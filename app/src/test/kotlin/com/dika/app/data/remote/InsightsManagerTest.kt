@@ -101,7 +101,7 @@ class InsightsManagerTest {
     @Test
     fun `advice cached by another app version is not served`() {
         val ctx: Context = ApplicationProvider.getApplicationContext()
-        com.dika.app.data.local.LocalePreferences(ctx).setLanguage("ru")
+        com.dika.app.data.local.LocalePreferences(ctx).setLanguage("zh")
         val manager = InsightsManager(
             context = ctx,
             openRouterClient = OpenRouterClient(OkHttpClient()),
@@ -113,7 +113,7 @@ class InsightsManagerTest {
         val today = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
         val prefs = ctx.getSharedPreferences("insights_cache", Context.MODE_PRIVATE)
         prefs.edit().putString(
-            InsightsManager.cacheKey(today, "ru", 7),
+            InsightsManager.cacheKey(today, "zh", 7),
             """{"title":"t","summary":"s","tone":"good","dynamics":[],"insights":[]}""",
         ).commit()
 
@@ -156,7 +156,7 @@ class InsightsManagerTest {
     @Test
     fun `G1 refresh formats custom currency symbol instead of CUSTOM code in generated insight text`() = runTest {
         val ctx: Context = ApplicationProvider.getApplicationContext()
-        com.dika.app.data.local.LocalePreferences(ctx).setLanguage("ru")
+        com.dika.app.data.local.LocalePreferences(ctx).setLanguage("zh")
         ctx.getSharedPreferences("insights_cache", Context.MODE_PRIVATE).edit().clear().apply()
 
         val now = System.currentTimeMillis()

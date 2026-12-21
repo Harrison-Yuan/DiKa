@@ -254,6 +254,11 @@ daemon: state=IDLE mode=SCAN reason=-
 --- ecu firmware ---
 hu baseline: none
 checks: none
+--- storage ---
+device_code=<code>
+boot_watchdog: deaths=0 stable=false skip=false
+data_free=<free>MB data_total=<total>MB
+asr=-1MB files=-
 --- last crash ---
 (none)
 --- trace ---

@@ -1358,6 +1358,9 @@ class SettingsViewModelTest {
             Regex("(?s)--- input devices ---\\n.*?\\n--- autostart ---"),
             "--- input devices ---\n<input-devices>\n--- autostart ---",
         )
+        // storage: device code differs per sandbox, free space differs per machine.
+        .replace(Regex("(?m)^device_code=\\S+$"), "device_code=<code>")
+        .replace(Regex("(?m)^data_free=\\d+MB data_total=\\d+MB$"), "data_free=<free>MB data_total=<total>MB")
 
     /** The stored settings the pinned header prints; fixed values only. */
     private fun fillHeaderSettings() {
