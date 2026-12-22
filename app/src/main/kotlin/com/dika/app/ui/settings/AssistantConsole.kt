@@ -212,7 +212,7 @@ internal fun RecentRoundCard(
     live: VoiceState,
     lastRound: VoiceJournalEntry?,
     onTeach: (String) -> Unit,
-    onOpenJournal: () -> Unit,
+    onOpenJournal: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val colors = BydTheme.colors
@@ -296,15 +296,17 @@ internal fun RecentRoundCard(
                                 fontWeight = FontWeight.Medium,
                             )
                         }
-                        TextButton(
-                            onClick = onOpenJournal,
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text(
-                                stringResource(R.string.settings_voice_journal_entry_title),
-                                color = colors.textSecondary,
-                                fontSize = 14.sp,
-                            )
+                        if (onOpenJournal != null) {
+                            TextButton(
+                                onClick = onOpenJournal,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(
+                                    stringResource(R.string.settings_voice_journal_entry_title),
+                                    color = colors.textSecondary,
+                                    fontSize = 14.sp,
+                                )
+                            }
                         }
                     }
                 }

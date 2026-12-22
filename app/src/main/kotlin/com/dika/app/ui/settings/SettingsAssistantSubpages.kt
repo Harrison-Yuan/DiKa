@@ -650,30 +650,32 @@ internal fun AssistantMoreContent(
                 checked = state.closeAfterCommand,
                 onCheckedChange = { viewModel.setCloseAfterCommand(it) },
             )
-            SettingDivider()
-            SettingActionRow(
-                title = stringResource(R.string.settings_voice_journal_entry_title),
-                description = stringResource(R.string.settings_voice_journal_entry_description),
-                buttonLabel = stringResource(R.string.settings_voice_journal_entry_title),
-                onClick = onNavigateToVoiceJournal,
-                style = SettingButtonStyle.Secondary,
-            )
-            SettingDivider()
-            SettingActionRow(
-                title = stringResource(R.string.settings_agent_debug_row_title),
-                description = stringResource(R.string.settings_agent_debug_row_desc),
-                buttonLabel = if (state.modelTestRunning)
-                    stringResource(R.string.agent_test_model_running)
-                else
-                    stringResource(R.string.agent_test_model_button),
-                onClick = { viewModel.testAgentModel() },
-                enabled = state.agentConnConfigured && !state.modelTestRunning,
-                secondButtonLabel = stringResource(R.string.agent_chat_open),
-                onSecondClick = onNavigateToAgentChat,
-                secondButtonEnabled = state.agentConnConfigured,
-            )
-            state.modelTestResult?.let {
-                Text(it, color = colors.textSecondary, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            if (state.engineeringToolsVisible) {
+                SettingDivider()
+                SettingActionRow(
+                    title = stringResource(R.string.settings_voice_journal_entry_title),
+                    description = stringResource(R.string.settings_voice_journal_entry_description),
+                    buttonLabel = stringResource(R.string.settings_voice_journal_entry_title),
+                    onClick = onNavigateToVoiceJournal,
+                    style = SettingButtonStyle.Secondary,
+                )
+                SettingDivider()
+                SettingActionRow(
+                    title = stringResource(R.string.settings_agent_debug_row_title),
+                    description = stringResource(R.string.settings_agent_debug_row_desc),
+                    buttonLabel = if (state.modelTestRunning)
+                        stringResource(R.string.agent_test_model_running)
+                    else
+                        stringResource(R.string.agent_test_model_button),
+                    onClick = { viewModel.testAgentModel() },
+                    enabled = state.agentConnConfigured && !state.modelTestRunning,
+                    secondButtonLabel = stringResource(R.string.agent_chat_open),
+                    onSecondClick = onNavigateToAgentChat,
+                    secondButtonEnabled = state.agentConnConfigured,
+                )
+                state.modelTestResult?.let {
+                    Text(it, color = colors.textSecondary, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                }
             }
             SettingDivider()
             SettingHint(stringResource(R.string.agent_model_shared_caption))

@@ -206,7 +206,7 @@ internal fun VoiceSettingsContent(
                 live = voiceUi,
                 lastRound = lastRound,
                 onTeach = onTeach,
-                onOpenJournal = onNavigateToVoiceJournal,
+                onOpenJournal = if (state.engineeringToolsVisible) onNavigateToVoiceJournal else null,
             )
             AdvancedEntryRow(
                 opened = advancedOpen,

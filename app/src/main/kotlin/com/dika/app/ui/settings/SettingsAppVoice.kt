@@ -171,29 +171,6 @@ private fun ConnDropdown(
 }
 
 @Composable
-internal fun SearchStatusCard(state: SettingsUiState) {
-    val colors = BydTheme.colors
-    val nativeSearchOk = state.primaryConn.ifBlank { LlmConnectionResolver.ID_OPENROUTER } ==
-        LlmConnectionResolver.ID_OPENROUTER && state.agentConnConfigured
-    val source = if (nativeSearchOk) stringResource(R.string.settings_search_source_native)
-        else stringResource(R.string.settings_search_source_none)
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SettingStatusRow(
-                title = stringResource(R.string.settings_search_status_title),
-                description = source,
-                ok = nativeSearchOk,
-            )
-            SettingHint(stringResource(R.string.settings_search_status_hint))
-        }
-    }
-}
-
-@Composable
 internal fun CustomModelPickerDialog(
     models: List<String>,
     loading: Boolean,

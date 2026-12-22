@@ -252,9 +252,6 @@ internal fun AssistantConnectionPage(
     SectionHeader(text = stringResource(R.string.settings_conn_model_section))
     ModelSelectionCard(state = state, viewModel = viewModel)
 
-    SectionHeader(text = stringResource(R.string.settings_search_status_title))
-    SearchStatusCard(state = state)
-
     if (state.showModelPicker) {
         ModelPickerDialog(
             models = state.availableModels,

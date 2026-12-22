@@ -164,8 +164,8 @@ data class SettingsUiState(
     val logUploadStatus: String? = null,
     /** Upload every finished recording automatically (on unless the owner turns it off). */
     val logAutoUpload: Boolean = true,
-    /** The fid recorder row is a diagnostic tool: shown on -test and local debug builds only. */
-    val fidRecorderVisible: Boolean = fidRecorderEnabled(BuildConfig.VERSION_NAME, BuildConfig.DEBUG),
+    /** Engineering rows (fid recorder/dump, window method, journal, debug) show on -test/debug only. */
+    val engineeringToolsVisible: Boolean = fidRecorderEnabled(BuildConfig.VERSION_NAME, BuildConfig.DEBUG),
     val fidRecorderRunning: Boolean = false,
     /** Path of the file the current or last run wrote, with its size; null before the first run. */
     val fidRecorderFile: String? = null,
@@ -509,7 +509,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
      * in this ViewModel, so a screen reopened mid-run finds the switch on.
      */
     fun refreshFidRecorder() {
-        if (!_uiState.value.fidRecorderVisible) return
+        if (!_uiState.value.engineeringToolsVisible) return
         viewModelScope.launch {
             val status = helperClient.recStatus()
             _uiState.update {

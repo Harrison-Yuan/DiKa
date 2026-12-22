@@ -97,8 +97,6 @@ internal fun WidgetSection() {
     val buttonsEnabled by prefs.buttonsEnabledFlow().collectAsStateWithLifecycle(
         initialValue = prefs.isButtonsEnabled(),
     )
-    val hideOnYoutube by prefs.hideOnYoutubeFlow()
-        .collectAsStateWithLifecycle(initialValue = prefs.isHideOnYoutube())
     val visibilityMode by prefs.visibilityModeFlow()
         .collectAsStateWithLifecycle(initialValue = prefs.getVisibilityMode())
     val hideInApps by prefs.hideInAppsFlow()
@@ -141,13 +139,6 @@ internal fun WidgetSection() {
                 },
             )
             SettingHint(text = stringResource(R.string.settings_widget_hints))
-            SettingToggleRow(
-                title = stringResource(R.string.settings_widget_hide_youtube_label),
-                traceId = "widget_hide_youtube",
-                description = stringResource(R.string.settings_widget_hide_youtube_description),
-                checked = hideOnYoutube,
-                onCheckedChange = { prefs.setHideOnYoutube(it) },
-            )
             SettingDivider()
             val modes = listOf(
                 WidgetVisibilityMode.ALL,

@@ -623,7 +623,6 @@ private object SetupFieldValidators {
         SetupField.WIDGET_ENABLED to boolParser,
         SetupField.WIDGET_ALPHA to floatIn(WIDGET_ALPHA_MIN, WIDGET_ALPHA_MAX),
         SetupField.WIDGET_SCALE to floatIn(WidgetPreferences.SCALE_MIN, WidgetPreferences.SCALE_MAX),
-        SetupField.WIDGET_HIDE_ON_YOUTUBE to boolParser,
         SetupField.WIDGET_HIDE_IN_APPS to ::parseHideInApps,
         SetupField.WIDGET_LEFT_TAP_ZONING to boolParser,
         SetupField.WIDGET_LEFT_TAP_MODE to strIn(setOf("APP", "SPLIT")),

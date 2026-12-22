@@ -133,8 +133,6 @@
     <string name="settings_widget_section_header">悬浮小组件</string>
     <string name="settings_widget_show_soc_label">显示 SOC 小组件</string>
     <string name="settings_widget_hints">• 长按小组件 - 隐藏至下次打开 DiKa。\n• 拖到底部垃圾桶 - 完全关闭。\n• 普通点击 - 打开 DiKa。</string>
-    <string name="settings_widget_hide_youtube_label">YouTube 时隐藏</string>
-    <string name="settings_widget_hide_youtube_description">YouTube 在屏幕上时小组件自动隐藏</string>
     <string name="settings_widget_hide_apps_label">在应用中隐藏</string>
     <string name="settings_widget_hide_apps_description">所选应用在屏幕上时小组件自动隐藏</string>
     <string name="settings_widget_visibility_mode_label">小组件显示位置</string>
@@ -686,7 +684,7 @@
     <string name="learn_button_save">保存</string>
     <string name="learn_button_timeout">未识别到按键，可能未传递给系统，请尝试其他按键。</string>
     <string name="learn_button_waiting">请按方向盘按键…</string>
-    <string name="settings_config_restore_button">恢复配置</string>
+    <string name="settings_config_restore_button">从备份恢复</string>
     <string name="settings_config_restore_confirm_cancel">取消</string>
     <string name="settings_config_restore_pick_title">选择备份文件</string>
     <string name="settings_config_restore_pick_empty">Download 中未找到导出文件</string>
@@ -702,9 +700,10 @@
     <string name="settings_backup_share">分享</string>
     <string name="settings_backup_close">关闭</string>
     <string name="settings_backup_share_hint">备份包含密钥和行程历史，只分享给您信任的人。</string>
-    <string name="settings_config_header">配置</string>
+    <string name="settings_config_header">完整备份</string>
+    <string name="settings_backup_preset_difference_hint">完整备份包含行程、充电历史、自动化、地点和设置（可选含密钥），恢复时会替换当前数据并重启；预设只包含应用设置，不含密钥、地点和行程，应用前会先预览差异。</string>
     <string name="settings_diagnostics_header">诊断</string>
-    <string name="settings_config_save_title">保存配置</string>
+    <string name="settings_config_save_title">完整备份</string>
     <string name="settings_config_save_desc">行程和充电历史、设置、自动化和地点。文件保存在 Download 文件夹。</string>
     <string name="settings_config_save_button">保存</string>
     <string name="settings_config_restore_pick_button">选择文件</string>
@@ -1250,10 +1249,6 @@
     <string name="settings_model_fallback">备用模型</string>
     <string name="settings_model_none">无</string>
     <string name="settings_models_hint">主模型无响应时（重试一次后）会自动切换到备用模型。列表中仅显示已配置的连接。</string>
-    <string name="settings_search_status_title">网络搜索</string>
-    <string name="settings_search_source_native">连接自带搜索</string>
-    <string name="settings_search_source_none">不可用</string>
-    <string name="settings_search_status_hint">智能体使用当前连接自带的联网搜索；如果当前连接不支持或不可用，将无法使用搜索。</string>
     <string name="settings_battery_capacity_desc">用于估算续航里程和费用</string>
     <string name="settings_tariff_trip_desc">行程费用使用哪种电价计算</string>
     <string name="settings_consumption_good_desc">低于此能耗的行程显示为绿色</string>
@@ -2086,11 +2081,11 @@
     <string name="settings_voice_models_download_all">一键下载全部</string>
 
     <!-- Setup presets (dika_setup_*.json) -->
-    <string name="settings_preset_header">设置预设</string>
-    <string name="settings_preset_save_title">保存预设</string>
-    <string name="settings_preset_save_desc">下载目录中的 dika_setup_*.json 文件：仅包含设置，不含密钥、地点和行程</string>
-    <string name="settings_preset_apply_title">应用预设</string>
-    <string name="settings_preset_apply_desc">从下载目录选择 dika_setup_*.json 文件，确认变更后再应用</string>
+    <string name="settings_preset_header">设置预设（仅设置）</string>
+    <string name="settings_preset_save_title">分享预设</string>
+    <string name="settings_preset_save_desc">导出为下载目录中的 dika_setup_*.json 文件：仅包含设置，不含密钥、地点和行程</string>
+    <string name="settings_preset_apply_title">应用分享预设</string>
+    <string name="settings_preset_apply_desc">从下载目录选择 dika_setup_*.json 文件，预览差异并确认后再应用</string>
     <string name="settings_preset_apply_button">选择文件</string>
     <string name="settings_preset_applied">预设已应用：更新了 %1$d 项设置</string>
     <string name="settings_preset_name_title">保存预设</string>
@@ -2407,9 +2402,6 @@
     <string name="assistant_round_teach">教它这句</string>
     <string name="assistant_advanced_header">高级设置</string>
     <string name="assistant_advanced_hint">模型下载、播报语音、调试、人设与记忆</string>
-    <string name="assistant_section_pointer_title">语音助手已移到「助手」页</string>
-    <string name="assistant_section_pointer_body">开关、就绪状态、最近一次对话和高级设置都在那里。按方向盘语音键没反应时，也先去看那一页。</string>
-    <string name="assistant_section_pointer_action">打开助手页</string>
     <string name="tech_tyre_ids_entry">胎压传感器配对</string>
     <string name="tech_tyre_ids_entry_hint">把传感器 ID 写入车辆：需挂 P 挡，并把每个传感器贴到对应车轮旁触发它上报。</string>
 </resources>

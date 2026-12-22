@@ -403,7 +403,7 @@ At this point windows, climate, seat heating, volume and the other everyday comm
 
 ### To Let It Answer Anything
 
-The agent has no on/off switch: it is available exactly as far as the key you enter. Fill one in and free questions, routes, charger search and web lookups turn on; leave it empty and only the offline phrase table runs.
+The agent has no on/off switch: it is available exactly as far as the key you enter. Fill one in and free questions, routes and charger search turn on; leave it empty and only the offline phrase table runs.
 
 1. Open **Settings → Assistant → Connection**. We recommend OpenRouter. "Custom connection" is for experienced users: the address of an OpenAI-compatible server, a key and a model.
 2. Enter the key when asked. If you have not signed up yet, the key screen shows a QR code — point your phone camera at it to open [openrouter.ai/keys](https://openrouter.ai/keys) on your phone, paste the key there and tap "Send to car". Typing on the head unit is awkward, so this is the recommended way. You can also tap "Paste" or type the key in the car and press "Check".
@@ -490,7 +490,6 @@ The agent has over 35 tools. Example phrases:
 
 **Internet**
 - "Какая погода?" (What's the weather?), "Какая погода в Москве завтра?" (What's the weather in Moscow tomorrow?)
-- "Поищи в интернете, когда выйдет обновление DiLink" (Search the web for when the DiLink update comes out)
 
 **Calls, sentry and system**
 - "Где я?" (Where am I?) (the nearest towns and the distance to them)
@@ -565,8 +564,8 @@ The list follows the assistant's language, not the interface language. The Engli
 
 | Key | Required | Why |
 |------|------------|-------|
-| OpenRouter | Any one LLM key is enough; OpenRouter is recommended for speed | The agent's brain. Fast models (Gemini Flash, for example) answer almost instantly, price: fractions of a cent per request. Required for the online-only languages: speech is recognized through it, and the agent's web lookup runs on OpenRouter's own server-side search |
-| Your own server | Alternative | Any OpenAI-compatible endpoint: URL, key, model. Such a server has no built-in search, so the agent says plainly that it cannot look anything up |
+| OpenRouter | Any one LLM key is enough; OpenRouter is recommended for speed | The agent's brain. Fast models (Gemini Flash, for example) answer almost instantly, price: fractions of a cent per request. Required for the online-only languages: speech is recognized through it |
+| Your own server | Alternative | Any OpenAI-compatible endpoint: URL, key, model |
 | MiniMax | No | Only for the MiniMax online voice, does not affect the agent |
 
 All keys are entered in the app and stored locally, there are none in the code or in the secrets repository.
@@ -632,7 +631,7 @@ The stock assistant is disabled in the car's system, so turn this toggle off bef
 ### Requirements
 
 - Disk space: for Russian and English, one recognition model for both languages: a 153 MB download, about 230 MB on disk. Chinese uses SenseVoice: a 155 MB download, or Paraformer-small at 74 MB if space is tight. Plus a TTS voice: in Russian a regular one is 18-21 MB or the improved Mark/Sofia share a 145 MB download, in English Mark or Sofia, in Chinese Xiaochuan/Xiaoai share 30 MB. Other languages need only the 2 MB speech detector.
-- Internet: in Russian, English, Spanish, and Chinese, needed only by the AI agent (language model), weather, search, and online voices; speech recognition, quick commands, and offline voices work without the network. In the other languages the assistant does not work without the internet.
+- Internet: in Russian, English, Spanish, and Chinese, needed only by the AI agent (language model), weather, and online voices; speech recognition, quick commands, and offline voices work without the network. In the other languages the assistant does not work without the internet.
 - Permissions: the microphone (requested when you turn it on) and the accessibility service for the wheel button (turns on automatically).
 - Confirmed on Leopard 3 (DiLink 5.0). The voice wheel button is set up for Leopard 3 out of the box, on other models teach your own button in Settings.
 
@@ -699,7 +698,7 @@ Everything else is in **Settings → Screens & Widget**:
 - **"Show SOC widget"**: turns the widget on and off. Next to it are "Opacity", "Size", live preview, and "Reset position".
 - **"Tap zoning"**: a tap on the left third of the widget opens the chosen app or split screen (the "Left tap action" item), a tap on the rest opens DiKa. Off by default; the left side opens the unit's stock AMap, and if that app is uninstalled the tap does nothing.
 - **"Widget buttons"**: off by default. When on, a single tap slides out a button panel, and DiKa opens with a double tap. A button runs an automation rule with the "Button press" trigger; if there is no rule for the button, the app says so. You pick the button icon in the rule itself.
-- **Widget visibility mode**: **"Everywhere"**, **"Hide in selected"** (blacklist, including hiding over YouTube), or **"Only in selected"** (whitelist with an optional **"Show on home screen"** toggle).
+- **Widget visibility mode**: **"Everywhere"**, **"Hide in selected"** (blacklist), or **"Only in selected"** (whitelist with an optional **"Show on home screen"** toggle).
 
 ---
 
@@ -1109,7 +1108,6 @@ autoservice (command writes) ←  AutomationEngine   ←  Rules (Room DB)
 | Feature | Destination | What is sent | When active |
 |---|---|---|---|
 | Voice agent (LLM) | OpenRouter / your own server | command text, vehicle state (SOC, climate, etc.), GPS coordinates for navigation requests | only after setting up a provider |
-| Agent web search | OpenRouter (its own server-side search) | search query text | the primary connection is OpenRouter and the agent called the tool |
 | Weather (agent) | Open-Meteo | GPS coordinates or a place name (geocoding) | the agent called the tool |
 | Charging stations (agent) | Overpass (overpass-api.de, overpass.openstreetmap.fr) | GPS coordinates go to Overpass | the agent called the tool |
 | "Where am I" (agent) | Overpass; if it does not answer, Nominatim (nominatim.openstreetmap.org) | GPS coordinates | the agent called the tool |

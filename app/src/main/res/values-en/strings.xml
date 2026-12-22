@@ -194,8 +194,6 @@
     <string name="settings_widget_section_header">Floating widget</string>
     <string name="settings_widget_show_soc_label">Show SOC widget</string>
     <string name="settings_widget_hints">- Long tap the widget - hide until DiKa is opened next time.\n- Drag to the bin at the bottom - turn off completely.\n- Regular tap - open DiKa.</string>
-    <string name="settings_widget_hide_youtube_label">Hide over YouTube</string>
-    <string name="settings_widget_hide_youtube_description">The widget hides while YouTube is on screen</string>
     <string name="settings_widget_hide_apps_label">Hide in apps</string>
     <string name="settings_widget_hide_apps_description">The widget hides while a selected app is on screen</string>
     <string name="settings_widget_visibility_mode_label">Where to show widget</string>
@@ -625,7 +623,7 @@
     <string name="local_insight_cost_per_100_month">Driving cost ~%1$.2f %3$s/100 km (%2$.0f %3$s this month)</string>
 
     <!-- Config backup / restore -->
-    <string name="settings_config_restore_button">Restore config</string>
+    <string name="settings_config_restore_button">Restore from backup</string>
     <!-- %1$s = full file path -->
     <string name="settings_config_restore_confirm_ok">Restore</string>
     <string name="settings_config_restore_confirm_cancel">Cancel</string>
@@ -642,9 +640,10 @@
     <string name="settings_backup_share">Share</string>
     <string name="settings_backup_close">Close</string>
     <string name="settings_backup_share_hint">The archive holds your keys and trip history, share it only with someone you trust.</string>
-    <string name="settings_config_header">Configuration</string>
+    <string name="settings_config_header">Full backup</string>
+    <string name="settings_backup_preset_difference_hint">A full backup contains trips, charging history, automations, places and settings (keys optional); restoring replaces current data and restarts the app. A preset contains app settings only, without keys, places or trips, and shows a diff before applying.</string>
     <string name="settings_diagnostics_header">Diagnostics</string>
-    <string name="settings_config_save_title">Save configuration</string>
+    <string name="settings_config_save_title">Full backup</string>
     <string name="settings_config_save_desc">Trip and charging history, settings, automations and places. The file goes to the Download folder.</string>
     <string name="settings_config_save_button">Save</string>
     <string name="settings_config_restore_pick_button">Choose file</string>
@@ -1142,10 +1141,6 @@
     <string name="settings_model_fallback">Fallback model</string>
     <string name="settings_model_none">None</string>
     <string name="settings_models_hint">The fallback model kicks in automatically when the primary does not respond (after one retry). Only configured connections are listed.</string>
-    <string name="settings_search_status_title">Web search</string>
-    <string name="settings_search_source_native">connection built-in search</string>
-    <string name="settings_search_source_none">unavailable</string>
-    <string name="settings_search_status_hint">The agent uses the built-in web search of the current connection. If that connection does not support it or it is unavailable, search will not work.</string>
     <string name="settings_battery_capacity_desc">Used to estimate range and cost</string>
     <string name="settings_tariff_trip_desc">Which tariff to use for trip costs</string>
     <string name="settings_consumption_good_desc">Trips with lower consumption are highlighted green</string>
@@ -1983,11 +1978,11 @@
     <string name="settings_voice_models_download_all">Download all</string>
 
     <!-- Setup presets (dika_setup_*.json) -->
-    <string name="settings_preset_header">Settings preset</string>
-    <string name="settings_preset_save_title">Save preset</string>
-    <string name="settings_preset_save_desc">dika_setup_*.json file in Downloads: settings only, no keys, places, or trips</string>
-    <string name="settings_preset_apply_title">Apply preset</string>
-    <string name="settings_preset_apply_desc">Pick a dika_setup_*.json file from Downloads and review changes before applying</string>
+    <string name="settings_preset_header">Settings preset (settings only)</string>
+    <string name="settings_preset_save_title">Share preset</string>
+    <string name="settings_preset_save_desc">Exports a dika_setup_*.json file to Downloads: settings only, no keys, places, or trips</string>
+    <string name="settings_preset_apply_title">Apply shared preset</string>
+    <string name="settings_preset_apply_desc">Pick a dika_setup_*.json file from Downloads, review the diff and confirm before applying</string>
     <string name="settings_preset_apply_button">Choose file</string>
     <string name="settings_preset_applied">Preset applied: %1$d settings updated</string>
     <string name="settings_preset_name_title">Save preset</string>
@@ -2309,9 +2304,6 @@
     <string name="assistant_round_teach">Teach this phrase</string>
     <string name="assistant_advanced_header">Advanced</string>
     <string name="assistant_advanced_hint">Models, voices, debugging, persona and memory</string>
-    <string name="assistant_section_pointer_title">The assistant moved to the Assistant tab</string>
-    <string name="assistant_section_pointer_body">Its switch, readiness, last round and advanced settings all live there. If the steering-wheel key does nothing, start on that tab.</string>
-    <string name="assistant_section_pointer_action">Open Assistant</string>
     <string name="tech_tyre_ids_entry">Tyre sensor pairing</string>
     <string name="tech_tyre_ids_entry_hint">Writes sensor IDs to the car: it must be in P, and each sensor is held against its own wheel until it reports.</string>
 </resources>

@@ -54,7 +54,6 @@ object SetupPresetLabels {
         SetupField.WIDGET_ENABLED to R.string.settings_widget_show_soc_label,
         SetupField.WIDGET_ALPHA to R.string.settings_widget_opacity_label,
         SetupField.WIDGET_SCALE to R.string.settings_widget_scale_label,
-        SetupField.WIDGET_HIDE_ON_YOUTUBE to R.string.settings_widget_hide_youtube_label,
         SetupField.WIDGET_HIDE_IN_APPS to R.string.settings_widget_hide_apps_label,
         SetupField.WIDGET_LEFT_TAP_ZONING to R.string.settings_widget_left_tap_zoning_label,
         SetupField.WIDGET_LEFT_TAP_MODE to R.string.settings_widget_left_tap_mode_label,

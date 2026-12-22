@@ -49,7 +49,7 @@ class WidgetSuppressionTest {
     @Test fun `suppression does not change the preference-driven decision`() {
         WidgetController.setSuppressed("blind-spot camera", true)
         assertFalse(WidgetController.hideReason(
-            cameraActive = false, youtubeForeground = false, hideOnYoutube = false,
+            cameraActive = false,
             foregroundPkg = null, hideInApps = emptySet()) != null)
     }
 }

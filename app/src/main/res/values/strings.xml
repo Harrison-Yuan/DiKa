@@ -207,8 +207,6 @@
     <string name="settings_widget_section_header">Плавающий виджет</string>
     <string name="settings_widget_show_soc_label">Показывать виджет SOC</string>
     <string name="settings_widget_hints">• Долгий тап на виджете - скрыть до следующего открытия DiKa.\n• Перетащить в корзину внизу - выключить совсем.\n• Обычный тап - открыть DiKa.</string>
-    <string name="settings_widget_hide_youtube_label">Скрывать при YouTube</string>
-    <string name="settings_widget_hide_youtube_description">Виджет прячется, пока YouTube на экране</string>
     <string name="settings_widget_hide_apps_label">Скрывать в приложениях</string>
     <string name="settings_widget_hide_apps_description">Виджет прячется, пока выбранное приложение на экране</string>
     <string name="settings_widget_visibility_mode_label">Где показывать виджет</string>
@@ -768,7 +766,7 @@
     <string name="local_insight_cost_per_100_month">Стоимость пробега ~%1$.2f %3$s/100 км (%2$.0f %3$s за месяц)</string>
 
     <!-- Config backup / restore -->
-    <string name="settings_config_restore_button">Восстановить конфигурацию</string>
+    <string name="settings_config_restore_button">Восстановить из резервной копии</string>
     <!-- %1$s = full file path -->
     <string name="settings_config_restore_confirm_ok">Восстановить</string>
     <string name="settings_config_restore_confirm_cancel">Отмена</string>
@@ -785,9 +783,10 @@
     <string name="settings_backup_share">Поделиться</string>
     <string name="settings_backup_close">Закрыть</string>
     <string name="settings_backup_share_hint">В архиве ключи и история поездок, делитесь только с тем, кому доверяете.</string>
-    <string name="settings_config_header">Конфигурация</string>
+    <string name="settings_config_header">Полная резервная копия</string>
+    <string name="settings_backup_preset_difference_hint">Полная резервная копия содержит поездки, историю зарядок, автоматизации, места и настройки (ключи по выбору); восстановление заменяет текущие данные и перезапускает приложение. Пресет содержит только настройки приложения, без ключей, мест и поездок, и перед применением показывает различия.</string>
     <string name="settings_diagnostics_header">Диагностика</string>
-    <string name="settings_config_save_title">Сохранить конфигурацию</string>
+    <string name="settings_config_save_title">Полная резервная копия</string>
     <string name="settings_config_save_desc">История поездок и зарядок, настройки, автоматизации и места. Файл в папке Download.</string>
     <string name="settings_config_save_button">Сохранить</string>
     <string name="settings_config_restore_pick_button">Выбрать файл</string>
@@ -1287,10 +1286,6 @@
     <string name="settings_model_fallback">Резервная модель</string>
     <string name="settings_model_none">Нет</string>
     <string name="settings_models_hint">Резервная модель включается сама, если основная не отвечает (после повторной попытки). В списке только настроенные подключения.</string>
-    <string name="settings_search_status_title">Поиск в интернете</string>
-    <string name="settings_search_source_native">встроенный поиск подключения</string>
-    <string name="settings_search_source_none">недоступен</string>
-    <string name="settings_search_status_hint">Агент использует встроенный поиск текущего подключения. Если подключение его не поддерживает или поиск недоступен, поиск работать не будет.</string>
     <string name="settings_battery_capacity_desc">Используется для оценки запаса хода и стоимости</string>
     <string name="settings_tariff_trip_desc">Каким тарифом считать стоимость поездок</string>
     <string name="settings_consumption_good_desc">Поездки с меньшим расходом подсвечиваются зелёным</string>
@@ -2146,11 +2141,11 @@
     <string name="settings_voice_models_download_all">Скачать всё</string>
 
     <!-- Setup presets (dika_setup_*.json) -->
-    <string name="settings_preset_header">Пресет настроек</string>
-    <string name="settings_preset_save_title">Сохранить пресет</string>
-    <string name="settings_preset_save_desc">Файл dika_setup_*.json в Загрузках: только настройки, без ключей, мест и поездок</string>
-    <string name="settings_preset_apply_title">Применить пресет</string>
-    <string name="settings_preset_apply_desc">Выберите файл dika_setup_*.json из Загрузок и проверьте изменения перед применением</string>
+    <string name="settings_preset_header">Пресет настроек (только настройки)</string>
+    <string name="settings_preset_save_title">Поделиться пресетом</string>
+    <string name="settings_preset_save_desc">Экспортирует файл dika_setup_*.json в Загрузки: только настройки, без ключей, мест и поездок</string>
+    <string name="settings_preset_apply_title">Применить общий пресет</string>
+    <string name="settings_preset_apply_desc">Выберите файл dika_setup_*.json из Загрузок, проверьте различия и подтвердите применение</string>
     <string name="settings_preset_apply_button">Выбрать файл</string>
     <string name="settings_preset_applied">Пресет применён: обновлено настроек — %1$d</string>
     <string name="settings_preset_name_title">Сохранить пресет</string>
@@ -2483,9 +2478,6 @@
     <string name="assistant_round_teach">Teach this phrase</string>
     <string name="assistant_advanced_header">Advanced</string>
     <string name="assistant_advanced_hint">Models, voices, debugging, persona and memory</string>
-    <string name="assistant_section_pointer_title">The assistant moved to the Assistant tab</string>
-    <string name="assistant_section_pointer_body">Its switch, readiness, last round and advanced settings all live there. If the steering-wheel key does nothing, start on that tab.</string>
-    <string name="assistant_section_pointer_action">Open Assistant</string>
     <string name="tech_tyre_ids_entry">Tyre sensor pairing</string>
     <string name="tech_tyre_ids_entry_hint">Writes sensor IDs to the car: it must be in P, and each sensor is held against its own wheel until it reports.</string>
 </resources>

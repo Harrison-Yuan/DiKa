@@ -27,14 +27,12 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Detects when the BYD built-in camera/parking surface (`com.byd.avc`) or a
- * YouTube client takes the foreground. Reads the most recent MOVE_TO_FOREGROUND
- * event from UsageStatsManager every [POLL_INTERVAL_MS], and takes accessibility hints
- * ([onForegroundHint]) as the fast path — a poll can still be half a second behind the screen,
- * while the window-state event arrives as the native view opens. Requires the
- * GET_USAGE_STATS appop, which TrackingService grants at startup via the
- * on-device ADB. YouTube detection feeds [youtubeForeground]; hiding is opt-in
- * via WidgetPreferences.KEY_HIDE_ON_YOUTUBE.
+ * Detects when the BYD built-in camera/parking surface (`com.byd.avc`) takes the foreground.
+ * Reads the most recent MOVE_TO_FOREGROUND event from UsageStatsManager every
+ * [POLL_INTERVAL_MS], and takes accessibility hints ([onForegroundHint]) as the fast path — a poll
+ * can still be half a second behind the screen, while the window-state event arrives as the native
+ * view opens. Requires the GET_USAGE_STATS appop, which TrackingService grants at startup via the
+ * on-device ADB.
  */
 @Singleton
 class CameraStateMonitor @Inject constructor(
@@ -44,9 +42,6 @@ class CameraStateMonitor @Inject constructor(
 
     private val _active = MutableStateFlow(false)
     val active: StateFlow<Boolean> = _active.asStateFlow()
-
-    private val _youtubeForeground = MutableStateFlow(false)
-    val youtubeForeground: StateFlow<Boolean> = _youtubeForeground.asStateFlow()
 
     /**
      * Foreground package for the "hide in these apps" list and the home-only rule. Unlike [active]
@@ -128,7 +123,6 @@ class CameraStateMonitor @Inject constructor(
         scope?.cancel()
         scope = null
         _active.value = false
-        _youtubeForeground.value = false
         _foregroundPackage.value = null
         synchronized(this) {
             confirmedPkg = null
@@ -244,7 +238,6 @@ class CameraStateMonitor @Inject constructor(
         // The camera surface may not be an a11y window: it follows the raw package, unconfirmed.
         _active.value = lastForegroundPkg == CAMERA_PACKAGE
         val confirmed = synchronized(this) { confirmedPkg }
-        _youtubeForeground.value = isYoutubePackage(confirmed)
         _foregroundPackage.value = confirmed
     }
 
@@ -300,19 +293,6 @@ class CameraStateMonitor @Inject constructor(
         // that fired before our service even started (boot + immediate-reverse
         // scenario). Subsequent polls only fetch the delta since lastEventTs.
         private const val INITIAL_LOOKBACK_MS = 5L * 60_000L
-
-        // Known YouTube clients for the "hide widget over YouTube" toggle. anddea.youtube is
-        // the ReVanced build already preferred by the youtube automation action; extend the
-        // list if the on-car client is missing from it.
-        private val YOUTUBE_PACKAGES = setOf(
-            "anddea.youtube",
-            "com.google.android.youtube",
-            "com.google.android.youtube.tv",
-            "app.revanced.android.youtube",
-            "app.rvx.android.youtube",
-        )
-
-        fun isYoutubePackage(pkg: String?): Boolean = pkg != null && pkg in YOUTUBE_PACKAGES
 
         /** Latest ACTIVITY_RESUMED (package, timestamp) in [beginTs, endTs], or null when there
          *  are no such events. Shared by the continuous poller and one-shot foreground checks

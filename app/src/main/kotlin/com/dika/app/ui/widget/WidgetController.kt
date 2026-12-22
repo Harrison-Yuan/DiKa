@@ -109,11 +109,9 @@ private data class VisibilityRules(
     val previewMode: Boolean,
 )
 
-@Suppress("LongParameterList") // preserves the exact legacy 7-input decision when visibilityMode is null
+@Suppress("LongParameterList") // legacy 5-input decision when visibilityMode is null
 private fun legacyHideReason(
     cameraActive: Boolean,
-    youtubeForeground: Boolean,
-    hideOnYoutube: Boolean,
     foregroundPkg: String?,
     hideInApps: Set<String>,
     homeOnly: Boolean,
@@ -121,7 +119,6 @@ private fun legacyHideReason(
 ): String? = when {
     cameraActive -> "camera"
     foregroundPkg != null && foregroundPkg in CAR_SETTINGS_PACKAGES -> "car_settings"
-    youtubeForeground && hideOnYoutube -> "youtube"
     foregroundPkg != null && foregroundPkg in hideInApps -> "app:$foregroundPkg"
     homeOnly && foregroundPkg != null && homePackages.isNotEmpty() &&
         foregroundPkg !in homePackages -> "not_home:$foregroundPkg"
@@ -131,8 +128,6 @@ private fun legacyHideReason(
 @Suppress("LongParameterList") // pure visibility decision for the 3-mode policy
 private fun modeHideReason(
     cameraActive: Boolean,
-    youtubeForeground: Boolean,
-    hideOnYoutube: Boolean,
     foregroundPkg: String?,
     visibilityMode: WidgetVisibilityMode,
     hideInApps: Set<String>,
@@ -142,7 +137,6 @@ private fun modeHideReason(
 ): String? = when {
     cameraActive -> "camera"
     foregroundPkg != null && foregroundPkg in CAR_SETTINGS_PACKAGES -> "car_settings"
-    youtubeForeground && hideOnYoutube -> "youtube"
     else -> when (visibilityMode) {
         WidgetVisibilityMode.ALL -> null
         WidgetVisibilityMode.BLACKLIST ->
@@ -253,7 +247,6 @@ object WidgetController {
     private var dataJob: Job? = null
     private lateinit var prefsAlphaFlow: kotlinx.coroutines.flow.Flow<Float>
     private lateinit var prefsScaleFlow: kotlinx.coroutines.flow.Flow<Float>
-    private lateinit var prefsHideOnYoutubeFlow: kotlinx.coroutines.flow.Flow<Boolean>
     private lateinit var prefsHideInAppsFlow: kotlinx.coroutines.flow.Flow<Set<String>>
     private lateinit var prefsVisibilityModeFlow: kotlinx.coroutines.flow.Flow<WidgetVisibilityMode>
     private lateinit var prefsShowInAppsFlow: kotlinx.coroutines.flow.Flow<Set<String>>
@@ -309,7 +302,6 @@ object WidgetController {
 
         prefsAlphaFlow = prefs.alphaFlow()
         prefsScaleFlow = prefs.scaleFlow()
-        prefsHideOnYoutubeFlow = prefs.hideOnYoutubeFlow()
         prefsHideInAppsFlow = prefs.hideInAppsFlow()
         prefsVisibilityModeFlow = prefs.visibilityModeFlow()
         prefsShowInAppsFlow = prefs.showInAppsFlow()
@@ -516,10 +508,9 @@ object WidgetController {
     private fun startDataSubscription(appCtx: Context) {
         val scope = CoroutineScope(Dispatchers.Main)
         dataScope = scope
-        // Camera, car settings and (opt-in) YouTube/hide-list hide the widget with their own
+        // Camera, car settings and hide-list/visibility rules hide the widget with their own
         // named reason; our own overlays (blind-spot camera PiP) are ORed on top under a
-        // "suppressed:<reasons>" label. combine(...) is typed only up to 5 flows, so the
-        // suppression is folded in around the five inputs above.
+        // "suppressed:<reasons>" label.
         val visibilityRulesFlow = combine(
             prefsVisibilityModeFlow,
             prefsHideInAppsFlow,
@@ -531,11 +522,9 @@ object WidgetController {
         val hideFlow = combine(
             combine(
                 TrackingService.cameraActive,
-                TrackingService.youtubeForeground,
-                prefsHideOnYoutubeFlow,
                 TrackingService.foregroundPackage,
                 visibilityRulesFlow,
-            ) { cam, yt, hideYt, fgPkg, rules ->
+            ) { cam, fgPkg, rules ->
                 val home = if (rules.mode == WidgetVisibilityMode.WHITELIST && rules.whitelistHome) {
                     homePackagesForWidget(appCtx)
                 } else {
@@ -543,8 +532,6 @@ object WidgetController {
                 }
                 hideReason(
                     cameraActive = cam,
-                    youtubeForeground = yt,
-                    hideOnYoutube = hideYt,
                     foregroundPkg = fgPkg,
                     hideInApps = rules.hideInApps,
                     homePackages = home,
@@ -603,8 +590,8 @@ object WidgetController {
                     applyScaleChange(snap.scale)
                 }
 
-                // Hide the widget while the BYD camera or car-settings surface is up, or, when
-                // opted in, over YouTube/a listed app, or one of our own overlays covers it.
+                // Hide the widget while the BYD camera or car-settings surface is up, or over a
+                // listed app, or one of our own overlays covers it.
                 val reason = snap.hideOverlay
                 if (reason != lastHideReason) {
                     if (reason != null) Log.i(TAG, "widget: hidden ($reason)")
@@ -877,8 +864,8 @@ object WidgetController {
     }
 
     /**
-     * Pure visibility decision, unit-tested: camera and car settings always hide, YouTube
-     * only by opt-in, plus any package the user put on the "hide in these apps" list.
+     * Pure visibility decision, unit-tested: camera and car settings always hide, plus any package
+     * the user put on the "hide in these apps" list.
      * With [homeOnly] on, any foreground app outside [homePackages] hides it too; an unknown
      * foreground or an empty (unresolved) launcher set keeps it visible.
      * Returns the reason that fired, or null when the widget should stay visible.
@@ -886,8 +873,6 @@ object WidgetController {
     @Suppress("LongParameterList") // one flat input per visibility rule, so tests pin each one
     fun hideReason(
         cameraActive: Boolean,
-        youtubeForeground: Boolean,
-        hideOnYoutube: Boolean,
         foregroundPkg: String?,
         hideInApps: Set<String>,
         homeOnly: Boolean = false,
@@ -901,10 +886,10 @@ object WidgetController {
         foregroundPkg != null && foregroundPkg in CAR_SETTINGS_PACKAGES -> "car_settings"
         previewMode -> null
         visibilityMode == null -> legacyHideReason(
-            cameraActive, youtubeForeground, hideOnYoutube, foregroundPkg, hideInApps, homeOnly, homePackages,
+            cameraActive, foregroundPkg, hideInApps, homeOnly, homePackages,
         )
         else -> modeHideReason(
-            cameraActive, youtubeForeground, hideOnYoutube, foregroundPkg,
+            cameraActive, foregroundPkg,
             visibilityMode, hideInApps, showInApps, whitelistHome, homePackages,
         )
     }

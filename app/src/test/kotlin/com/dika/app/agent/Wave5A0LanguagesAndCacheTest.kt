@@ -112,12 +112,6 @@ class Wave5A0LanguagesAndCacheTest {
         it.naviVerifyIntervalMs = 1L
     }
 
-    private fun setVoiceLanguage(language: VoiceLanguage) {
-        val prefs = mockk<SharedPreferences>(relaxed = true)
-        every { prefs.getString(VoiceLanguage.PREF_KEY, null) } returns language.code
-        every { context.getSharedPreferences("voice", Context.MODE_PRIVATE) } returns prefs
-    }
-
     private fun localClock(hour: Int, minute: Int): Long = Calendar.getInstance().apply {
         clear()
         set(2026, Calendar.SEPTEMBER, 25, hour, minute)
@@ -328,36 +322,6 @@ class Wave5A0LanguagesAndCacheTest {
             overpass.shutdown()
             nominatim.shutdown()
         }
-    }
-
-    @Test
-    fun `web search openrouter passes voice language promptName instead of hardcoded russian`() = runTest {
-        setVoiceLanguage(VoiceLanguage.DE)
-        val conn = LlmConnection(
-            LlmConnectionResolver.ID_OPENROUTER,
-            "OpenRouter",
-            LlmConnectionResolver.OPENROUTER_BASE_URL,
-            "or-key",
-            "m",
-        )
-        coEvery { llmConnections.primary() } returns conn
-        val messagesSlot = slot<JSONArray>()
-        coEvery {
-            openRouterClient.chatRaw(
-                LlmConnectionResolver.OPENROUTER_BASE_URL,
-                "or-key",
-                "m",
-                capture(messagesSlot),
-                any(),
-                any(),
-            )
-        } returns Result.success(JSONObject().put("content", "Antwort"))
-
-        val out = newTools().execute(AgentToolCall("1", "web_search", """{"query":"wetter"}"""))
-        assertEquals("Antwort", out)
-        val systemPrompt = messagesSlot.captured.getJSONObject(0).getString("content")
-        assertTrue("expected German in prompt: $systemPrompt", systemPrompt.contains(VoiceLanguage.DE.promptName))
-        assertFalse("hardcoded Russian leaked: $systemPrompt", systemPrompt.contains("по-русски"))
     }
 
     @Test

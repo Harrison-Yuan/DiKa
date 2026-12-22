@@ -33,7 +33,11 @@ class ScreenTraceTest {
         monitor = CameraStateMonitor(context)
     }
 
-    private fun widgetHideReason() = WidgetController.hideReason(monitor.active.value, false, false, monitor.foregroundPackage.value, emptySet())
+    private fun widgetHideReason() = WidgetController.hideReason(
+        cameraActive = monitor.active.value,
+        foregroundPkg = monitor.foregroundPackage.value,
+        hideInApps = emptySet(),
+    )
 
     // --- Field log 28.09: the camera app's parking radar overlay read as the camera ---
 

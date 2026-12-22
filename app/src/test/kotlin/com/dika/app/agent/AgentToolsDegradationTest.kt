@@ -29,7 +29,7 @@ import com.dika.voice.agent.AgentToolCall
 
 /**
  * Wave C Task 7: degradation matrix for the tool groups (get_vehicle_state GPS,
- * get_weather, web_search, list/set/create automations). Covers failure
+ * get_weather, list/set/create automations). Covers failure
  * branches not already pinned by the per-tool test files, plus schemas()/create_automation
  * against malformed LLM input.
  */
@@ -117,8 +117,8 @@ class AgentToolsDegradationTest {
     }
 
     /** Every schemas() entry is either {"type":"function","function":{...}} or a server-tool
-     *  object whose "type" field names the tool (e.g. "openrouter:web_search"); asserting this
-     *  for every entry is what proves the array end-to-end parseable, not just non-empty. */
+     *  object whose "type" field names the tool; asserting this for every entry is what proves
+     *  the array end-to-end parseable, not just non-empty. */
     private fun assertToolNamesParseable(arr: org.json.JSONArray) {
         for (i in 0 until arr.length()) {
             val obj = arr.getJSONObject(i)

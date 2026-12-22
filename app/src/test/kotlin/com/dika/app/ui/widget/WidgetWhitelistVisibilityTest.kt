@@ -189,13 +189,11 @@ class WidgetWhitelistVisibilityTest {
 
     // --- WidgetController.hideReason ---
 
-    @Test fun `previewMode true keeps camera and car settings hidden while overriding youtube, blacklist, and whitelist`() {
+    @Test fun `previewMode true keeps camera and car settings hidden while overriding blacklist and whitelist`() {
         assertEquals(
             "camera",
             WidgetController.hideReason(
                 cameraActive = true,
-                youtubeForeground = false,
-                hideOnYoutube = false,
                 foregroundPkg = null,
                 hideInApps = emptySet(),
                 visibilityMode = WidgetVisibilityMode.ALL,
@@ -206,8 +204,6 @@ class WidgetWhitelistVisibilityTest {
             "car_settings",
             WidgetController.hideReason(
                 cameraActive = false,
-                youtubeForeground = false,
-                hideOnYoutube = false,
                 foregroundPkg = "com.byd.carsettings",
                 hideInApps = emptySet(),
                 visibilityMode = WidgetVisibilityMode.ALL,
@@ -217,10 +213,8 @@ class WidgetWhitelistVisibilityTest {
         assertNull(
             WidgetController.hideReason(
                 cameraActive = false,
-                youtubeForeground = true,
-                hideOnYoutube = true,
-                foregroundPkg = "com.google.android.youtube",
-                hideInApps = setOf("com.google.android.youtube"),
+                foregroundPkg = "com.android.chrome",
+                hideInApps = setOf("com.android.chrome"),
                 visibilityMode = WidgetVisibilityMode.BLACKLIST,
                 previewMode = true,
             ),
@@ -228,8 +222,6 @@ class WidgetWhitelistVisibilityTest {
         assertNull(
             WidgetController.hideReason(
                 cameraActive = false,
-                youtubeForeground = false,
-                hideOnYoutube = false,
                 foregroundPkg = "com.other",
                 hideInApps = emptySet(),
                 homePackages = LAUNCHER,
@@ -246,8 +238,6 @@ class WidgetWhitelistVisibilityTest {
             "app:com.blocked",
             WidgetController.hideReason(
                 cameraActive = false,
-                youtubeForeground = false,
-                hideOnYoutube = false,
                 foregroundPkg = "com.blocked",
                 hideInApps = setOf("com.blocked"),
                 visibilityMode = null,
@@ -257,8 +247,6 @@ class WidgetWhitelistVisibilityTest {
             "not_home:com.other",
             WidgetController.hideReason(
                 cameraActive = false,
-                youtubeForeground = false,
-                hideOnYoutube = false,
                 foregroundPkg = "com.other",
                 hideInApps = emptySet(),
                 homeOnly = true,
@@ -268,13 +256,11 @@ class WidgetWhitelistVisibilityTest {
         )
     }
 
-    @Test fun `ALL mode ignores hideInApps and whitelist but hides for camera, car settings, and youtube`() {
+    @Test fun `ALL mode ignores hideInApps and whitelist but hides for camera and car settings`() {
         assertEquals(
             "camera",
             WidgetController.hideReason(
                 cameraActive = true,
-                youtubeForeground = false,
-                hideOnYoutube = false,
                 foregroundPkg = "ru.yandex.yandexnavi",
                 hideInApps = emptySet(),
                 visibilityMode = WidgetVisibilityMode.ALL,
@@ -283,17 +269,6 @@ class WidgetWhitelistVisibilityTest {
         assertEquals(
             "car_settings",
             modeReason(WidgetVisibilityMode.ALL, foregroundPkg = "com.byd.carsettings"),
-        )
-        assertEquals(
-            "youtube",
-            WidgetController.hideReason(
-                cameraActive = false,
-                youtubeForeground = true,
-                hideOnYoutube = true,
-                foregroundPkg = "com.google.android.youtube",
-                hideInApps = emptySet(),
-                visibilityMode = WidgetVisibilityMode.ALL,
-            ),
         )
         assertNull(
             modeReason(
@@ -309,8 +284,6 @@ class WidgetWhitelistVisibilityTest {
             "camera",
             WidgetController.hideReason(
                 cameraActive = true,
-                youtubeForeground = false,
-                hideOnYoutube = false,
                 foregroundPkg = "com.android.chrome",
                 hideInApps = emptySet(),
                 visibilityMode = WidgetVisibilityMode.BLACKLIST,
@@ -319,17 +292,6 @@ class WidgetWhitelistVisibilityTest {
         assertEquals(
             "car_settings",
             modeReason(WidgetVisibilityMode.BLACKLIST, foregroundPkg = "com.byd.carsettings"),
-        )
-        assertEquals(
-            "youtube",
-            WidgetController.hideReason(
-                cameraActive = false,
-                youtubeForeground = true,
-                hideOnYoutube = true,
-                foregroundPkg = "com.google.android.youtube",
-                hideInApps = emptySet(),
-                visibilityMode = WidgetVisibilityMode.BLACKLIST,
-            ),
         )
         assertEquals(
             "app:com.android.chrome",
@@ -360,8 +322,6 @@ class WidgetWhitelistVisibilityTest {
         assertNull(
             WidgetController.hideReason(
                 cameraActive = false,
-                youtubeForeground = false,
-                hideOnYoutube = false,
                 foregroundPkg = "ru.yandex.yandexnavi",
                 hideInApps = setOf("ru.yandex.yandexnavi"),
                 homePackages = LAUNCHER,
@@ -397,13 +357,11 @@ class WidgetWhitelistVisibilityTest {
         )
     }
 
-    @Test fun `WHITELIST mode hides for camera, car settings, and youtube even when in showInApps`() {
+    @Test fun `WHITELIST mode hides for camera and car settings even when in showInApps`() {
         assertEquals(
             "camera",
             WidgetController.hideReason(
                 cameraActive = true,
-                youtubeForeground = false,
-                hideOnYoutube = false,
                 foregroundPkg = "ru.yandex.yandexnavi",
                 hideInApps = emptySet(),
                 homePackages = LAUNCHER,
@@ -419,25 +377,9 @@ class WidgetWhitelistVisibilityTest {
                 showInApps = setOf("com.byd.carsettings"),
             ),
         )
-        assertEquals(
-            "youtube",
-            WidgetController.hideReason(
-                cameraActive = false,
-                youtubeForeground = true,
-                hideOnYoutube = true,
-                foregroundPkg = "com.google.android.youtube",
-                hideInApps = emptySet(),
-                homePackages = LAUNCHER,
-                visibilityMode = WidgetVisibilityMode.WHITELIST,
-                showInApps = setOf("com.google.android.youtube"),
-                whitelistHome = true,
-            ),
-        )
         assertNull(
             WidgetController.hideReason(
                 cameraActive = false,
-                youtubeForeground = true,
-                hideOnYoutube = false,
                 foregroundPkg = "com.google.android.youtube",
                 hideInApps = emptySet(),
                 homePackages = LAUNCHER,
@@ -483,8 +425,6 @@ class WidgetWhitelistVisibilityTest {
         showInApps: Set<String> = emptySet(),
     ): String? = WidgetController.hideReason(
         cameraActive = false,
-        youtubeForeground = false,
-        hideOnYoutube = false,
         foregroundPkg = foregroundPkg,
         hideInApps = hideInApps,
         homeOnly = false,
@@ -502,8 +442,6 @@ class WidgetWhitelistVisibilityTest {
         homePackages: Set<String> = LAUNCHER,
     ): String? = WidgetController.hideReason(
         cameraActive = false,
-        youtubeForeground = false,
-        hideOnYoutube = false,
         foregroundPkg = foregroundPkg,
         hideInApps = emptySet(),
         homeOnly = false,

@@ -11,11 +11,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-@Suppress("LargeClass") // flat codec + preview contract covering all 60 allowlisted fields
+@Suppress("LargeClass") // flat codec + preview contract covering all 59 allowlisted fields
 class SetupPresetCodecTest {
 
-    @Suppress("LongMethod") // flat fixture table covering all 60 allowlisted setup fields
-    private fun full60Values(): Map<SetupField, SetupValue> = mapOf(
+    @Suppress("LongMethod") // flat fixture table covering all 59 allowlisted setup fields
+    private fun full59Values(): Map<SetupField, SetupValue> = mapOf(
         SetupField.APP_LANGUAGE to SetupValue.Str("zh"),
         SetupField.APP_FONT_SCALE to SetupValue.FloatVal(1.15f),
         SetupField.APP_UNITS to SetupValue.Str("km"),
@@ -31,7 +31,6 @@ class SetupPresetCodecTest {
         SetupField.WIDGET_ENABLED to SetupValue.Bool(true),
         SetupField.WIDGET_ALPHA to SetupValue.FloatVal(0.85f),
         SetupField.WIDGET_SCALE to SetupValue.FloatVal(1.2f),
-        SetupField.WIDGET_HIDE_ON_YOUTUBE to SetupValue.Bool(true),
         SetupField.WIDGET_HIDE_IN_APPS to SetupValue.StrList(
             listOf("com.example.b", "com.example.a", "com.example.b"),
         ),
@@ -104,8 +103,8 @@ class SetupPresetCodecTest {
 
     // --- Export & Round-trip ---
 
-    @Test fun `export header and full 60-field round-trip`() {
-        val input = SetupPreset(name = "Трасса", values = full60Values())
+    @Test fun `export header and full 59-field round-trip`() {
+        val input = SetupPreset(name = "Трасса", values = full59Values())
         assertEquals(SetupField.entries.size, input.values.size)
 
         val json = SetupPresetCodec.exportJson(input, "4.6.0")
@@ -119,7 +118,7 @@ class SetupPresetCodecTest {
         val parsed = SetupPresetCodec.parse(json) as SetupPresetParseResult.Ok
         assertEquals("Трасса", parsed.preset.name)
         assertTrue(parsed.preset.ignoredKeys.isEmpty())
-        assertEquals(60, parsed.preset.values.size)
+        assertEquals(59, parsed.preset.values.size)
 
         assertEquals(
             SetupValue.StrList(listOf("com.example.a", "com.example.b")),
@@ -166,8 +165,8 @@ class SetupPresetCodecTest {
 
     // --- Security / Exclusion Invariant ---
 
-    @Test fun `security exclusion invariant holds for all 60 fields`() {
-        assertEquals(60, SetupField.entries.size)
+    @Test fun `security exclusion invariant holds for all 59 fields`() {
+        assertEquals(59, SetupField.entries.size)
         val forbiddenKeys = setOf(
             "battery_capacity_kwh",
             "home_tariff",

@@ -508,9 +508,6 @@ class TrackingService : Service(), LocationListener {
         private val _cameraActive = MutableStateFlow(false)
         val cameraActive: StateFlow<Boolean> = _cameraActive
 
-        private val _youtubeForeground = MutableStateFlow(false)
-        val youtubeForeground: StateFlow<Boolean> = _youtubeForeground
-
         /** Raw foreground package — widget hides itself in the user-picked apps. */
         private val _foregroundPackage = MutableStateFlow<String?>(null)
         val foregroundPackage: StateFlow<String?> = _foregroundPackage
@@ -1597,7 +1594,6 @@ class TrackingService : Service(), LocationListener {
         wakeWord.stop()
         cameraStateMonitor.stop()
         _cameraActive.value = false
-        _youtubeForeground.value = false
         _foregroundPackage.value = null
         networkAvailableMonitor.stop()
         bluetoothTracker.stop(this)
@@ -2092,9 +2088,6 @@ class TrackingService : Service(), LocationListener {
         cameraStateMonitor.start()
         serviceScope.launch {
             cameraStateMonitor.active.collect { _cameraActive.value = it }
-        }
-        serviceScope.launch {
-            cameraStateMonitor.youtubeForeground.collect { _youtubeForeground.value = it }
         }
         serviceScope.launch {
             cameraStateMonitor.foregroundPackage.collect { _foregroundPackage.value = it }

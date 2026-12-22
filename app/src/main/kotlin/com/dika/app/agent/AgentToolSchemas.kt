@@ -363,10 +363,9 @@ private fun JSONArray.addInfoSchemas() {
     put(tool("get_weather", "Погода сейчас и 3 дня. Без city — по GPS.", JSONObject().put("city", prop("string")), emptyList()))
     put(tool(
         "where_am_i",
-        "Где авто: ближайшие нас. пункты (OSM) до центра. Известны центры: насколько близко, а не в каком месте она. На \"где я\"; не ищи координаты через web_search.",
+        "Где авто: ближайшие нас. пункты (OSM) до центра. Известны центры: насколько близко, а не в каком месте она. На \"где я\".",
         JSONObject(), emptyList(),
     ))
-    put(tool("web_search", "Поиск в интернете вне других инструментов.", JSONObject().put("query", prop("string")), listOf("query")))
     put(tool(
         "get_app_status",
         "Статус служб DiKa и (include_hu_load=true) нагрузка ГУ (CPU/RAM/t°/топ-3). Только чтение.",
@@ -396,10 +395,9 @@ private fun JSONArray.addZhInfoSchemas() {
     put(tool("get_weather", "当前天气和未来 3 天。不带 city 时按 GPS 定位。", JSONObject().put("city", prop("string")), emptyList()))
     put(tool(
         "where_am_i",
-        "车辆位置：最近的居民点（OSM）及到中心的距离。只给到中心的距离，不表示车在某个居民点内。用户问「我在哪」时调用；不要用 web_search 查坐标。",
+        "车辆位置：最近的居民点（OSM）及到中心的距离。只给到中心的距离，不表示车在某个居民点内。用户问「我在哪」时调用。",
         JSONObject(), emptyList(),
     ))
-    put(tool("web_search", "联网搜索其他工具无法回答的信息（仅主连接为 OpenRouter 时可用）。", JSONObject().put("query", prop("string")), listOf("query")))
     put(tool(
         "get_app_status",
         "DiKa 服务状态；include_hu_load=true 时返回车机负载（CPU/RAM/温度/Top3）。只读。",

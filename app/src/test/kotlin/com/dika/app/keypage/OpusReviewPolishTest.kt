@@ -226,19 +226,26 @@ class OpusReviewPolishTest {
     // ── OP-06: SetupPresetCodec partial v4.7.x preset with hide_on_youtube ───
 
     @Test
-    fun `OP-06 partial preset with only hide_on_youtube true does not synthesize WIDGET_VISIBILITY_MODE`() {
+    fun `OP-06 legacy hide_on_youtube key is ignored without synthesizing WIDGET_VISIBILITY_MODE`() {
         val json = JSONObject().apply {
             put("format", SetupPresetCodec.FORMAT)
             put("version", 1)
             put("app_version", "4.7.1")
             put("name", "PartialYoutube")
-            put("settings", JSONObject().put("widget", JSONObject().put("hide_on_youtube", true)))
+            put(
+                "settings",
+                JSONObject().put(
+                    "widget",
+                    JSONObject().put("hide_on_youtube", true).put("alpha", 0.9),
+                ),
+            )
         }.toString()
         val parsed = SetupPresetCodec.parse(json) as SetupPresetParseResult.Ok
 
-        assertEquals(SetupValue.Bool(true), parsed.preset.values[SetupField.WIDGET_HIDE_ON_YOUTUBE])
+        assertEquals(SetupValue.FloatVal(0.9f), parsed.preset.values[SetupField.WIDGET_ALPHA])
+        assertTrue("widget.hide_on_youtube" in parsed.preset.ignoredKeys)
         assertFalse(
-            "Partial preset with only hide_on_youtube must not synthesize WIDGET_VISIBILITY_MODE",
+            "Preset with only hide_on_youtube must not synthesize WIDGET_VISIBILITY_MODE",
             SetupField.WIDGET_VISIBILITY_MODE in parsed.preset.values,
         )
     }

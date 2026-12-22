@@ -146,12 +146,14 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
     private val automationEngine: AutomationEngine,
     private val placeRepository: PlaceRepository,
     private val weatherClient: WeatherClient,
+    @Suppress("UnusedPrivateMember") // web search removed; kept for Hilt/test constructor compatibility
     private val openRouterClient: OpenRouterClient,
     private val settingsRepository: SettingsRepository,
     @ApplicationContext private val context: Context,
     private val clusterVoiceControl: ClusterVoiceControl,
     private val chargerSearchClient: ChargerSearchClient,
     private val insightsManager: InsightsManager,
+    @Suppress("UnusedPrivateProperty") // web search removed; kept for Hilt/test constructor compatibility
     private val llmConnections: LlmConnectionResolver,
 ) : AgentToolbox {
     private val voiceSettings = voiceSettingsOf(context)
@@ -494,7 +496,6 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                 "get_car_health" -> getCarHealth(args)
                 "get_weather" -> getWeather(args)
                 "where_am_i" -> whereAmI()
-                "web_search" -> webSearch(args)
                 "get_app_status" -> getAppStatus(args)
                 "search_app_help" -> buildHelpSearchJson(args, inAppDocs, currentVoiceLanguage().code)
                 "get_app_changelog" -> buildAppChangelogJson(args, inAppDocs, currentVoiceLanguage().code, BuildConfig.VERSION_NAME)
@@ -832,46 +833,6 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             else -> userMsg
         }
         return JSONObject().put("error", msg).toString()
-    }
-
-    // --- web_search ---
-
-    // Search is the primary connection's own server-side feature; only when the whole chain
-    // fails does it collapse to the fixed Russian string: raw Throwable messages from search
-    // engines are English and must never reach the LLM.
-    private suspend fun webSearch(args: JSONObject): String {
-        val query = args.optString("query").trim()
-        if (query.isEmpty()) return errorJson("не указан запрос", "未指定搜索内容")
-        return nativeSearch(query)
-    }
-
-    /** Native search of the PRIMARY connection; custom connections have none. */
-    private suspend fun nativeSearch(query: String): String {
-        val conn = runCatchingCancellable { llmConnections.primary() }.getOrNull() ?: return searchError()
-        return when (conn.id) {
-            LlmConnectionResolver.ID_OPENROUTER -> openRouterWebSearch(conn, query)
-            else -> searchError()
-        }
-    }
-
-    /** One-shot completion with the openrouter:web_search server tool doing the search server-side. */
-    private suspend fun openRouterWebSearch(conn: LlmConnection, query: String): String {
-        val lang = currentVoiceLanguage()
-        val systemPrompt = when (lang) {
-            VoiceLanguage.RU -> "Найди в интернете актуальную информацию по запросу пользователя и изложи факты кратко, по-русски, с датами и источниками."
-            VoiceLanguage.ZH -> "联网查找用户问题的最新信息，并用中文简短归纳事实，附上日期和来源。"
-            else -> "Find up-to-date information on the web for the user's query and summarize the facts concisely in ${lang.promptName}, with dates and sources."
-        }
-        val messages = JSONArray()
-            .put(JSONObject().put("role", "system").put("content", systemPrompt))
-            .put(JSONObject().put("role", "user").put("content", query))
-        val tools = JSONArray().put(JSONObject().put("type", "openrouter:web_search"))
-        val extras = LlmAgentBackend.providerExtras(conn, streaming = false)
-        val message = openRouterClient.chatRaw(conn.baseUrl, conn.apiKey, conn.model, messages, tools, extras)
-            .getOrElse { return searchError() }
-        val content = if (message.isNull("content")) null
-            else message.optString("content").takeIf { it.isNotBlank() }
-        return content ?: searchError()
     }
 
     // --- query_trips / query_charges ---
@@ -1558,8 +1519,6 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         "укажи period (day/week/month) или даты from и to в формате ГГГГ-ММ-ДД",
         "请指定 period（day/week/month）或 from 和 to 日期（格式 YYYY-MM-DD）",
     )
-
-    private fun searchError(): String = errorJson("поиск недоступен", "搜索不可用")
 
     private fun badArgsError(): String = errorJson("некорректные аргументы", "参数不正确")
 

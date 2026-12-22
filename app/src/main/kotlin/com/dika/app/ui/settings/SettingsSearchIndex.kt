@@ -262,7 +262,6 @@ object SettingsSearchIndex {
                 "隐藏",
                 "透明度",
                 "缩放",
-                "youtube",
                 "点击",
                 "widget",
                 "whitelist",

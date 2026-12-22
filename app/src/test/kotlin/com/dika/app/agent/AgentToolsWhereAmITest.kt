@@ -196,13 +196,16 @@ class AgentToolsWhereAmITest {
         assertTrue(fixNote, fixNote.contains("по последним данным"))
     }
 
-    @Test fun tool_is_declared_and_steers_away_from_web_search() = runTest {
+    @Test fun tool_is_declared_with_distance_wording() = runTest {
         val schemas = tools.schemas(includeAutomationTools = false)
         val fn = (0 until schemas.length()).map { schemas.getJSONObject(it).getJSONObject("function") }
             .single { it.getString("name") == "where_am_i" }
         assertTrue(fn.getString("description").contains("где я"))
-        assertTrue(fn.getString("description").contains("не ищи координаты через web_search"))
         assertTrue(fn.getString("description").contains("а не в каком месте она"))
+        assertFalse(
+            "web_search was removed",
+            (0 until schemas.length()).any { schemas.getJSONObject(it).optJSONObject("function")?.optString("name") == "web_search" },
+        )
     }
 
     // Review: age used to be System.currentTimeMillis() - Location.time, so a wall-clock change

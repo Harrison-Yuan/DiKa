@@ -148,8 +148,6 @@ class CodexR1Batch3InfraAndDocsTest {
             "camera",
             WidgetController.hideReason(
                 cameraActive = true,
-                youtubeForeground = false,
-                hideOnYoutube = false,
                 foregroundPkg = null,
                 hideInApps = emptySet(),
                 visibilityMode = WidgetVisibilityMode.ALL,
@@ -160,8 +158,6 @@ class CodexR1Batch3InfraAndDocsTest {
             "car_settings",
             WidgetController.hideReason(
                 cameraActive = false,
-                youtubeForeground = false,
-                hideOnYoutube = false,
                 foregroundPkg = "com.byd.carsettings",
                 hideInApps = emptySet(),
                 visibilityMode = WidgetVisibilityMode.ALL,
@@ -171,8 +167,6 @@ class CodexR1Batch3InfraAndDocsTest {
         assertNull(
             WidgetController.hideReason(
                 cameraActive = false,
-                youtubeForeground = true,
-                hideOnYoutube = true,
                 foregroundPkg = "com.google.android.youtube",
                 hideInApps = setOf("com.google.android.youtube"),
                 visibilityMode = WidgetVisibilityMode.BLACKLIST,

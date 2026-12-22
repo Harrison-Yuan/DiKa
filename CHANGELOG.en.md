@@ -10,6 +10,15 @@ Full releases with APK builds: <https://github.com/Harrison-Yuan/DiKa/releases>.
 
 ### Removed
 - Removed "BYD cloud over Wi-Fi": it required a Chinese VPN for cars on the new BYD servers and is not usable in China. The setting, help and status strings, `CloudOverWifiManager`, its ADB command allowlist, diagnostic dump line, strings and tests are gone; `AdbOnDeviceClient` now only allows the fixed commands needed by the write barrier.
+- Removed the widget "Hide over YouTube" toggle with its preference, detection, preset field and copy (YouTube is unavailable in China); legacy `hide_on_youtube` keys in preset files are ignored.
+- Removed agent web search, which only worked when the primary connection was OpenRouter (the `web_search` tool, status card and hint strings).
+
+### Changed
+- Settings medium-confidence cleanup:
+  - The Assistant rail item opens the Assistant tab directly; the pointer page is gone.
+  - Engineering entries (FID dump, window method channel toggle, voice journal and "Test & debug") are shown on debug / `-test` builds only.
+  - Backup and preset entries are clearly separated: "Full backup / Restore from backup" and "Share preset / Apply shared preset", with a hint explaining the difference.
+  - The update row no longer repeats the version already shown in About.
 
 ## [1.2.3] - 2026-12-22
 

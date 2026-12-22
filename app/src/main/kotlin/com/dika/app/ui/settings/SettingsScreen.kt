@@ -240,10 +240,14 @@ fun SettingsScreen(
                     onSearchChange = { searchQuery = it },
                     showSearch = true,
                     onSelect = { section ->
-                        selected = section
-                        activeSubpage = null
-                        searchQuery = ""
-                        singlePaneDetailOpen = true
+                        if (section == SettingsSection.ASSISTANT) {
+                            onOpenAssistantTab()
+                        } else {
+                            selected = section
+                            activeSubpage = null
+                            searchQuery = ""
+                            singlePaneDetailOpen = true
+                        }
                     },
                     modifier = Modifier
                         .width(264.dp)
@@ -271,7 +275,6 @@ fun SettingsScreen(
                         onNavigateToAgentChat = onNavigateToAgentChat,
                         onNavigateToVoiceJournal = onNavigateToVoiceJournal,
                         onNavigateToTariffPeriods = onNavigateToTariffPeriods,
-                        onOpenAssistantTab = onOpenAssistantTab,
                         onOpenChangelog = onOpenChangelog,
                         onOpenUserGuide = onOpenUserGuide,
                         onOpenYearInReview = onOpenYearInReview,
@@ -299,9 +302,13 @@ fun SettingsScreen(
                 onSearchChange = { searchQuery = it },
                 showSearch = false,
                 onSelect = { section ->
-                    selected = section
-                    activeSubpage = null
-                    singlePaneDetailOpen = true
+                    if (section == SettingsSection.ASSISTANT) {
+                        onOpenAssistantTab()
+                    } else {
+                        selected = section
+                        activeSubpage = null
+                        singlePaneDetailOpen = true
+                    }
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -320,7 +327,6 @@ fun SettingsScreen(
                 onNavigateToAgentChat = onNavigateToAgentChat,
                 onNavigateToVoiceJournal = onNavigateToVoiceJournal,
                 onNavigateToTariffPeriods = onNavigateToTariffPeriods,
-                onOpenAssistantTab = onOpenAssistantTab,
                 onOpenChangelog = onOpenChangelog,
                 onOpenUserGuide = onOpenUserGuide,
                 onOpenYearInReview = onOpenYearInReview,
@@ -581,7 +587,6 @@ private fun SettingsDetailCard(
     onNavigateToAgentChat: () -> Unit,
     onNavigateToVoiceJournal: () -> Unit,
     onNavigateToTariffPeriods: () -> Unit,
-    onOpenAssistantTab: () -> Unit,
     onOpenChangelog: () -> Unit,
     onOpenUserGuide: () -> Unit,
     onOpenYearInReview: () -> Unit,
@@ -618,7 +623,7 @@ private fun SettingsDetailCard(
                     viewModel = viewModel,
                     onOpenTariffPeriods = onNavigateToTariffPeriods,
                 )
-                SettingsSection.ASSISTANT -> AssistantSectionPointer(onOpenAssistantTab = onOpenAssistantTab)
+                SettingsSection.ASSISTANT -> Unit
                 SettingsSection.SCREENS_WIDGET -> ScreensWidgetSection(
                     viewModel = viewModel,
                     activeSubpage = activeSubpage,
@@ -639,43 +644,6 @@ private fun SettingsDetailCard(
                     onOpenYearInReview = onOpenYearInReview,
                 )
             }
-        }
-    }
-}
-
-/**
- * The assistant no longer has a copy of itself inside Settings. It was the same composable rendered
- * from two tabs, so the two drifted apart in what a driver expected to find where, and the readiness
- * state a press of the voice key depends on belonged to neither. This only forwards.
- */
-@Composable
-private fun AssistantSectionPointer(onOpenAssistantTab: () -> Unit) {
-    val colors = BydTheme.colors
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.assistant_section_pointer_title),
-                color = colors.textPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = stringResource(R.string.assistant_section_pointer_body),
-                color = colors.textSecondary,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-            )
-            BydPrimaryButton(
-                text = stringResource(R.string.assistant_section_pointer_action),
-                onClick = onOpenAssistantTab,
-            )
         }
     }
 }

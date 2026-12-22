@@ -78,7 +78,6 @@ internal fun HelpAboutSection(
             SettingDivider()
             SettingActionRow(
                 title = stringResource(R.string.settings_update_check_button),
-                description = "DiKa v${state.appVersion}",
                 buttonLabel = stringResource(R.string.settings_update_check_button),
                 onClick = { viewModel.showUpdateDialog() },
             )

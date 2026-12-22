@@ -513,6 +513,7 @@ internal fun BackupAndPresetsSubpage(
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             SettingSubhead(stringResource(R.string.settings_config_header))
+            SettingHint(stringResource(R.string.settings_backup_preset_difference_hint))
             SettingActionRow(
                 title = stringResource(R.string.settings_config_save_title),
                 description = stringResource(R.string.settings_config_save_desc),
@@ -700,9 +701,10 @@ internal fun DiagnosticsRows(
     if (state.usbExportStatus != null) {
         SettingHint(text = state.usbExportStatus!!)
     }
-    // Diagnostic fid recorder (-test/debug builds only): the daemon owns the run, this row
-    // only reflects and toggles it, so a reopened screen still shows a recording in force.
-    if (state.fidRecorderVisible) {
+    // Engineering tools are shown on -test and local debug builds only.
+    if (state.engineeringToolsVisible) {
+        // Diagnostic fid recorder: the daemon owns the run, this row only reflects and toggles it,
+        // so a reopened screen still shows a recording in force.
         SettingDivider()
         SettingToggleRow(
             title = stringResource(R.string.settings_fid_recorder_title),
@@ -722,40 +724,40 @@ internal fun DiagnosticsRows(
                 text = stringResource(R.string.settings_fid_recorder_file, state.fidRecorderFile!!),
             )
         }
-    }
-    SettingDivider()
-    SettingActionRow(
-        title = stringResource(R.string.settings_fid_dump_button),
-        description = stringResource(R.string.settings_fid_dump_desc),
-        buttonLabel = stringResource(R.string.settings_config_save_button),
-        onClick = { viewModel.dumpFids() },
-        onHelp = { help = R.string.settings_fid_dump_button to R.string.settings_fid_dump_help },
-    )
-    if (state.fidDumpStatus != null) {
-        SettingHint(
-            text = state.fidDumpStatus!!,
+        SettingDivider()
+        SettingActionRow(
+            title = stringResource(R.string.settings_fid_dump_button),
+            description = stringResource(R.string.settings_fid_dump_desc),
+            buttonLabel = stringResource(R.string.settings_config_save_button),
+            onClick = { viewModel.dumpFids() },
+            onHelp = { help = R.string.settings_fid_dump_button to R.string.settings_fid_dump_help },
         )
+        if (state.fidDumpStatus != null) {
+            SettingHint(
+                text = state.fidDumpStatus!!,
+            )
+        }
+        // 549: cars whose passenger/rear glasses are fully silent on the fid bus (Song Pro DM-i:
+        // accepted writes, zero state events even for the physical switches) can opt those panes into
+        // the firmware's own method-level channel. The hint line carries the probe answer and the
+        // area/state codes this car resolved — what the debug site reads back.
+        val windowMethodOn by viewModel.windowMethodOn.collectAsStateWithLifecycle()
+        val windowMethodFromProfile by viewModel.windowMethodFromProfile.collectAsStateWithLifecycle()
+        SettingDivider()
+        SettingToggleRow(
+            title = stringResource(R.string.settings_window_method_title),
+            traceId = "window_method",
+            description = stringResource(R.string.settings_window_method_desc),
+            checked = windowMethodOn,
+            enabled = !windowMethodFromProfile,
+            onCheckedChange = { viewModel.setWindowMethod(it) },
+            onHelp = { help = R.string.settings_window_method_title to R.string.settings_window_method_help },
+        )
+        if (windowMethodFromProfile) {
+            SettingHint(text = stringResource(R.string.settings_window_method_profile))
+        }
+        SettingHint(text = viewModel.windowMethodStatus())
     }
-    // 549: cars whose passenger/rear glasses are fully silent on the fid bus (Song Pro DM-i:
-    // accepted writes, zero state events even for the physical switches) can opt those panes into
-    // the firmware's own method-level channel. The hint line carries the probe answer and the
-    // area/state codes this car resolved — what the debug site reads back.
-    val windowMethodOn by viewModel.windowMethodOn.collectAsStateWithLifecycle()
-    val windowMethodFromProfile by viewModel.windowMethodFromProfile.collectAsStateWithLifecycle()
-    SettingDivider()
-    SettingToggleRow(
-        title = stringResource(R.string.settings_window_method_title),
-        traceId = "window_method",
-        description = stringResource(R.string.settings_window_method_desc),
-        checked = windowMethodOn,
-        enabled = !windowMethodFromProfile,
-        onCheckedChange = { viewModel.setWindowMethod(it) },
-        onHelp = { help = R.string.settings_window_method_title to R.string.settings_window_method_help },
-    )
-    if (windowMethodFromProfile) {
-        SettingHint(text = stringResource(R.string.settings_window_method_profile))
-    }
-    SettingHint(text = viewModel.windowMethodStatus())
     AllFilesAccessRow()
 }
 

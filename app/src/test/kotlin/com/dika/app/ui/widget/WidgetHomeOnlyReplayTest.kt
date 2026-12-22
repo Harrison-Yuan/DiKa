@@ -55,8 +55,7 @@ class WidgetHomeOnlyReplayTest {
             if (line.a11y) monitor.onForegroundHint(line.pkg, line.cls) else monitor.onPolled(line.pkg, line.ts)
             monitor.publish()
             line.pkg to WidgetController.hideReason(
-                cameraActive = monitor.active.value, youtubeForeground = monitor.youtubeForeground.value,
-                hideOnYoutube = false, foregroundPkg = monitor.foregroundPackage.value,
+                cameraActive = monitor.active.value, foregroundPkg = monitor.foregroundPackage.value,
                 hideInApps = HIDE_LIST, homeOnly = homeOnly, homePackages = HOME)
         }
     }

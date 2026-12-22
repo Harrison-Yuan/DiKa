@@ -200,21 +200,6 @@ class WidgetPreferences(private val prefs: SharedPreferences) {
         editor.apply()
     }
 
-    fun isHideOnYoutube(): Boolean = prefs.getBoolean(KEY_HIDE_ON_YOUTUBE, false)
-
-    fun setHideOnYoutube(hide: Boolean) {
-        prefs.edit().putBoolean(KEY_HIDE_ON_YOUTUBE, hide).apply()
-    }
-
-    fun hideOnYoutubeFlow(): Flow<Boolean> = callbackFlow {
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changedKey ->
-            if (changedKey == KEY_HIDE_ON_YOUTUBE) trySend(isHideOnYoutube())
-        }
-        trySend(isHideOnYoutube())
-        prefs.registerOnSharedPreferenceChangeListener(listener)
-        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
-    }
-
     /** Show the widget only over the home screen (launcher); hide it in every other app. */
     fun isHomeOnly(): Boolean = prefs.getBoolean(KEY_HOME_ONLY, false)
 
@@ -343,7 +328,6 @@ class WidgetPreferences(private val prefs: SharedPreferences) {
         const val KEY_LEFT_TAP_APP_LABEL = "widget_left_tap_app_label"
         const val KEY_LEFT_TAP_MODE = "widget_left_tap_mode"
         const val KEY_BUTTONS_ENABLED = "widget_buttons_enabled"
-        const val KEY_HIDE_ON_YOUTUBE = "widget_hide_on_youtube"
         const val KEY_HIDE_IN_APPS = "widget_hide_in_apps"
         const val KEY_HOME_ONLY = "widget_home_only"
         const val KEY_VISIBILITY_MODE = "widget_visibility_mode"

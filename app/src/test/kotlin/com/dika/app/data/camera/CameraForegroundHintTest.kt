@@ -79,7 +79,7 @@ class CameraForegroundHintTest {
         monitor.onForegroundHint(NATIVE_CAMERA, CAMERA_ACTIVITY)
         monitor.onForegroundHint(YOUTUBE, YOUTUBE_ACTIVITY)
         assertFalse(monitor.active.value)
-        assertTrue(monitor.youtubeForeground.value)
+        assertEquals(YOUTUBE, monitor.foregroundPackage.value)
     }
 
     // Field log 28.09, driving with music on screen:
@@ -219,24 +219,6 @@ class CameraForegroundHintTest {
         clockMs += 3_000L
         poll(NATIVE_CAMERA)
         assertTrue(monitor.active.value)
-    }
-
-    @Test
-    fun `youtube counts only once confirmed on the main display`() {
-        monitor.clock = { clockMs }
-        var present = false
-        monitor.mainDisplayPresence = { present }
-        poll(YOUTUBE)
-        assertFalse(monitor.youtubeForeground.value)
-
-        clockMs += 3_000L
-        monitor.recheckForegroundCandidate()
-        present = true
-        clockMs += 3_000L
-        poll(MUSIC)
-        clockMs += 3_000L
-        poll(YOUTUBE)
-        assertTrue(monitor.youtubeForeground.value)
     }
 
     // A window read is a binder call outside the lock; the a11y thread can move the foreground

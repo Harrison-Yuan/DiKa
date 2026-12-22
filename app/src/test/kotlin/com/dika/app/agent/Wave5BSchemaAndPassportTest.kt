@@ -405,22 +405,4 @@ class Wave5BSchemaAndPassportTest {
         assertEquals(listOf(ToolOutcome("headunit_control", true)), res.tools)
     }
 
-    @Test
-    fun `openRouterWebSearch passes providerExtras to chatRaw`() = runTest {
-        val conn = LlmConnection(
-            LlmConnectionResolver.ID_OPENROUTER, "OpenRouter",
-            LlmConnectionResolver.OPENROUTER_BASE_URL, "or-key", "m",
-        )
-        coEvery { llmConnections.primary() } returns conn
-        val extrasSlot = slot<JSONObject?>()
-        coEvery {
-            openRouterClient.chatRaw(any(), any(), any(), any(), any(), captureNullable(extrasSlot))
-        } returns Result.success(JSONObject().put("content", "результат"))
-
-        val out = newTools().execute(AgentToolCall("1", "web_search", """{"query":"новости"}"""))
-        assertEquals("результат", out)
-        val extras = extrasSlot.captured
-        assertNotNull(extras)
-        assertEquals(LlmAgentBackend.providerExtras(conn, streaming = false)!!.toString(), extras!!.toString())
-    }
 }
