@@ -5,11 +5,22 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- Android 10 legacy shared-storage access; Android 11+ uses MANAGE_EXTERNAL_STORAGE below. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <!-- Single shared-storage model for targetSdk 34: the Download exports, the car's
+         /storage/emulated/0/energydata database and USB log export stay plain File paths.
+         Sideload-only (no Play policy); granted by the helper daemon, with a Settings fallback. -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
+    <!-- Android 12+ runtime permission for bonded devices / connection state in the automation
+         trigger; declared here, requested in MainActivity and self-granted by the helper daemon. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -77,8 +88,44 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Home-app query (WidgetController.queryHomePackages) -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <!-- BYD split-screen capable third-party apps (NativeSplitLauncher.detectThirds) -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="byd.intent.category.START_IVI_PRIMARY" />
+        </intent>
+        <!-- Stock BYD map deep link (NavigatorRegistry probes bydautomap://) -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="bydautomap" />
+        </intent>
+        <!-- Locale settings probe (SettingsService) -->
+        <intent>
+            <action android:name="android.settings.LOCALE_SETTINGS1" />
+        </intent>
         <!-- SOME/IP gateway capability probe (HudSomeIpBridge.isServicePresent) -->
         <package android:name="com.ts.car.someip.service" />
+        <!-- AMap HUD adapters (HudAmapBroadcaster / HudAmapClusterLoop) -->
+        <package android:name="com.byd.amapservice" />
+        <package android:name="com.example.amapservice" />
+        <!-- Map / navigation packages packaged by DiLink (NavPackages) -->
+        <package android:name="com.byd.automap" />
+        <package android:name="com.byd.launchermap" />
+        <package android:name="com.byd.map" />
+        <package android:name="com.autonavi.amapauto" />
+        <package android:name="com.autonavi.amapautolite" />
+        <package android:name="com.autonavi.amapauto.pad" />
+        <!-- Media apps the automation / diagnostics inspect by package name -->
+        <package android:name="com.netease.cloudmusic" />
+        <package android:name="com.tencent.qqmusic" />
+        <package android:name="com.spotify.music" />
+        <package android:name="ru.yandex.music" />
+        <!-- Bluetooth dialer targeted by the dial automation -->
+        <package android:name="com.byd.bluetoothcall" />
     </queries>
 
     <application

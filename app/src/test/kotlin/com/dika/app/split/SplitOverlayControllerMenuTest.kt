@@ -37,7 +37,7 @@ import org.robolectric.annotation.Config
  *     handleMenuAction propagates to pillView via syncLogicToView().
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [29])
+@Config(sdk = [33])
 class SplitOverlayControllerMenuTest {
 
     private val sessionManager = mockk<SplitSessionManager>(relaxed = true)

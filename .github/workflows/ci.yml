@@ -4,6 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  # 发布前门禁：release.yml 以 workflow_call 复用同一套检查，避免 APK 先发出去、CI 才红
+  workflow_call:
+    inputs:
+      run_unit_tests:
+        description: "是否运行完整单元测试（PR 自动运行；发布前门禁显式打开）"
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -46,9 +53,9 @@ jobs:
 
       # PR-only: пуши в main всегда проходят полный локальный прогон перед релизом,
       # гонять 3.5k тестов второй раз на медленном раннере — дубль. На PR локального
-      # прогона нет, там тесты обязательны.
+      # прогона нет, там тесты обязательны. 发布门禁（workflow_call）也不跑就发 APK。
       - name: Unit tests
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || inputs.run_unit_tests == true
         run: ./gradlew :app:testDebugUnitTest :car-core:test :voice-core:test :voice-models:testDebugUnitTest :voice-input:testDebugUnitTest :voice-asr:testDebugUnitTest :voice-nlu:testDebugUnitTest :voice-tts:testDebugUnitTest :agent:testDebugUnitTest :voice-session:testDebugUnitTest --stacktrace
 
       - name: Android Lint
@@ -56,6 +63,12 @@ jobs:
 
       - name: detekt
         run: ./gradlew :app:detekt --stacktrace
+
+      - name: Coverage gate
+        run: ./gradlew :app:koverVerifyDebug --stacktrace
+
+      - name: Screenshot tests
+        run: ./gradlew :app:verifyRoborazziDebug --stacktrace
 
       - name: Upload reports on failure
         if: failure()

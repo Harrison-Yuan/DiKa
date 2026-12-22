@@ -842,6 +842,24 @@ object HelperBinderProtocol {
      */
     val TX_GRANT_BACKGROUND_EXECUTION: Int = IBinder.FIRST_CALL_TRANSACTION + 84  // 85
 
+    /**
+     * 561 / targetSdk 34: All files access (the MANAGE_EXTERNAL_STORAGE appop) for our own
+     * package. The app is sideload-only and keeps one storage model — plain File paths for the
+     * Download exports, the car's /storage/emulated/0/energydata database and USB volumes — which
+     * Android 11+ only allows with this access; Android 10 uses the manifest legacy flag instead.
+     * (no args) -> [int status (0 = op allowed, -1 = failed), int 0]. An old daemon answers false
+     * and the Settings row opens the system screen instead.
+     */
+    val TX_GRANT_ALL_FILES_ACCESS: Int = IBinder.FIRST_CALL_TRANSACTION + 85   // 86
+
+    /**
+     * 561 / targetSdk 34: `pm grant android.permission.BLUETOOTH_CONNECT` to our own package on
+     * Android 12+ (hardcoded target, same narrow rule as [TX_GRANT_LOCATION]) so the Bluetooth
+     * automation trigger can still read bonded devices and connection state. (no args) ->
+     * [int status (0 = granted / not needed below API 31, -1 = failed), int 0].
+     */
+    val TX_GRANT_BLUETOOTH_CONNECT: Int = IBinder.FIRST_CALL_TRANSACTION + 86  // 87
+
     const val WINDOW_METHOD_WRITE = 1
     const val WINDOW_METHOD_READ = 2
     const val WINDOW_METHOD_PERCENT = 3

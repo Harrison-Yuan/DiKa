@@ -19,8 +19,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # 发布前门禁：复用 CI 的架构规则、完整单元测试、Lint 与 detekt；
+  # 任何一项失败都不会产出 APK 或创建 Release。
+  verify:
+    name: Pre-release checks
+    uses: ./.github/workflows/ci.yml
+    with:
+      run_unit_tests: true
+
   android:
     name: Android APK
+    needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:

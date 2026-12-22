@@ -263,6 +263,10 @@
     <string name="settings_charge_connector_desc">The assistant looks for chargers with this connector</string>
     <string name="settings_log_recording_start_button">Record logs</string>
     <string name="settings_log_recording_stop_button">Stop recording</string>
+    <string name="settings_storage_access_title">All files access</string>
+    <string name="settings_storage_access_desc">Android 11+ needs this to save exports into Download, read the car\'s energydata trip history and export logs to USB. The helper daemon usually grants it automatically; tap here to retry or open the system screen.</string>
+    <string name="settings_storage_access_button">Allow</string>
+    <string name="settings_storage_access_unavailable">This firmware has no “All files access” screen</string>
     <string name="settings_usb_export_title">Export log to USB</string>
     <string name="settings_usb_export_desc">Copy the newest recorded log onto the inserted USB drive (its Download folder first, else the root).</string>
     <string name="settings_usb_export_button">Export to USB</string>

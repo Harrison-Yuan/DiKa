@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.dika.app.data.vehicle.HelperClient
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CompletableDeferred
@@ -579,7 +580,10 @@ class SplitOverlayController @Inject constructor(
                 }
             }
         }
-        context.registerReceiver(receiver, IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS))
+        ContextCompat.registerReceiver(
+            context, receiver, IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         closeSystemDialogsReceiver = receiver
     }
 

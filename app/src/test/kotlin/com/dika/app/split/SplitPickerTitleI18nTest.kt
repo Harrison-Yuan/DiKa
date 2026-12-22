@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
  * in all four shipped locales (a missing values-xx entry silently falls back to Russian).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [29])
+@Config(sdk = [33])
 class SplitPickerTitleI18nTest {
 
     private val sessionManager = mockk<SplitSessionManager>(relaxed = true)

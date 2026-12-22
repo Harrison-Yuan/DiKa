@@ -405,6 +405,35 @@ fun main(args: Array<String>) {
                     true
                 }.getOrElse { reply?.writeInt(-1); reply?.writeInt(0); true }
 
+                HelperBinderProtocol.TX_GRANT_ALL_FILES_ACCESS -> runCatching {
+                    // Own package only, hardcoded op: the single shared-storage model for
+                    // targetSdk 34 (Download exports, energydata DB, USB volumes).
+                    val r = shExec(
+                        ShellUser.appopsSet("\"\$1\"", "MANAGE_EXTERNAL_STORAGE", "allow", daemonUserId),
+                        HelperBinderProtocol.APP_PACKAGE,
+                    )
+                    android.util.Log.i("dika_helper", "TX_GRANT_ALL_FILES_ACCESS code=${r.code}")
+                    reply?.writeInt(if (r.code == 0) 0 else -1); reply?.writeInt(0)
+                    true
+                }.getOrElse { reply?.writeInt(-1); reply?.writeInt(0); true }
+
+                HelperBinderProtocol.TX_GRANT_BLUETOOTH_CONNECT -> runCatching {
+                    // Same narrow rule as TX_GRANT_LOCATION: own package only, one permission that
+                    // Android 12+ gates bonded-device queries behind.
+                    val ok = if (android.os.Build.VERSION.SDK_INT >= 31) {
+                        val r = shExec(
+                            ShellUser.pmGrant("\"\$1\"", "android.permission.BLUETOOTH_CONNECT", daemonUserId),
+                            HelperBinderProtocol.APP_PACKAGE,
+                        )
+                        r.code == 0
+                    } else {
+                        true
+                    }
+                    android.util.Log.i("dika_helper", "TX_GRANT_BLUETOOTH_CONNECT ok=$ok")
+                    reply?.writeInt(if (ok) 0 else -1); reply?.writeInt(0)
+                    true
+                }.getOrElse { reply?.writeInt(-1); reply?.writeInt(0); true }
+
                 HelperBinderProtocol.TX_WINDOW_METHOD_PROBE -> runCatching {
                     val r = windowMethodProbe()
                     reply?.writeInt(r.status); reply?.writeString(r.info)

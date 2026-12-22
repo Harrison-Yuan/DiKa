@@ -45,7 +45,7 @@ class InAppDocsAssetsTest {
         assertEquals(DocLanguage.ZH, changelogZh.lang)
         assertTrue(
             "changelog_zh must carry the fork's releases",
-            changelogZh.releases.map { it.version }.containsAll(listOf("Unreleased", "5.0.1")),
+            changelogZh.releases.map { it.version }.containsAll(listOf("1.0.0", "5.0.1")),
         )
         assertTrue(
             "Chinese group headings must map to their kinds, not to other",

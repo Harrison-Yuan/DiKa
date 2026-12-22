@@ -8,6 +8,11 @@ Full releases with APK builds: <https://github.com/Harrison-Yuan/DiKa/releases>.
 
 ## [Unreleased]
 
+### Changed
+- Release and build engineering: dependency versions now live in a Version Catalog, Gradle parallel/build-cache/configuration-cache are on; CI and the release pipeline share one gate (architecture rules, full unit tests, Lint, detekt, coverage gate ≥73%, Roborazzi screenshot verification) that runs before any tagged release publishes; Renovate keeps dependencies current and Gradle dependency verification pins artifact SHA-256 digests.
+- `targetSdk` is 34 and shared storage uses one model, All files access: Android 10 keeps the manifest legacy flag while Android 11+ gets `MANAGE_EXTERNAL_STORAGE` self-granted by the helper daemon, with a Settings fallback when it is missing; the Download exports, energydata trip import and USB log export paths stay the same. Added the Android 12+ Bluetooth permission, package-visibility queries, dynamic-receiver flags and the location foreground-service type.
+- The wake-word assets are verified against pinned SHA-256 digests on every path (warm cache, extracted archive, pre-placed offline tree); release builds shrink resources; a `:baselineprofile` generator module and profileinstaller are wired in.
+
 ## [1.1.0] - 2026-12-22
 
 ### Fixed

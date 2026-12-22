@@ -183,6 +183,12 @@ class MainActivity : AppCompatActivity() {
         ) {
             permissions.add(Manifest.permission.POST_NOTIFICATIONS)
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissions.add(Manifest.permission.BLUETOOTH_CONNECT)
+        }
 
         if (permissions.isNotEmpty()) {
             Log.d(TAG, "Requesting permissions: $permissions")

@@ -53,6 +53,11 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.withStyle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.runtime.DisposableEffect
+import com.dika.app.util.AllFilesAccess
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -805,6 +810,55 @@ internal fun DiagnosticsRows(
         SettingHint(text = stringResource(R.string.settings_window_method_profile))
     }
     SettingHint(text = viewModel.windowMethodStatus())
+    AllFilesAccessRow()
+}
+
+/**
+ * targetSdk 34: on Android 11+ the shared-storage File paths (Download exports, energydata, USB)
+ * need All files access. The helper daemon grants it automatically; this row is visible only while
+ * the grant is missing and opens the system screen when the daemon cannot grant it.
+ */
+@Composable
+private fun AllFilesAccessRow() {
+    val context = LocalContext.current
+    var granted by remember { mutableStateOf(AllFilesAccess.isGranted()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) granted = AllFilesAccess.isGranted()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    if (granted) return
+    val scope = rememberCoroutineScope()
+    SettingDivider()
+    SettingActionRow(
+        title = stringResource(R.string.settings_storage_access_title),
+        description = stringResource(R.string.settings_storage_access_desc),
+        buttonLabel = stringResource(R.string.settings_storage_access_button),
+        onClick = {
+            scope.launch {
+                runCatching {
+                    val entry = EntryPointAccessors.fromApplication(
+                        context.applicationContext, ClusterEntryPoint::class.java,
+                    )
+                    entry.helperBootstrap().ensureRunning() && entry.helperClient().grantAllFilesAccess()
+                }
+                granted = AllFilesAccess.isGranted()
+                if (!granted) {
+                    val opened = AllFilesAccess.openSystemScreen(context)
+                    if (!opened) {
+                        Toast.makeText(
+                            context,
+                            R.string.settings_storage_access_unavailable,
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+            }
+        },
+    )
 }
 
 /** «Проверка HUD»: about 90 s of test hints on the glass; the recorded log and a video of the

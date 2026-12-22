@@ -397,6 +397,13 @@ interface HelperClient {
     /** Allow background execution for our own package (the two `RUN_IN_BACKGROUND` appops) via the
      *  daemon. DiLink otherwise stops TrackingService ~2.5-3 min after the app leaves the screen. */
     suspend fun grantBackgroundExecution(): Boolean = false
+
+    /** Grant All files access (MANAGE_EXTERNAL_STORAGE appop) to our own package via the daemon so
+     *  the plain File paths on shared storage work on Android 11+ under targetSdk 34. */
+    suspend fun grantAllFilesAccess(): Boolean = false
+
+    /** Self-grant BLUETOOTH_CONNECT via the daemon (`pm grant`, own package) on Android 12+. */
+    suspend fun grantBluetoothConnect(): Boolean = false
     /** Launches [packageName] on [displayId] and pins it (move+bounds+focus loop). Long-running. */
     suspend fun launchAndForce(packageName: String, displayId: Int, width: Int, height: Int): Boolean
     /**
@@ -990,6 +997,12 @@ open class HelperClientImpl @Inject constructor(
 
     override suspend fun grantBackgroundExecution(): Boolean =
         statusOk(HelperBinderProtocol.TX_GRANT_BACKGROUND_EXECUTION) { }
+
+    override suspend fun grantAllFilesAccess(): Boolean =
+        statusOk(HelperBinderProtocol.TX_GRANT_ALL_FILES_ACCESS) { }
+
+    override suspend fun grantBluetoothConnect(): Boolean =
+        statusOk(HelperBinderProtocol.TX_GRANT_BLUETOOTH_CONNECT) { }
 
     override suspend fun launchAndForce(packageName: String, displayId: Int, width: Int, height: Int): Boolean =
         transactParsed(HelperBinderProtocol.TX_LAUNCH_AND_FORCE, { d ->

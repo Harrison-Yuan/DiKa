@@ -1,8 +1,12 @@
 import com.dika.docs.GenerateInAppDocsTask
+import org.gradle.api.file.ArchiveOperations
+import org.gradle.api.file.FileSystemOperations
 import java.io.File
 import java.io.FileInputStream
 import java.net.URI
+import java.security.MessageDigest
 import java.util.Properties
+import javax.inject.Inject
 
 // Fetches the wake-word (KWS) spotter files into the APK's assets at build time. Upstream ships them
 // only inside a tar.bz2, the encoder/joiner quantized to int8 but the decoder only in fp32; the four
@@ -10,7 +14,10 @@ import java.util.Properties
 // the git-ignored `.kws-cache/` (outside the task's @OutputDirectory, which Gradle wipes each run), so
 // a warm build never touches the network; a cold build downloads from GitHub, and a developer may drop
 // the archive at `.kws-cache/kws.tar.bz2` (or a whole `.kws-cache/kws/` tree) to build fully offline.
-abstract class DownloadKwsTask : DefaultTask() {
+abstract class DownloadKwsTask @Inject constructor(
+    private val fs: FileSystemOperations,
+    private val archives: ArchiveOperations,
+) : DefaultTask() {
     @get:org.gradle.api.tasks.Input
     abstract val archiveUrl: org.gradle.api.provider.Property<String>
 
@@ -25,11 +32,18 @@ abstract class DownloadKwsTask : DefaultTask() {
     @get:org.gradle.api.tasks.OutputDirectory
     abstract val assetsOut: org.gradle.api.file.DirectoryProperty
 
-    private val wanted = setOf(
-        "encoder-epoch-13-avg-2-chunk-16-left-64.int8.onnx",
-        "decoder-epoch-13-avg-2-chunk-16-left-64.onnx",
-        "joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx",
-        "tokens.txt",
+    // The four files KwsAssets opens, pinned to the upstream kws-models 2025-12-20 archive.
+    // Every path into the build (warm cache, freshly extracted archive, pre-placed offline tree)
+    // is verified against these digests, so a truncated download or a swapped mirror cannot ship.
+    private val wanted = mapOf(
+        "encoder-epoch-13-avg-2-chunk-16-left-64.int8.onnx" to
+            "408bbd740838c42d5bf6d1c5b80b3c88b616c7860b92d980328b5b068c76ae48",
+        "decoder-epoch-13-avg-2-chunk-16-left-64.onnx" to
+            "63a22dd60f40fff082ac3e09afa507f6787da36df76ded2fbe145fa233e22c21",
+        "joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx" to
+            "190d4067b4cc20b72a42a1916e69d92052000fb7051a427ebb1bc72a69207dc1",
+        "tokens.txt" to
+            "2d3f32311f9b692b964da3c90e830258d3e78e013cb0c992dbfb15cd5a1a71b0",
     )
 
     @org.gradle.api.tasks.TaskAction
@@ -37,13 +51,15 @@ abstract class DownloadKwsTask : DefaultTask() {
         val outKws = File(assetsOut.asFile.get(), "kws").apply { mkdirs() }
         val cache = cacheDirProp.asFile.get()
         val cacheKws = File(cache, "kws")
-        // Reuse an already-extracted cache tree if it is complete.
-        if (wanted.all { File(cacheKws, it).isFile }) {
+        // Reuse an already-extracted cache tree only when every file still matches its digest.
+        if (wanted.keys.all { File(cacheKws, it).isFile } && verify(cacheKws)) {
             copyToOut(cacheKws, outKws)
-            logger.lifecycle("KWS assets copied from cache $cacheKws")
+            verifyOut(outKws)
+            logger.lifecycle("KWS assets copied from verified cache $cacheKws")
             return
         }
-        // Otherwise obtain the archive (local override, then the network) and extract the four files.
+        // Missing or tampered cache: start over from the archive.
+        cacheKws.deleteRecursively()
         // mkdirs must precede the download: on a clean checkout (CI) `.kws-cache/` does not exist yet,
         // and opening the archive for writing there would throw before a single byte is fetched.
         cache.mkdirs()
@@ -51,38 +67,79 @@ abstract class DownloadKwsTask : DefaultTask() {
         if (!tar.isFile) {
             download(archiveUrl.get(), tar)
         }
-        project.copy {
-            from(project.tarTree(tar))
+        fs.copy {
+            from(archives.tarTree(tar))
             into(cacheKws)
             includeEmptyDirs = false
             eachFile {
-                if (file.name in wanted) {
+                if (file.name in wanted.keys) {
                     relativePath = RelativePath(true, file.name)
                 } else {
                     exclude()
                 }
             }
         }
-        check(wanted.all { File(cacheKws, it).isFile }) {
-            "KWS archive did not contain all of $wanted"
+        check(wanted.keys.all { File(cacheKws, it).isFile }) {
+            "KWS archive did not contain all of ${wanted.keys}"
+        }
+        if (!verify(cacheKws)) {
+            tar.delete()
+            cacheKws.deleteRecursively()
+            throw GradleException(
+                "KWS assets failed SHA-256 verification; the downloaded archive is corrupt or was " +
+                    "replaced upstream. Delete .kws-cache and retry, or pre-place verified files.",
+            )
         }
         copyToOut(cacheKws, outKws)
+        verifyOut(outKws)
         logger.lifecycle("KWS assets ready in $outKws")
     }
 
     private fun copyToOut(from: File, to: File) {
-        wanted.forEach { f -> File(from, f).copyTo(File(to, f), overwrite = true) }
+        wanted.keys.forEach { f -> File(from, f).copyTo(File(to, f), overwrite = true) }
+    }
+
+    private fun verify(dir: File): Boolean = wanted.all { (name, expected) ->
+        val file = File(dir, name)
+        val actual = if (file.isFile) sha256(file) else null
+        if (actual != expected) {
+            logger.warn("KWS asset $name failed verification: expected=$expected actual=${actual ?: "missing"}")
+        }
+        actual == expected
+    }
+
+    private fun verifyOut(dir: File) {
+        check(verify(dir)) { "KWS assets in $dir do not match the pinned SHA-256 digests" }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun download(url: String, dest: File) {
         logger.lifecycle("downloading KWS archive from $url")
+        val tmp = File(dest.parentFile, dest.name + ".part")
         val conn = URI(url).toURL().openConnection() as java.net.HttpURLConnection
         conn.instanceFollowRedirects = true
         conn.connectTimeout = 20_000
         conn.readTimeout = 60_000
         try {
-            conn.inputStream.use { input -> dest.outputStream().use { input.copyTo(it) } }
+            conn.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+            if (!tmp.renameTo(dest)) {
+                tmp.copyTo(dest, overwrite = true)
+                tmp.delete()
+            }
         } catch (e: Exception) {
+            tmp.delete()
             dest.delete()
             throw RuntimeException(
                 "could not download the KWS archive; pre-place it at $dest to build offline " +
@@ -95,14 +152,16 @@ abstract class DownloadKwsTask : DefaultTask() {
 }
 
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-    id("com.google.devtools.ksp")
-    id("com.google.dagger.hilt.android")
-    id("org.jetbrains.kotlin.plugin.compose")
-    id("org.gradle.test-retry")
-    id("org.jetbrains.kotlinx.kover")
-    id("io.gitlab.arturbosch.detekt")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.hilt)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.test.retry)
+    alias(libs.plugins.kover)
+    alias(libs.plugins.detekt)
+    alias(libs.plugins.roborazzi)
+    alias(libs.plugins.androidx.baselineprofile)
 }
 
 // Release signing is loaded from keystore.properties (gitignored, never in VCS).
@@ -119,10 +178,11 @@ android {
     defaultConfig {
         applicationId = "com.dika.app"
         minSdk = 29
-        // targetSdk 29 matches TripInfo — grants full legacy file access
-        // on DiLink Android 12 (requestLegacyExternalStorage works).
-        // targetSdk 30+ would break listFiles() on /storage/emulated/0/energydata/
-        targetSdk = 29
+        // targetSdk 34: Android 10 (API 29) keeps legacy shared-storage File access through
+        // requestLegacyExternalStorage in the manifest; Android 11+ unlocks the same File paths
+        // (Download exports, /storage/emulated/0/energydata, USB volumes) with All files access,
+        // self-granted by the helper daemon and requestable from Settings.
+        targetSdk = 34
         // versionName 从 DiKa 独立品牌起重新计数（上游 BYDMate 沿用的 3.x–5.x 到此为止），
         // versionCode 仍单调递增，保证已装 557 的车机能覆盖升级。
         versionCode = 561
@@ -148,7 +208,7 @@ android {
         release {
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
-            isShrinkResources = false
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -165,8 +225,6 @@ android {
     }
 
     lint {
-        // Not targeting Google Play -- DiLink sideload only
-        disable += "ExpiredTargetSdkVersion"
         // This fork maintains two interface translations: values-zh (Chinese, the fork's default
         // language) and values-en. The other locale folders -- values-be/es/pl/pt and the Russian
         // texts inherited in the default values/ -- are frozen upstream legacy, so a new string is
@@ -320,80 +378,90 @@ dependencies {
     testImplementation(project(":bydauto-stubs"))
 
     // Compose
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.activity:activity-compose:1.9.3")
-    implementation("androidx.navigation:navigation-compose:2.8.5")
-    debugImplementation("androidx.compose.ui:ui-tooling")
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.navigation.compose)
+    debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 
     // Room
-    implementation("androidx.room:room-runtime:2.6.1")
-    implementation("androidx.room:room-ktx:2.6.1")
-    ksp("androidx.room:room-compiler:2.6.1")
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
 
     // Hilt
-    implementation("com.google.dagger:hilt-android:2.53.1")
-    ksp("com.google.dagger:hilt-compiler:2.53.1")
-    implementation("androidx.hilt:hilt-navigation-compose:1.2.0")
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.compiler)
+    implementation(libs.androidx.hilt.navigation.compose)
 
     // OkHttp
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation(libs.okhttp)
 
     // osmdroid (maps)
-    implementation("org.osmdroid:osmdroid-android:6.1.20")
+    implementation(libs.osmdroid.android)
 
     // Coroutines
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation(libs.kotlinx.coroutines.android)
 
     // WorkManager
-    implementation("androidx.work:work-runtime-ktx:2.9.1")
-    implementation("androidx.hilt:hilt-work:1.2.0")
-    ksp("androidx.hilt:hilt-compiler:1.2.0")
+    implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.hilt.work)
+    ksp(libs.androidx.hilt.compiler)
 
     // Lifecycle
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-service:2.8.7")
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.service)
 
     // JSON parsing
-    implementation("org.json:json:20231013")
+    implementation(libs.org.json)
 
     // Sun/moon position calculation for time_of_day trigger
-    implementation("org.shredzone.commons:commons-suncalc:3.7")
+    implementation(libs.commons.suncalc)
 
     // AppCompat (required for AppCompatDelegate.setApplicationLocales per-app language support)
-    implementation("androidx.appcompat:appcompat:1.6.1")
+    implementation(libs.androidx.appcompat)
+
+    // Installs the generated baseline profile on Android 10/11 (Android 12+ reads APK profiles natively)
+    implementation(libs.androidx.profileinstaller)
+    baselineProfile(project(":baselineprofile"))
 
     // X.509 self-signed certificate for the ADB TLS (STLS) handshake — the platform's
     // stripped com.android.org.bouncycastle has no certificate builder. The provider is
     // passed explicitly to the builders, never registered globally.
-    implementation("org.bouncycastle:bcpkix-jdk18on:1.85")
+    implementation(libs.bouncycastle.bcpkix.jdk18on)
 
     // Hidden-API bypass: allows in-process ServiceManager.getService() on Android 9+
     // to reach the helper binder without UnsatisfiedLinkError / NoSuchMethodError.
-    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:4.3")
+    implementation(libs.hiddenapibypass)
 
     // Testing
-    testImplementation("org.jetbrains.kotlin:kotlin-reflect:2.1.0")
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(libs.roborazzi.junit.rule)
+    testImplementation(libs.kotlin.reflect)
     // Architecture rules (app/src/test/.../architecture). Pure-JVM source scan, no Android runner.
-    testImplementation("com.lemonappdev:konsist:0.17.3")
-    testImplementation("io.mockk:mockk:1.13.10")
-    testImplementation("junit:junit:4.13.2")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
-    testImplementation("org.robolectric:robolectric:4.13")
-    testImplementation("androidx.test:core:1.6.1")
-    testImplementation("androidx.test.ext:junit:1.2.1")
-    testImplementation("androidx.room:room-testing:2.6.1")
-    testImplementation("androidx.arch.core:core-testing:2.2.0")
-    testImplementation("app.cash.turbine:turbine:1.0.0")
-    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
-    testImplementation("io.kotest:kotest-property-jvm:6.2.5")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
-    androidTestImplementation("androidx.test:runner:1.6.1")
-    androidTestImplementation("androidx.room:room-testing:2.6.1")
+    testImplementation(libs.konsist)
+    testImplementation(libs.mockk)
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(libs.androidx.room.testing)
+    testImplementation(libs.androidx.arch.core.testing)
+    testImplementation(libs.turbine)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.kotest.property.jvm)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.room.testing)
 
     // ADB-on-device for autoservice access (path H, read-only)
     // com.cgutman:adblib does not exist on MavenCentral (only com.tananaev:adblib does).
@@ -403,16 +471,17 @@ dependencies {
     // Offline TTS: sherpa-onnx piper VITS. No Maven artifact exists — prebuilt AAR from
     // GitHub releases, onnxruntime statically linked (single libsherpa-onnx-jni.so, arm64).
     // STRICTLY >= 1.13.3: 1.13.2 crashed on int8 re-generation (k2-fsa/sherpa-onnx#3675).
-    implementation("com.k2fsa:sherpa-onnx:1.13.3")
+    implementation(libs.sherpa.onnx)
     // tar.bz2 unpack for downloaded piper voice archives
-    implementation("org.apache.commons:commons-compress:1.27.1")
+    implementation(libs.commons.compress)
 
     // Pure-Java QR code encoder for phone key-entry and setup links
-    implementation("io.nayuki:qrcodegen:1.8.0")
+    implementation(libs.qrcodegen)
 }
 
-// Coverage report only — no verification rule, nothing fails on a low number.
-// Report: ./gradlew :app:koverHtmlReportDebug
+// Coverage gate: the line coverage floor sits just below the current measured value so a
+// regression fails CI while ordinary refactors keep their headroom.
+// Reports: ./gradlew :app:koverHtmlReportDebug  Gate: ./gradlew :app:koverVerifyDebug
 kover {
     reports {
         filters {
@@ -432,6 +501,11 @@ kover {
                 )
                 // Compose screens are not the coverage target
                 packages("com.dika.app.ui")
+            }
+        }
+        verify {
+            rule {
+                minBound(73)
             }
         }
     }

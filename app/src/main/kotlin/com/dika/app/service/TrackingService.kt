@@ -13,6 +13,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -21,6 +22,7 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.Build
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
@@ -605,7 +607,11 @@ class TrackingService : Service(), LocationListener {
         com.dika.app.platform.LegacyHeadUnit.noteServiceStart()
         ChainLog.append(this, "TrackingService onCreate")
         createNotificationChannel()
-        startForeground(NOTIFICATION_ID, buildNotification(appStrings.get(R.string.service_foreground_content_starting)))
+        startForeground(
+            NOTIFICATION_ID,
+            buildNotification(appStrings.get(R.string.service_foreground_content_starting)),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
+        )
         ChainLog.append(this, "startForeground OK")
         acquireWakeLock()
         // 554: the watchdog protects the SERVICE, and only service deaths may strike — the daemon
@@ -670,6 +676,10 @@ class TrackingService : Service(), LocationListener {
             runCatching { autoVoiceDuck.recoverStuck() }
             // A daemon that just arrived can also apply the background-run allow for our package.
             serviceScope.launch { runCatching { ensureBackgroundExecutionGrant() } }
+            // targetSdk 34: shared-storage File paths and the Android 12 Bluetooth permission are
+            // self-granted the same way once the daemon is up.
+            serviceScope.launch { runCatching { ensureAllFilesAccessGrant() } }
+            serviceScope.launch { runCatching { ensureBluetoothConnectGrant() } }
             // Tell the daemon we hold its binder so it stops re-announcing it (#64/#148).
             // Must not block the receiver thread — registerClient is a binder transact.
             serviceScope.launch { helperClient.registerClient() }
@@ -793,6 +803,8 @@ class TrackingService : Service(), LocationListener {
                 }
                 adbVerdictMonitor.recompute()
                 if (ok) runCatching { ensureBackgroundExecutionGrant() }
+                if (ok) runCatching { ensureAllFilesAccessGrant() }
+                if (ok) runCatching { ensureBluetoothConnectGrant() }
                 ChainLog.append(this@TrackingService, "Helper daemon: ${if (ok) "alive" else "unreachable"}")
                 // Companion of restoreStuckDuck() above (#353): turn the firmware voice duck off
                 // if a process died with it on. Needs the daemon, hence here; without an answer
@@ -2324,8 +2336,13 @@ class TrackingService : Service(), LocationListener {
             addAction(Intent.ACTION_USER_PRESENT)
         }
         try {
-            registerReceiver(screenWakeReceiver, filter)
-            registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+            ContextCompat.registerReceiver(
+                this, screenWakeReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            ContextCompat.registerReceiver(
+                this, screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
         } catch (e: Exception) {
             Log.w(TAG, "screen-wake receiver register failed: ${e.message}")
         }
@@ -2394,6 +2411,27 @@ class TrackingService : Service(), LocationListener {
         val ok = runCatching { helperClient.grantBackgroundExecution() }.getOrDefault(false)
         Log.i(TAG, "background execution grant via daemon: ok=$ok")
         if (ok) Trace.event(TraceArea.APP, "background-grant", "ok" to true)
+    }
+
+    /**
+     * targetSdk 34: All files access unlocks the same shared-storage File paths the app has always
+     * used (Download exports, /storage/emulated/0/energydata, USB logs) on Android 11+. Android 10
+     * keeps legacy storage from the manifest and needs no grant.
+     */
+    private suspend fun ensureAllFilesAccessGrant() {
+        if (com.dika.app.util.AllFilesAccess.isGranted()) return
+        val ok = runCatching { helperClient.grantAllFilesAccess() }.getOrDefault(false)
+        val granted = com.dika.app.util.AllFilesAccess.isGranted()
+        Log.i(TAG, "all files access grant via daemon: ok=$ok granted=$granted")
+        if (granted) Trace.event(TraceArea.APP, "all-files-grant", "ok" to true)
+    }
+
+    /** Android 12+ gates bonded-device reads behind BLUETOOTH_CONNECT; self-grant it like location. */
+    private suspend fun ensureBluetoothConnectGrant() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) return
+        val ok = runCatching { helperClient.grantBluetoothConnect() }.getOrDefault(false)
+        Log.i(TAG, "bluetooth connect grant via daemon: ok=$ok")
     }
 
     private suspend fun ensureStarServiceRunning(reason: String) {

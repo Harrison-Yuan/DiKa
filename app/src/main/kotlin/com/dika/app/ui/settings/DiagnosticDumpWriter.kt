@@ -1141,6 +1141,7 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
             appendLine("--- storage ---")
             try {
                 appendLine("device_code=${com.dika.app.diagnostics.DeviceCode.get(appContext)}")
+                appendLine("all_files_access=${com.dika.app.util.AllFilesAccess.isGranted()}")
                 val wp = appContext.getSharedPreferences(
                     com.dika.app.diagnostics.BootScribe.PREFS_NAME, Context.MODE_PRIVATE,
                 )

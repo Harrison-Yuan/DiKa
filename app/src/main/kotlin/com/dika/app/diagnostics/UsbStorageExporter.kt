@@ -6,12 +6,12 @@ import java.io.File
  * Best-effort copy of a finished diagnostic log onto a removable USB volume — the flash drive the
  * driver carries to the head unit and then plugs into a PC to send the file to support.
  *
- * The app already writes the primary external volume with the plain [File] API (the config backup
- * and the FID dump both land in `/storage/emulated/0/Download`, proven to work under targetSdk 29
- * legacy storage). A removable volume shows up at `/storage/<serial>` and MAY be writable through
- * the same API, depending on how the firmware mounts it — which is exactly what this class reports
- * instead of guessing. No MediaStore and no SAF: the SAF open-document path throws SecurityException
- * on some DiLink builds (#223), so every access here is the direct File API the rest of Settings uses.
+ * The app writes shared and removable volumes with the plain [File] API: Android 10 keeps legacy
+ * storage from the manifest, Android 11+ holds All files access (MANAGE_EXTERNAL_STORAGE).
+ * A removable volume shows up at `/storage/<serial>` and MAY be writable through the same API,
+ * depending on how the firmware mounts it — which is exactly what this class reports instead of
+ * guessing. No MediaStore and no SAF: the SAF open-document path throws SecurityException on some
+ * DiLink builds (#223), so every access here is the direct File API the rest of Settings uses.
  *
  * [storageRoot] is a seam so the volume scan and copy are testable on the JVM against a temp tree.
  */

@@ -1,5 +1,5 @@
 plugins {
-    id("org.jetbrains.kotlin.jvm")
+    alias(libs.plugins.kotlin.jvm)
 }
 
 kotlin {
@@ -7,6 +7,6 @@ kotlin {
 }
 
 dependencies {
-    api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
-    testImplementation("junit:junit:4.13.2")
+    api(libs.kotlinx.coroutines.core)
+    testImplementation(libs.junit)
 }

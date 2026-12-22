@@ -82,5 +82,7 @@ private val WIRE_NUMBERS: Map<String, Int> by lazy {
         "TX_WINDOW_METHOD_CALL" to 83,
         "TX_ASSISTANT_SYSTEM_UID" to 84,
         "TX_GRANT_BACKGROUND_EXECUTION" to 85,
+        "TX_GRANT_ALL_FILES_ACCESS" to 86,
+        "TX_GRANT_BLUETOOTH_CONNECT" to 87,
     )
 }

@@ -278,6 +278,10 @@
     <string name="settings_charge_connector_desc">Помощник ищет зарядки с этим разъёмом</string>
     <string name="settings_log_recording_start_button">Запись логов</string>
     <string name="settings_log_recording_stop_button">Остановить запись</string>
+    <string name="settings_storage_access_title">Доступ ко всем файлам</string>
+    <string name="settings_storage_access_desc">Android 11+ требует это разрешение, чтобы сохранять файлы в Download, читать историю поездок energydata и экспортировать логи на USB. Демон обычно выдаёт его сам; нажмите, чтобы повторить или открыть системный экран.</string>
+    <string name="settings_storage_access_button">Разрешить</string>
+    <string name="settings_storage_access_unavailable">На этой прошивке нет экрана доступа ко всем файлам</string>
     <string name="settings_usb_export_title">Экспорт лога на USB</string>
     <string name="settings_usb_export_desc">Скопировать самый свежий записанный лог на вставленную флешку (сначала папку Download, иначе корень).</string>
     <string name="settings_usb_export_button">На USB</string>

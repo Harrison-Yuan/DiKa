@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.util.Log
+import androidx.core.content.ContextCompat
 import java.util.concurrent.ConcurrentHashMap
 
 /** A bonded Bluetooth device offered by the automation trigger editor (#486). */
@@ -19,7 +20,8 @@ data class PairedBluetoothDevice(
 /**
  * Returns paired Bluetooth devices from the default adapter, sorted by name.
  * Returns an empty list if there is no adapter, Bluetooth is unavailable, or no device is bonded.
- * Uses only the normal BLUETOOTH permission (targetSdk 29, no runtime prompt).
+ * Android 12+ requires the runtime BLUETOOTH_CONNECT permission for these queries; it is
+ * requested in MainActivity and self-granted by the helper daemon.
  */
 @SuppressLint("MissingPermission")
 fun pairedBluetoothDevices(): List<PairedBluetoothDevice> = runCatching {
@@ -68,7 +70,7 @@ class BluetoothConnectionTracker {
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
         }
         runCatching {
-            context.registerReceiver(receiver, filter)
+            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
             registered = true
         }.onFailure { e ->
             Log.w(TAG, "bt receiver register failed: ${e.javaClass.simpleName}")

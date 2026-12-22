@@ -191,6 +191,10 @@
     <string name="settings_charge_connector_desc">语音助手按此接口查找充电站</string>
     <string name="settings_log_recording_start_button">录制日志</string>
     <string name="settings_log_recording_stop_button">停止录制</string>
+    <string name="settings_storage_access_title">所有文件访问权限</string>
+    <string name="settings_storage_access_desc">Android 11 及以上需要此权限才能往 Download 导出文件、读取车机的 energydata 行程记录和导出日志到 U 盘。助手守护进程通常会自己授予；点这里可重试或打开系统设置页。</string>
+    <string name="settings_storage_access_button">授予</string>
+    <string name="settings_storage_access_unavailable">此固件没有「所有文件访问权限」设置页面</string>
     <string name="settings_usb_export_title">导出日志到 U 盘</string>
     <string name="settings_usb_export_desc">把最新录制的日志复制到插入的 U 盘（优先 U 盘的 Download 目录，其次根目录）。</string>
     <string name="settings_usb_export_button">导出到 U 盘</string>

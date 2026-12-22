@@ -263,6 +263,7 @@ hu baseline: none
 checks: none
 --- storage ---
 device_code=<code>
+all_files_access=true
 boot_watchdog: deaths=0 stable=false skip=false
 data_free=<free>MB data_total=<total>MB
 asr=-1MB files=-
