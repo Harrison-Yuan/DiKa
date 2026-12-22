@@ -10,6 +10,8 @@ DiKa 的所有重要变更都记录在这里。
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-22
+
 ### 修复
 - 方法级车窗通道不再谎报执行完成。宋Pro DM-i（RAGJ76，2026-12-21）的实测是每次下发都 `rc=0`、玻璃不动、`getWindowState` 恒回 65535，而这条路径当时直接把写日志记成 status=0 并返回成功，司机和智能体听到的就是「已经打开了」。现在按方法下发的结果一律是「已下发，无法确认」（`auto_err_not_confirmed`，审计行 `window_method_unconfirmed`），同时把车自己能给的两个读数取回来写进上报：`getWindowOpenPercent(area)`（OEM 参考实现把它当位置，是唯一可能有效的读回）和 `getWindowPermitState()`（车窗锁/主控禁止——「副驾后排全盲、连物理开关都零总线事件」这个形状最像的就是权限被扣住，不读它就永远分不清「档位编码错了」和「车不让动」）。daemon 的 probe 行随之带上 `percent=`/`permit=`，设置页和诊断 dump 的窗口通道一行也带上 `percent_read=`/`permit=`；老 daemon 或没有这两个方法的固件报告「没有读回」，绝不伪造一个 0。
 - 朗读智能体文案造成的闪退不再完全隐形。sherpa-onnx 对它会拒绝的请求直接 `exit(-1)`：不是 Java 异常，未捕获处理器抓不到，CrashLog 是空的，而且发生在开机 120 秒之后，连续早死判定也不算数——所以现场只看到「闪退了」，站点上一条证据都没有（RAGJ76 的 `deaths=0`、零 bootreport）。现在把文本交给引擎前后各落一次盘（字数、音色、时间戳），下次开机若看到没被清掉的在途标记，就把它作为 `speech in flight at death: chars=… voice=… held=…s` 打进 boot report，并和「有崩溃记录」一样强制上传。

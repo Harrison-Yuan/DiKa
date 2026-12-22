@@ -8,6 +8,8 @@ Full releases with APK builds: <https://github.com/Harrison-Yuan/DiKa/releases>.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-22
+
 ### Fixed
 - The method-level window channel no longer reports a command as done. What the Song Pro DM-i actually showed (RAGJ76, 2026-12-21) is `rc=0` on every write, glass standing still and `getWindowState` answering 65535 every time, while that path logged status=0 and returned success — so both the driver and the agent heard "opened". A dispatched method write is now reported honestly as sent-and-unconfirmable (`auto_err_not_confirmed`, audit row `window_method_unconfirmed`), and the two readings the car itself can give are pulled back into the report: `getWindowOpenPercent(area)` (the OEM reference implementations treat it as the position, so it is the only plausible read-back) and `getWindowPermitState()` (the window-lock / master-switch permission — "the passenger and rear panes are blind and even the physical switches emit no bus event" is exactly the shape of a withheld permit, and without reading it there is no way to tell a wrong state encoding from a car that simply refuses to move). The daemon's probe line gained `percent=`/`permit=` and so did the channel line in settings and the diagnostic dump; an old daemon or a firmware without those methods reports "no read-back", never a fabricated zero.
 - A read-aloud that kills the app is no longer invisible. sherpa-onnx answers a request its own frontend rejects with `exit(-1)`: not a Java throwable, so the uncaught handler never runs and CrashLog stays empty, and because it happens well past the 120-second stability mark the early-death counter does not strike either — the field only knew "it closed", and the site had no evidence at all (`deaths=0`, no bootreport on RAGJ76). Handing text to the engine now stamps the character count, voice and time before the call and clears them after, so the next start that finds a stamp still standing prints `speech in flight at death: chars=… voice=… held=…s` into its boot report and uploads it exactly like a recorded crash.
@@ -443,7 +445,8 @@ From this version DiKa ships under its own brand: the version number restarts at
 - Maneuver arrow on HUD and cluster: clears properly after passing a turn and no longer disappears while stopped when the navigator is quiet (#294, #301).
 - Floating widget on cars where the cluster and projection displays run as separate apps (Leopard 8, DiLink 5.1): their background windows are no longer treated as foreground app switches on the center screen (#303).
 
-[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/Harrison-Yuan/DiKa/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Harrison-Yuan/DiKa/releases/tag/v1.0.0
 [5.1.0]: https://github.com/Harrison-Yuan/DiKa/releases/tag/v5.1.0
 [5.0.1]: https://github.com/AndyShaman/DiKa/compare/v5.0.0...v5.0.1
