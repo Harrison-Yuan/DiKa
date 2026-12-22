@@ -8,6 +8,11 @@ Full releases with APK builds: <https://github.com/Harrison-Yuan/DiKa/releases>.
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-22
+
+### Fixed
+- Pinned the SHA-256 of the Linux `aapt2` artifact (`aapt2-8.7.3-12006047-linux.jar`): the metadata had been generated on macOS with only the osx variant, so Linux CI failed verification while configuring `:agent:androidApis` and the v1.2.2 tag produced no Release APK.
+
 ## [1.2.2] - 2026-12-22
 
 ### Changed
@@ -467,7 +472,8 @@ From this version DiKa ships under its own brand: the version number restarts at
 - Maneuver arrow on HUD and cluster: clears properly after passing a turn and no longer disappears while stopped when the navigator is quiet (#294, #301).
 - Floating widget on cars where the cluster and projection displays run as separate apps (Leopard 8, DiLink 5.1): their background windows are no longer treated as foreground app switches on the center screen (#303).
 
-[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.2...HEAD
+[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.3...HEAD
+[1.2.3]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/Harrison-Yuan/DiKa/compare/v1.1.0...v1.2.0

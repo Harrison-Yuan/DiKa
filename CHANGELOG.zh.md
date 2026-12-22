@@ -10,6 +10,11 @@ DiKa 的所有重要变更都记录在这里。
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-22
+
+### 修复
+- 依赖校验补上 Linux 版 `aapt2`（`aapt2-8.7.3-12006047-linux.jar`）的 SHA-256：此前元数据只在 macOS 上生成，只钉了 osx 制品，导致 Linux CI 在 `:agent:androidApis` 配置阶段校验失败，v1.2.2 tag 的 Release 未产出 APK。
+
 ## [1.2.2] - 2026-12-22
 
 ### 变更
