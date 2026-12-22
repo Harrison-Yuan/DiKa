@@ -6,7 +6,6 @@ import android.widget.Toast
 import com.dika.app.cluster.ClusterEntryPoint
 import com.dika.app.data.autoservice.AdbRestoreState
 import com.dika.app.data.autoservice.AdbVerdict
-import com.dika.app.data.autoservice.CloudOverWifiState
 import com.dika.app.data.backup.AutoBackupPeriod
 import com.dika.app.data.backup.BackupPart
 import com.dika.app.cluster.ClusterProjectionManager
@@ -179,15 +178,6 @@ internal fun CarSystemAdbBlocks(
             }
         }
     }
-    // BYD cloud over Wi-Fi (#310), same card. Every step goes through ADB to ourselves.
-    val cloudOverWifi = remember { clusterEntryPoint.cloudOverWifiManager() }
-    var cloudOverWifiEnabled by remember { mutableStateOf(cloudOverWifi.isEnabled()) }
-    var cloudOverWifiHelpOpen by remember { mutableStateOf(false) }
-    val cloudOverWifiState by cloudOverWifi.state.collectAsStateWithLifecycle()
-    val cloudAdbReady = adbVerdict == AdbVerdict.OK || adbVerdict == AdbVerdict.HELPER_DOWN
-    LaunchedEffect(cloudOverWifiEnabled) {
-        if (cloudOverWifiEnabled) cloudOverWifi.requestAttempt("settings")
-    }
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
@@ -243,28 +233,6 @@ internal fun CarSystemAdbBlocks(
                     )
                 }
             }
-            SettingDivider()
-            SettingToggleRow(
-                title = stringResource(R.string.settings_cloud_wifi_title),
-                traceId = "cloud_over_wifi",
-                description = stringResource(R.string.settings_cloud_wifi_desc),
-                checked = cloudOverWifiEnabled,
-                onCheckedChange = { enabled ->
-                    cloudOverWifiEnabled = enabled
-                    cloudOverWifi.setEnabled(enabled)
-                },
-                enabled = cloudOverWifiSwitchEnabled(cloudOverWifiState, cloudOverWifiEnabled, cloudAdbReady),
-                onHelp = { cloudOverWifiHelpOpen = true },
-            )
-            val cloudLockedNoAdb = adbVerdict != null && !cloudAdbReady
-            val cloudStatus = if (!cloudOverWifiEnabled && cloudLockedNoAdb &&
-                cloudOverWifiState == CloudOverWifiState.Disabled
-            ) {
-                stringResource(R.string.settings_cloud_wifi_status_no_adb)
-            } else {
-                cloudOverWifiStatusText(cloudOverWifiState)
-            }
-            cloudStatus?.let { SettingHint(text = it) }
         }
     }
     val dialogVerdict = adbVerdict
@@ -303,28 +271,6 @@ internal fun CarSystemAdbBlocks(
             },
         )
     }
-    if (cloudOverWifiHelpOpen) {
-        AppAlertDialog(
-            onDismissRequest = { cloudOverWifiHelpOpen = false },
-            containerColor = colors.cardSurface,
-            title = {
-                Text(stringResource(R.string.settings_cloud_wifi_help_title), color = colors.textPrimary)
-            },
-            text = {
-                Text(
-                    stringResource(R.string.settings_cloud_wifi_help_body),
-                    color = colors.textSecondary, fontSize = 14.sp, lineHeight = 19.sp,
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { cloudOverWifiHelpOpen = false }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.nav_autostart_dialog_button), color = colors.brand)
-                }
-            },
-        )
-    }
-
     // Hidden BYD language dialog (UI7 only). We never write the locale ourselves — the button just
     // opens the factory dialog, and the card stays hidden on firmwares that do not ship it.
     val localeIntent = remember { Intent("android.settings.LOCALE_SETTINGS1") }
@@ -1268,25 +1214,3 @@ internal fun adbRestoreStatusText(state: AdbRestoreState): String? = when (state
     )
     is AdbRestoreState.Failed -> stringResource(R.string.settings_adb_restore_status_failed, state.reason)
 }
-
-@Composable
-internal fun cloudOverWifiStatusText(state: CloudOverWifiState): String? = when (state) {
-    CloudOverWifiState.Disabled -> null
-    CloudOverWifiState.NoAdb -> stringResource(R.string.settings_cloud_wifi_status_no_adb)
-    CloudOverWifiState.OwnCellular -> stringResource(R.string.settings_cloud_wifi_status_own_cellular)
-    CloudOverWifiState.WaitingInternet -> stringResource(R.string.settings_cloud_wifi_status_waiting)
-    CloudOverWifiState.ProfileRejected -> stringResource(R.string.settings_cloud_wifi_status_rejected)
-    CloudOverWifiState.CloudSilent -> stringResource(R.string.settings_cloud_wifi_status_silent)
-    CloudOverWifiState.ServerRefused -> stringResource(R.string.settings_cloud_wifi_status_refused)
-    CloudOverWifiState.Connected -> stringResource(R.string.settings_cloud_wifi_status_connected)
-    CloudOverWifiState.ReturnPending -> stringResource(R.string.settings_cloud_wifi_status_return_pending)
-    CloudOverWifiState.Unavailable -> stringResource(R.string.settings_cloud_wifi_status_unavailable)
-}
-
-/**
- * Whether the cloud switch can be pressed. Locked off without ADB; once on, switching off stays
- * possible so the return of the car's settings can wait for ADB to come back. On a firmware
- * without a data profile (#330) it can only go off.
- */
-internal fun cloudOverWifiSwitchEnabled(state: CloudOverWifiState, enabled: Boolean, adbReady: Boolean): Boolean =
-    if (state == CloudOverWifiState.Unavailable) enabled else enabled || adbReady

@@ -1,7 +1,6 @@
 package com.dika.app.cluster
 
 import com.dika.app.data.autoservice.AdbRestoreManager
-import com.dika.app.data.autoservice.CloudOverWifiManager
 import com.dika.app.data.camera.CameraStateMonitor
 import com.dika.app.data.vehicle.HelperBootstrap
 import com.dika.app.data.vehicle.HelperClient
@@ -26,7 +25,6 @@ interface ClusterEntryPoint {
     fun hudController(): HudController
     fun splitPreferences(): SplitPreferences
     fun adbRestoreManager(): AdbRestoreManager
-    fun cloudOverWifiManager(): CloudOverWifiManager
     fun cameraStateMonitor(): CameraStateMonitor
     fun hudCheck(): HudCheck
 }

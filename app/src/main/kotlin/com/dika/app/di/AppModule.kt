@@ -863,19 +863,6 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideCloudOverWifiPreferences(
-        @ApplicationContext ctx: Context,
-    ): com.dika.app.data.autoservice.CloudOverWifiPreferences =
-        com.dika.app.data.autoservice.CloudOverWifiPreferencesImpl(ctx)
-
-    @Provides
-    @Singleton
-    fun provideCloudOverWifiSystem(
-        impl: com.dika.app.data.autoservice.AndroidCloudOverWifiSystem,
-    ): com.dika.app.data.autoservice.CloudOverWifiSystem = impl
-
-    @Provides
-    @Singleton
     fun provideSplitPreferences(
         @ApplicationContext ctx: Context,
     ): com.dika.app.split.SplitPreferences =

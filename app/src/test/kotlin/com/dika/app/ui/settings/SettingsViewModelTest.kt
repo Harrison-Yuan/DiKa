@@ -128,7 +128,6 @@ class SettingsViewModelTest {
     private val clusterMusicBridge: com.dika.app.media.ClusterMusicBridge by lazy { mockk(relaxed = true) }
     private val splitPreferences: com.dika.app.split.SplitPreferences by lazy { mockk(relaxed = true) }
     private val splitSessionManager: com.dika.app.split.SplitSessionManager by lazy { mockk(relaxed = true) }
-    private val cloudOverWifiManager: com.dika.app.data.autoservice.CloudOverWifiManager by lazy { mockk(relaxed = true) }
     private val vehicleWriteLogDao: com.dika.app.data.local.dao.VehicleWriteLogDao by lazy { mockk(relaxed = true) }
     private val fidPushChannel: com.dika.app.data.push.FidPushChannel by lazy { mockk(relaxed = true) }
 
@@ -381,7 +380,6 @@ class SettingsViewModelTest {
                 mockk(relaxed = true),
                 kotlinx.coroutines.test.TestScope(),
             ),
-            cloudOverWifiManager = cloudOverWifiManager,
             fidCatalogManager = mockk(relaxed = true),
             ruleDao = ruleDao,
             automationEngine = automationEngine,
@@ -1433,7 +1431,6 @@ class SettingsViewModelTest {
         )
         every { blindSpotController.dumpLines() } returns listOf("blind line")
         every { clusterMusicBridge.dumpLines() } returns listOf("music line")
-        coEvery { cloudOverWifiManager.dumpLine() } returns "cloud_over_wifi: fixed"
         coEvery { fidPushChannel.diagnosticsSnapshot() } returns listOf("push line")
         coEvery { vehicleWriteLogDao.getLatest(any()) } returns listOf(
             com.dika.app.data.local.entity.VehicleWriteLogEntity(

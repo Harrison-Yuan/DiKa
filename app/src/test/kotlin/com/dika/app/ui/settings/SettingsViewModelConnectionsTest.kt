@@ -266,7 +266,6 @@ class SettingsViewModelConnectionsTest {
                 mockk(relaxed = true),
                 kotlinx.coroutines.test.TestScope(),
             ),
-            cloudOverWifiManager = mockk(relaxed = true),
             fidCatalogManager = mockk(relaxed = true),
             ruleDao = ruleDao,
             automationEngine = mockk(relaxed = true),

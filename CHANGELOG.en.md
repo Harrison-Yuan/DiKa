@@ -8,6 +8,9 @@ Full releases with APK builds: <https://github.com/Harrison-Yuan/DiKa/releases>.
 
 ## [Unreleased]
 
+### Removed
+- Removed "BYD cloud over Wi-Fi": it required a Chinese VPN for cars on the new BYD servers and is not usable in China. The setting, help and status strings, `CloudOverWifiManager`, its ADB command allowlist, diagnostic dump line, strings and tests are gone; `AdbOnDeviceClient` now only allows the fixed commands needed by the write barrier.
+
 ## [1.2.3] - 2026-12-22
 
 ### Fixed

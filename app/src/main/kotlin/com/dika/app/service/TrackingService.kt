@@ -119,7 +119,6 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var adbOnDeviceClient: com.dika.app.data.autoservice.AdbOnDeviceClient
     @Inject lateinit var adbRestoreManager: com.dika.app.data.autoservice.AdbRestoreManager
     @Inject lateinit var adbRestoreSystem: com.dika.app.data.autoservice.AdbRestoreSystem
-    @Inject lateinit var cloudOverWifiManager: com.dika.app.data.autoservice.CloudOverWifiManager
     @Inject lateinit var adbVerdictMonitor: com.dika.app.data.autoservice.AdbVerdictMonitor
     @Inject lateinit var webhookTelemetryClient: WebhookTelemetryClient
     @Inject lateinit var lastSessionRepository: com.dika.app.data.repository.LastSessionRepository
@@ -2089,8 +2088,6 @@ class TrackingService : Service(), LocationListener {
             } catch (e: Exception) {
                 Log.w(TAG, "ADB appop grant failed: ${e.message}")
             }
-            // Cloud over Wi-Fi (#310): the manager gates itself on its toggle.
-            cloudOverWifiManager.requestAttempt("service_start")
         }
         cameraStateMonitor.start()
         serviceScope.launch {
@@ -2155,7 +2152,6 @@ class TrackingService : Service(), LocationListener {
                     runCatching { adbRestoreManager.attemptIfNeeded("wifi_validated") }
                         .onFailure { Log.w(TAG, "ADB restore on validated wifi failed: ${it.message}") }
                 }
-                cloudOverWifiManager.onWifiValidated()
             }
 
             override fun onLost(network: Network) {

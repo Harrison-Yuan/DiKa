@@ -14,7 +14,6 @@ data_source: ENERGYDATA
 battery_capacity: raw="72,9" parsed=72.9
 webhook_enabled: true url_set=true send_location=false
 adb_restore=false/Unsupported trigger=none retries=0 write_secure_settings=false
-cloud_over_wifi: fixed
 adb_verdict: (none)
 daemon_ever_alive: true
 post_restore: pending=false ts=-

@@ -71,29 +71,20 @@ class AdbOnDeviceClientTest {
     }
 
     @Test
-    fun `exec lets the cloud-over-wifi commands through and nothing around them`() = runTest {
+    fun `exec refuses everything outside the write barrier allowlist`() = runTest {
         val fake = FakeProtocol()
         val client = newClient(fake)
         client.connect()
-        val allowed = listOf(
+        val refused = listOf(
             "getprop persist.sys.byd.apn_type",
             "getprop gsm.sim.operator.iso-country",
+            "getprop ro.serialno",
             "service call cloudmanager 7",
             "service call cloudmanager 1 i32 4",
-            "service call cloudmanager 1 i32 -5",
-            "am broadcast --user 0 -a com.byd.action.RADIO_CONFIG -p com.android.phone -f 0x01000000 " +
-                "--es opt_name set_default_data --es apn_type triple_apn",
-        )
-        allowed.forEach { client.exec(it) }
-        assertEquals(allowed, fake.execCalls)
-
-        val refused = listOf(
-            "getprop persist.sys.byd.apn_type; reboot",
-            "getprop ro.serialno",
             "service call cloudmanager 1 i32 3",
             "service call cloudmanager 2",
             "am broadcast --user 0 -a com.byd.action.RADIO_CONFIG -p com.android.phone -f 0x01000000 " +
-                "--es opt_name set_default_data --es apn_type triple_apn; reboot",
+                "--es opt_name set_default_data --es apn_type triple_apn",
         )
         refused.forEach { cmd ->
             try {
@@ -103,7 +94,7 @@ class AdbOnDeviceClientTest {
                 assertTrue(e.message!!.contains("write barrier"))
             }
         }
-        assertEquals(allowed, fake.execCalls)
+        assertEquals(emptyList<String>(), fake.execCalls)
     }
 
     @Test

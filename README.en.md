@@ -71,7 +71,6 @@ The limits are the same for automation, the voice agent and quick voice commands
 | "Restore ADB after a reboot" | after a reboot the app turns on ADB debugging, wireless debugging and its own accessibility service, which presses the wireless debugging permission window | turn the toggle off: wireless debugging turns off. Regular ADB debugging and the accessibility service stay on |
 | "Steering wheel volume knob" | pressing the knob pauses the music | turn the toggle off |
 | "Don't change the time zone from the network" | the car stops changing the time zone by itself | turn the toggle off |
-| "BYD cloud over Wi-Fi" | the car's settings for the link to the BYD cloud | turn the toggle off, the previous settings come back |
 | The "Car interface language" button (UI7 only) | the firmware itself changes the language. For some owners, auto-parking stops working in Russian | switch back to English with the same button |
 
 **What cannot be undone.** Erased module fault codes. That is why erasing is manual only, only in P, no later than 10 minutes after a scan, and through a confirmation window. Details in [Diagnostics: Module Faults](#diagnostics-module-faults). And one system setting: on cars where projection to cluster works only in "Extended" mode, the window-mode setting stays on even after projection to cluster is turned off, and the app cannot turn it off.
@@ -1204,8 +1203,6 @@ In **Settings** you can change:
 **Settings → Status & Monitor → Car system** has items that change the car's own behavior, not the app's.
 
 **Steering wheel volume knob.** A toggle that makes a press pause and resume playback instead of switching the audio source. Needed after a firmware update that made the press switch the source. Off by default.
-
-**BYD cloud over Wi-Fi.** Connects the car to the BYD cloud over Wi-Fi, so the BYD phone app sees the car, over-the-air updates arrive and the NFC key works. Cars on the new BYD servers need a Chinese VPN: the server only lets in connections from a Chinese address. A VPN on the router the car connects to is best, because it does not depend on the head unit. The other option is a VPN app on the head unit itself, it works only while the head unit is on. Needs ADB. If the car has its own mobile data, the setting changes nothing; switching it off returns the previous connection settings.
 
 **Don't change the time zone from the network.** For cars near a border, where the time zone keeps resetting to Beijing time. First pick the right time zone in the car settings, then turn on the toggle: the app turns off the system's automatic time zone from the network. Off by default. When the toggle is turned off, the previous value of the system setting comes back.
 

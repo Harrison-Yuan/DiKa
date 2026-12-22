@@ -69,7 +69,6 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
     private val splitSessionManager: com.dika.app.split.SplitSessionManager,
     private val splitJournal: com.dika.app.split.SplitJournal,
     private val adbRestoreManager: com.dika.app.data.autoservice.AdbRestoreManager,
-    private val cloudOverWifiManager: com.dika.app.data.autoservice.CloudOverWifiManager,
     private val fidCatalogManager: com.dika.app.data.nativestack.FidCatalogManager,
     private val ruleDao: com.dika.app.data.local.dao.RuleDao,
     private val automationEngine: com.dika.app.data.automation.AutomationEngine,
@@ -365,7 +364,6 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                         "trigger=${adbRestoreManager.lastTrigger} retries=${adbRestoreManager.retryCount} " +
                         "write_secure_settings=$secureSettingsGranted"
                 )
-                appendLine(cloudOverWifiManager.dumpLine())
                 appendLine("adb_verdict: ${adbVerdictMonitor.verdict.value ?: "(none)"}")
                 appendLine("daemon_ever_alive: ${helperBootstrap.daemonEverAlive()}")
                 appendLine(com.dika.app.data.backup.PostRestoreCheck.dumpLine(appContext))
