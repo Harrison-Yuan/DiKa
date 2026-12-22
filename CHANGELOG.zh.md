@@ -10,6 +10,8 @@ DiKa 的所有重要变更都记录在这里。
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-22
+
 ### 变更
 - 发布与构建工程化：依赖版本集中到 Version Catalog，开启 Gradle 并行/构建缓存/配置缓存；CI 与发版流程共用一套检查（架构规则、全量单测、Lint、detekt、覆盖率门槛 ≥73%、Roborazzi 截图对比），打 tag 发布前先过门禁；新增 Renovate 依赖升级与依赖 SHA-256 校验。
 - `targetSdk` 升到 34，共享存储统一为 All files access 单一模型：Android 10 继续使用清单里的 legacy 标记，Android 11+ 由助手守护进程自动授予 `MANAGE_EXTERNAL_STORAGE`，设置页在未授予时提供入口；Download 导出、energydata 行程读取和 U 盘导出路径不变。补齐 Android 12+ 蓝牙权限、包可见性查询、动态广播标记与前台服务 location 类型。

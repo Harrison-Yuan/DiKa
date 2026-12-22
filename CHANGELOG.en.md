@@ -8,6 +8,8 @@ Full releases with APK builds: <https://github.com/Harrison-Yuan/DiKa/releases>.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-22
+
 ### Changed
 - Release and build engineering: dependency versions now live in a Version Catalog, Gradle parallel/build-cache/configuration-cache are on; CI and the release pipeline share one gate (architecture rules, full unit tests, Lint, detekt, coverage gate ≥73%, Roborazzi screenshot verification) that runs before any tagged release publishes; Renovate keeps dependencies current and Gradle dependency verification pins artifact SHA-256 digests.
 - `targetSdk` is 34 and shared storage uses one model, All files access: Android 10 keeps the manifest legacy flag while Android 11+ gets `MANAGE_EXTERNAL_STORAGE` self-granted by the helper daemon, with a Settings fallback when it is missing; the Download exports, energydata trip import and USB log export paths stay the same. Added the Android 12+ Bluetooth permission, package-visibility queries, dynamic-receiver flags and the location foreground-service type.
@@ -450,7 +452,8 @@ From this version DiKa ships under its own brand: the version number restarts at
 - Maneuver arrow on HUD and cluster: clears properly after passing a turn and no longer disappears while stopped when the navigator is quiet (#294, #301).
 - Floating widget on cars where the cluster and projection displays run as separate apps (Leopard 8, DiLink 5.1): their background windows are no longer treated as foreground app switches on the center screen (#303).
 
-[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/Harrison-Yuan/DiKa/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/Harrison-Yuan/DiKa/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Harrison-Yuan/DiKa/releases/tag/v1.0.0
 [5.1.0]: https://github.com/Harrison-Yuan/DiKa/releases/tag/v5.1.0
