@@ -166,9 +166,6 @@
     <string name="settings_voice_wake_word_model_missing">本机型还未安装唤醒词模型，暂时只能用按键。</string>
     <string name="settings_voice_wake_word_hits">已响应 %1$d 次唤醒。误唤醒明显偏多时，请改一个更长的词。</string>
     <string name="settings_voice_wake_word_phrase_title">唤醒词</string>
-    <string name="settings_voice_wake_word_confirm_title">用唤醒词叫醒 DiKa？</string>
-    <string name="settings_voice_wake_word_confirm_body">DiKa 会在运行期间一直听麦克风，并在这段时间内关闭原车语音助手，避免两个助手同时回答。退出 DiKa 后原车语音助手自动恢复。诊断日志会记录唤醒次数，不记录语音内容。</string>
-    <string name="settings_voice_wake_word_confirm_button">开启</string>
     <string name="settings_widget_opacity_label">不透明度</string>
     <string name="settings_widget_scale_label">大小</string>
     <string name="settings_widget_tap_section_header">点击小组件</string>

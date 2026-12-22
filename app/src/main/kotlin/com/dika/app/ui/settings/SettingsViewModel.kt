@@ -266,8 +266,6 @@ data class SettingsUiState(
     val wakeWordHits: Int = 0,
     /** True when the KWS model is in the build; without it the switch has nothing to run. */
     val wakeWordModelReady: Boolean = false,
-    /** The warning shown before [wakeWordEnabled] is switched on: it holds the stock assistant down. */
-    val showWakeWordDialog: Boolean = false,
     // Voice agent (Phase 1, hidden)
     val modelTestResult: String? = null,
     val modelTestRunning: Boolean = false,
@@ -839,27 +837,10 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     }
 
     /**
-     * The wake word switch. On is the change the driver must see coming: while DiKa listens it holds the
-     * stock assistant down, so one wake word gets one answer. Off applies at once and needs no warning —
-     * it gives the assistant back.
-     */
-    fun toggleWakeWord(enabled: Boolean) {
-        if (enabled) _uiState.update { it.copy(showWakeWordDialog = true) } else setWakeWordEnabled(false)
-    }
-
-    fun confirmWakeWord() {
-        _uiState.update { it.copy(showWakeWordDialog = false) }
-        setWakeWordEnabled(true)
-    }
-
-    fun dismissWakeWordDialog() {
-        _uiState.update { it.copy(showWakeWordDialog = false) }
-    }
-
-    /**
      * Writes the shared "voice" config store. The wake loop re-reads it for every audio frame, so a
      * switch flipped here ends the current stream within ~100 ms instead of whenever that stream
-     * happens to end.
+     * happens to end. The switch row's description already carries the "holds the stock assistant
+     * down while listening" notice, so the toggle applies immediately with no confirm dialog.
      */
     fun setWakeWordEnabled(enabled: Boolean) {
         _uiState.update { it.copy(wakeWordEnabled = enabled) }

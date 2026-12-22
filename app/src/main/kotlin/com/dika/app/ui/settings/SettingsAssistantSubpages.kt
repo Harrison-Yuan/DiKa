@@ -840,7 +840,7 @@ private fun WakeWordCard(state: SettingsUiState, viewModel: SettingsViewModel) {
                 traceId = "voice_wake_word",
                 description = stringResource(R.string.settings_voice_wake_word_description),
                 checked = state.wakeWordEnabled,
-                onCheckedChange = { viewModel.toggleWakeWord(it) },
+                onCheckedChange = { viewModel.setWakeWordEnabled(it) },
             )
             if (!state.wakeWordModelReady) {
                 SettingHint(stringResource(R.string.settings_voice_wake_word_model_missing))
@@ -873,37 +873,6 @@ private fun WakeWordCard(state: SettingsUiState, viewModel: SettingsViewModel) {
                 }
             }
         }
-    }
-    if (state.showWakeWordDialog) {
-        AppAlertDialog(
-            onDismissRequest = { viewModel.dismissWakeWordDialog() },
-            containerColor = colors.cardSurface,
-            title = {
-                Text(stringResource(R.string.settings_voice_wake_word_confirm_title), color = colors.textPrimary)
-            },
-            text = {
-                Text(
-                    stringResource(R.string.settings_voice_wake_word_confirm_body),
-                    color = colors.textSecondary,
-                    fontSize = 14.sp,
-                    lineHeight = 19.sp,
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { viewModel.confirmWakeWord() }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.settings_voice_wake_word_confirm_button), color = colors.brand)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { viewModel.dismissWakeWordDialog() },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.settings_cancel_button), color = colors.textSecondary)
-                }
-            },
-        )
     }
 }
 

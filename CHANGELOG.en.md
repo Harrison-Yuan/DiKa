@@ -24,6 +24,7 @@ Full releases with APK builds: <https://github.com/Harrison-Yuan/DiKa/releases>.
   - Engineering entries (FID dump, window method channel toggle, voice journal and "Test & debug") are shown on debug / `-test` builds only.
   - Backup and preset entries are clearly separated: "Full backup / Restore from backup" and "Share preset / Apply shared preset", with a hint explaining the difference.
   - The update row no longer repeats the version already shown in About.
+- The wake word switch no longer opens a confirm dialog: flipping it applies at once, while the "holds the built-in assistant off while listening" note stays in the row description.
 
 ## [1.2.3] - 2026-12-22
 
