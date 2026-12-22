@@ -10,7 +10,10 @@ DiKa 的所有重要变更都记录在这里。
 
 ## [Unreleased]
 
-## [1.2.0] - 2026-12-22
+## [1.2.1] - 2026-12-22
+
+### 修复
+- 依赖校验补偿：插件标记 POM 同时信任 Maven Central 与 Gradle Plugin Portal 的两种内容，并补全 `.module` 文件校验，修复全新 CI 环境下的依赖校验失败（v1.2.0 tag 未产出 Release）。
 
 ### 变更
 - 发布与构建工程化：依赖版本集中到 Version Catalog，开启 Gradle 并行/构建缓存/配置缓存；CI 与发版流程共用一套检查（架构规则、全量单测、Lint、detekt、覆盖率门槛 ≥73%、Roborazzi 截图对比），打 tag 发布前先过门禁；新增 Renovate 依赖升级与依赖 SHA-256 校验。

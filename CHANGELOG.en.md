@@ -8,7 +8,10 @@ Full releases with APK builds: <https://github.com/Harrison-Yuan/DiKa/releases>.
 
 ## [Unreleased]
 
-## [1.2.0] - 2026-12-22
+## [1.2.1] - 2026-12-22
+
+### Fixed
+- Dependency verification fix-up: plugin marker POMs now trust both the Maven Central and Gradle Plugin Portal variants and the missing `.module` files are pinned, fixing dependency verification on a fresh CI environment (the v1.2.0 tag did not publish a Release).
 
 ### Changed
 - Release and build engineering: dependency versions now live in a Version Catalog, Gradle parallel/build-cache/configuration-cache are on; CI and the release pipeline share one gate (architecture rules, full unit tests, Lint, detekt, coverage gate ≥73%, Roborazzi screenshot verification) that runs before any tagged release publishes; Renovate keeps dependencies current and Gradle dependency verification pins artifact SHA-256 digests.
@@ -452,7 +455,8 @@ From this version DiKa ships under its own brand: the version number restarts at
 - Maneuver arrow on HUD and cluster: clears properly after passing a turn and no longer disappears while stopped when the navigator is quiet (#294, #301).
 - Floating widget on cars where the cluster and projection displays run as separate apps (Leopard 8, DiLink 5.1): their background windows are no longer treated as foreground app switches on the center screen (#303).
 
-[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/Harrison-Yuan/DiKa/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/Harrison-Yuan/DiKa/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Harrison-Yuan/DiKa/releases/tag/v1.0.0
