@@ -120,7 +120,7 @@
     <string name="settings_webhook_invalid_url">URL 无效</string>
     <string name="settings_openrouter_model_selected">模型：%1$s</string>
     <string name="settings_openrouter_model_pick">选择模型</string>
-    <string name="settings_openrouter_model_title">OpenRouter 模型</string>
+    <string name="settings_openrouter_model_title">DeepSeek 模型</string>
     <string name="settings_model_caption_fast">快速，默认</string>
     <string name="settings_model_caption_smart">更聪明</string>
 
@@ -714,7 +714,7 @@
     <string name="settings_backup_part_settings">车辆和应用设置</string>
     <string name="settings_backup_part_settings_desc">设置、电价、自动化、地点、小组件、语音</string>
     <string name="settings_backup_part_keys">密钥和令牌</string>
-    <string name="settings_backup_part_keys_desc">OpenRouter、Webhook。如果要把文件交给他人，请取消勾选。</string>
+    <string name="settings_backup_part_keys_desc">DeepSeek、Webhook。如果要把文件交给他人，请取消勾选。</string>
     <string name="settings_backup_part_absent">备份中没有</string>
     <string name="backup_error_newer_archive">备份由更新版本的应用创建（架构 %1$d，当前 %2$d）。请先更新应用再恢复。</string>
     <string name="backup_error_not_dika_db">备份中的数据库文件不是 DiKa 数据库</string>
@@ -1234,7 +1234,7 @@
     <string name="settings_conn_model_label">模型 (id)</string>
     <string name="settings_conn_check">检查</string>
     <string name="settings_conn_checking">检查中…</string>
-    <string name="settings_conn_openrouter_hint">OpenRouter 密钥同时用于在线语音和网页搜索。</string>
+    <string name="settings_conn_openrouter_hint">DeepSeek 密钥用于助手对话，激活时会自动填入默认模型。</string>
     <string name="settings_custom_hint">任何兼容 OpenAI 的 API。上方预设会填入地址和模型，密钥需自备。</string>
     <string name="settings_custom_extra_json_label">附加请求参数 (JSON)</string>
     <string name="settings_custom_extra_json_hint">会加入发送到该服务器的每个请求，例如 {\"thinking\": false} 可关闭推理</string>
@@ -1242,9 +1242,9 @@
     <string name="settings_custom_list_models">模型列表</string>
     <string name="settings_error_dns">服务器不可达：车机网络无法解析该地址 (DNS)</string>
     <string name="settings_error_timeout">服务器未在规定时间内响应</string>
-    <string name="settings_preset_hint_cloudflare">将地址中的 ACCOUNT_ID 替换为 Cloudflare 控制台中的账户 ID。免费约每天 450 次请求（glm-4.7-flash）。</string>
     <string name="settings_preset_hint_kimi">每天 1000 次免费请求。</string>
-    <string name="settings_preset_hint_deepseek">按量付费，北京时间 00:30–08:30 五折。</string>
+    <string name="settings_preset_hint_qwen">阿里云百炼平台，按量付费，可在控制台查看余额和用量。</string>
+    <string name="settings_preset_hint_glm">智谱开放平台，按量付费，可在控制台查看余额和用量。</string>
     <string name="settings_model_primary">主模型</string>
     <string name="settings_model_fallback">备用模型</string>
     <string name="settings_model_none">无</string>
@@ -1992,7 +1992,7 @@
     <string name="setup_step_connection">连接方式</string>
     <string name="setup_step_voice">语音</string>
     <string name="setup_step_button">按键</string>
-    <string name="setup_key_q_openrouter">OpenRouter 密钥</string>
+    <string name="setup_key_q_openrouter">DeepSeek 密钥</string>
     <string name="setup_btn_q">方向盘按键</string>
     <string name="setup_btn_hint">用此按键唤醒助手。</string>
     <string name="setup_mode_offline_badge">无需联网</string>

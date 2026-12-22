@@ -3,11 +3,11 @@
 # against a REAL model and prints a per-case verdict. Costs tokens; run it by hand before a
 # release, never in CI.
 #
-#   OPENROUTER_API_KEY=sk-or-... ./scripts/agent-eval.sh
-#   OPENROUTER_API_KEY=sk-or-... AGENT_EVAL_MODEL=openai/gpt-5-mini ./scripts/agent-eval.sh
-#   AGENT_EVAL_MODEL=google/gemini-3.5-flash-lite,google/gemini-3.8-flash  (several: speed side by side)
+#   DEEPSEEK_API_KEY=sk-... ./scripts/agent-eval.sh
+#   DEEPSEEK_API_KEY=sk-... AGENT_EVAL_MODEL=deepseek-reasoner ./scripts/agent-eval.sh
+#   AGENT_EVAL_MODEL=deepseek-chat,deepseek-reasoner  (several: speed side by side)
 #
-# Each case is sent the way the app sends it (streaming, the app's OpenRouter extras), and the
+# Each case is sent the way the app sends it (streaming to DeepSeek), and the
 # printout gives the wait: for a tool call the whole round, for a spoken reply the first word.
 #
 # The test runs only when this script starts it (AGENT_EVAL=1 below): a normal ./gradlew test
@@ -16,8 +16,8 @@
 # AgentEvalOfflineTest and needs no key.
 set -euo pipefail
 
-if [ -z "${OPENROUTER_API_KEY:-}" ]; then
-  echo "OPENROUTER_API_KEY is not set: nothing to run (the eval talks to a real model)." >&2
+if [ -z "${DEEPSEEK_API_KEY:-}" ]; then
+  echo "DEEPSEEK_API_KEY is not set: nothing to run (the eval talks to a real model)." >&2
   exit 1
 fi
 

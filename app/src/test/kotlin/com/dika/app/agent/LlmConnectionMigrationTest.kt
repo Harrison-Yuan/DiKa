@@ -235,6 +235,29 @@ class LlmConnectionMigrationTest {
     }
 
     @Test
+    fun `stale openrouter key and model are cleared so the built-in slot asks for a DeepSeek key`() = runTest {
+        dao.map[SettingsRepository.KEY_OPENROUTER_API_KEY] = "sk-or-v1-old"
+        dao.map[SettingsRepository.KEY_OPENROUTER_MODEL] = "google/gemini-3.5-flash-lite"
+
+        migration.run()
+
+        assertEquals("", settings.getString(SettingsRepository.KEY_OPENROUTER_API_KEY, ""))
+        assertEquals("", settings.getString(SettingsRepository.KEY_OPENROUTER_MODEL, ""))
+        assertEquals(null, resolver.get(LlmConnectionResolver.ID_OPENROUTER))
+    }
+
+    @Test
+    fun `a DeepSeek key in the built-in slot is left untouched`() = runTest {
+        dao.map[SettingsRepository.KEY_OPENROUTER_API_KEY] = "sk-deepseek-key"
+        dao.map[SettingsRepository.KEY_OPENROUTER_MODEL] = "deepseek-chat"
+        val before = dao.map.toMap()
+
+        migration.run()
+
+        assertEquals(before, dao.map.toMap())
+    }
+
+    @Test
     fun `no google leftovers and no zai data write nothing`() = runTest {
         dao.map[SettingsRepository.KEY_OPENROUTER_API_KEY] = "or-key"
         dao.map[SettingsRepository.KEY_OPENROUTER_MODEL] = "or-model"

@@ -30,12 +30,12 @@ class LlmConnectionResolverTest {
     fun `openrouter configured when key and model set`() = runTest {
         stub(
             SettingsRepository.KEY_OPENROUTER_API_KEY to "sk-or-1",
-            SettingsRepository.KEY_OPENROUTER_MODEL to "z-ai/glm-4.6",
+            SettingsRepository.KEY_OPENROUTER_MODEL to "deepseek-chat",
         )
         val c = resolver.get(LlmConnectionResolver.ID_OPENROUTER)!!
-        assertEquals("OpenRouter", c.label)
-        assertEquals("https://openrouter.ai/api/v1", c.baseUrl)
-        assertEquals("z-ai/glm-4.6", c.model)
+        assertEquals("DeepSeek", c.label)
+        assertEquals("https://api.deepseek.com/v1", c.baseUrl)
+        assertEquals("deepseek-chat", c.model)
     }
 
     @Test

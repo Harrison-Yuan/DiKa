@@ -14,6 +14,7 @@ Full releases with APK builds: <https://github.com/Harrison-Yuan/DiKa/releases>.
 - Removed agent web search, which only worked when the primary connection was OpenRouter (the `web_search` tool, status card and hint strings).
 
 ### Changed
+- The built-in assistant connection moved from OpenRouter to DeepSeek (directly reachable in China): default URL `https://api.deepseek.com/v1`, default model `deepseek-chat`, with `deepseek-chat` and `deepseek-reasoner` pinned at the top of the model picker; the connection presets are now Kimi, Qwen (Tongyi Qianwen) and Zhipu GLM. OpenRouter-only request extras and the prompt cache breakpoint are gone (DeepSeek caches prefixes automatically). A startup migration clears old `sk-or-` keys and OpenRouter model ids, so a DeepSeek key has to be entered after upgrading.
 - Settings medium-confidence cleanup:
   - The Assistant rail item opens the Assistant tab directly; the pointer page is gone.
   - Engineering entries (FID dump, window method channel toggle, voice journal and "Test & debug") are shown on debug / `-test` builds only.

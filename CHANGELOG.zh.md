@@ -16,6 +16,7 @@ DiKa 的所有重要变更都记录在这里。
 - 移除仅主连接为 OpenRouter 时可用的智能体网络搜索（`web_search` 工具、联网状态卡与提示文案）。
 
 ### 变更
+- 内置助手连接由 OpenRouter 改为 DeepSeek（国内可直连）：默认地址 `https://api.deepseek.com/v1`、默认模型 `deepseek-chat`，模型选择器置顶 `deepseek-chat` 与 `deepseek-reasoner`；连接页的预设改为 Kimi、通义千问、智谱 GLM。OpenRouter 专属的请求附加参数和提示缓存断点已移除（DeepSeek 自动缓存前缀）。启动迁移会清除旧的 `sk-or-` 密钥和 OpenRouter 模型 id，升级后需重新填写 DeepSeek 密钥。
 - 设置页中置信度清理：
   - 助手分区不再显示跳转指针页，侧栏点击直接打开助手页。
   - FID 转储、车窗方法级通道开关、语音日志与「测试与调试」等工程入口仅在 debug / `-test` 构建显示。

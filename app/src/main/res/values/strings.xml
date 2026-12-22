@@ -194,7 +194,7 @@
     <string name="settings_webhook_invalid_url">Неверный URL</string>
     <string name="settings_openrouter_model_selected">Модель: %1$s</string>
     <string name="settings_openrouter_model_pick">Выбрать модель</string>
-    <string name="settings_openrouter_model_title">Модель OpenRouter</string>
+    <string name="settings_openrouter_model_title">Модель DeepSeek</string>
     <string name="settings_model_caption_fast">быстрый, по умолчанию</string>
     <string name="settings_model_caption_smart">поумнее</string>
 
@@ -797,7 +797,7 @@
     <string name="settings_backup_part_settings">Настройки машины и приложения</string>
     <string name="settings_backup_part_settings_desc">Настройки, тарифы, автоматизации, места, виджет, голос</string>
     <string name="settings_backup_part_keys">Ключи и токены</string>
-    <string name="settings_backup_part_keys_desc">OpenRouter, вебхук. Снимите, если отдаёте файл другому человеку.</string>
+    <string name="settings_backup_part_keys_desc">DeepSeek, вебхук. Снимите, если отдаёте файл другому человеку.</string>
     <string name="settings_backup_part_absent">В архиве нет</string>
     <string name="backup_error_newer_archive">Бэкап создан более новой версией приложения (схема %1$d, текущая %2$d). Обновите приложение перед восстановлением.</string>
     <string name="backup_error_not_dika_db">Файл базы данных в бэкапе не является базой DiKa</string>
@@ -1270,7 +1270,7 @@
     <string name="settings_conn_model_label">Модель (id)</string>
     <string name="settings_conn_check">Проверить</string>
     <string name="settings_conn_checking">Проверяю…</string>
-    <string name="settings_conn_openrouter_hint">Ключ OpenRouter также включает онлайн-голос и поиск в интернете.</string>
+    <string name="settings_conn_openrouter_hint">Ключ DeepSeek используется для диалога с помощником; при сохранении подставляется модель по умолчанию.</string>
     <string name="settings_custom_hint">Любой OpenAI-совместимый API. Пресет выше подставит адрес и модель, ключ свой.</string>
     <string name="settings_custom_extra_json_label">Доп. параметры запроса (JSON)</string>
     <string name="settings_custom_extra_json_hint">Подмешиваются в каждый запрос к этому серверу, например {\"thinking\": false} чтобы выключить рассуждения</string>
@@ -1279,9 +1279,9 @@
     <string name="settings_custom_list_models">Список моделей</string>
     <string name="settings_error_dns">Сервер недоступен: интернет машины не видит этот адрес (DNS)</string>
     <string name="settings_error_timeout">Сервер не ответил за отведённое время</string>
-    <string name="settings_preset_hint_cloudflare">Замените ACCOUNT_ID в адресе на ID аккаунта из панели Cloudflare. Бесплатно около 450 запросов в день (glm-4.7-flash).</string>
     <string name="settings_preset_hint_kimi">1000 запросов в день бесплатно.</string>
-    <string name="settings_preset_hint_deepseek" formatted="false">Оплата по факту, скидка 50% с 00:30 до 08:30 по пекинскому времени.</string>
+    <string name="settings_preset_hint_qwen">Платформа Alibaba Cloud Bailian, оплата по факту; баланс и расход в консоли.</string>
+    <string name="settings_preset_hint_glm">Платформа Zhipu Open Platform, оплата по факту; баланс и расход в консоли.</string>
     <string name="settings_model_primary">Основная модель</string>
     <string name="settings_model_fallback">Резервная модель</string>
     <string name="settings_model_none">Нет</string>
@@ -2052,7 +2052,7 @@
     <string name="setup_step_connection">Подключение</string>
     <string name="setup_step_voice">Голос</string>
     <string name="setup_step_button">Кнопка</string>
-    <string name="setup_key_q_openrouter">Ключ OpenRouter</string>
+    <string name="setup_key_q_openrouter">Ключ DeepSeek</string>
     <string name="setup_btn_q">Кнопка на руле</string>
     <string name="setup_btn_hint">Этой кнопкой вы будете звать помощника.</string>
     <string name="setup_mode_offline_badge">без интернета</string>

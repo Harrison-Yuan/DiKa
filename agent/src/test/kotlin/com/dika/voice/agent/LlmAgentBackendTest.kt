@@ -115,35 +115,12 @@ class LlmAgentBackendTest {
         assertEquals(1, reply.toolCalls.size)
     }
 
-    // --- provider extras: reasoning/thinking off, usage in the stream ---
+    // --- provider extras: only the custom slot carries user-typed fields ---
 
     @Test
-    fun `providerExtras disables reasoning for openrouter`() {
-        val or = LlmAgentBackend.providerExtras(conn(LlmConnectionIds.ID_OPENROUTER), streaming = true)!!
-        assertEquals("minimal", or.getJSONObject("reasoning").getString("effort"))
-        assertTrue(or.getJSONObject("reasoning").getBoolean("exclude"))
-        assertTrue(or.getJSONObject("stream_options").getBoolean("include_usage"))
-    }
-
-    @Test
-    fun `cachesStaticPrefix is false for a custom connection`() {
-        val customConn = LlmConnection(
-            LlmConnectionIds.ID_CUSTOM,
-            "Своё",
-            "https://example.test/v1",
-            "k",
-            "custom-model",
-        )
-        assertFalse(LlmAgentBackend.cachesStaticPrefix(customConn))
-    }
-
-    // stream_options is only legal with stream=true — a non-streaming turn (askDetached, i.e.
-    // automations) would be rejected outright if it carried the field.
-    @Test
-    fun `providerExtras omits stream_options off the streaming path`() {
-        val or = LlmAgentBackend.providerExtras(conn(LlmConnectionIds.ID_OPENROUTER), streaming = false)!!
-        assertEquals("minimal", or.getJSONObject("reasoning").getString("effort"))
-        assertFalse(or.has("stream_options"))
+    fun `providerExtras sends nothing for the built-in connection`() {
+        assertNull(LlmAgentBackend.providerExtras(conn(LlmConnectionIds.ID_OPENROUTER), streaming = true))
+        assertNull(LlmAgentBackend.providerExtras(conn(LlmConnectionIds.ID_OPENROUTER), streaming = false))
     }
 
     @Test
@@ -203,10 +180,10 @@ class LlmAgentBackendTest {
     }
 
     // A 400 on a request carrying extras is retried once WITHOUT them: an upstream that does
-    // not know "reasoning"/"thinking" must not silence the agent.
+    // not know "thinking" must not silence the agent.
     @Test
     fun `400 with extras retries the same connection plain`() = runTest {
-        coEvery { resolver.primary() } returns conn(LlmConnectionIds.ID_OPENROUTER)
+        coEvery { resolver.primary() } returns conn(LlmConnectionIds.ID_CUSTOM, extraJson = """{"thinking": false}""")
         coEvery { resolver.fallback() } returns null
         coEvery { client.chatRaw(any(), any(), any(), any(), any(), any()) } returnsMany listOf(
             Result.failure(LlmHttpException(400)),
@@ -215,7 +192,7 @@ class LlmAgentBackendTest {
         val r = backend.chat(listOf(AgentMessage.User("q")), null)
         assertEquals("привет", r.getOrThrow().content)
         coVerify(exactly = 1) {
-            client.chatRaw(any(), any(), any(), any(), any(), match<JSONObject> { it.has("reasoning") })
+            client.chatRaw(any(), any(), any(), any(), any(), match<JSONObject> { it.has("thinking") })
         }
         coVerify(exactly = 1) { client.chatRaw(any(), any(), any(), any(), any(), isNull()) }
     }
@@ -380,8 +357,8 @@ class LlmAgentBackendTest {
     }
 
     @Test
-    fun `400 on openrouter after the plain retry says the provider rejected the request`() = runTest {
-        coEvery { resolver.primary() } returns conn(LlmConnectionIds.ID_OPENROUTER)
+    fun `400 on custom after the plain retry says the provider rejected the request`() = runTest {
+        coEvery { resolver.primary() } returns conn(LlmConnectionIds.ID_CUSTOM, extraJson = """{"thinking": false}""")
         coEvery { resolver.fallback() } returns null
         coEvery { client.chatRaw(any(), any(), any(), any(), any(), any()) } returns
             Result.failure(LlmHttpException(400))

@@ -43,13 +43,13 @@ import com.dika.voice.core.AgentOutcome
 /**
  * Wave 6, live half: runs [AgentEvalCases] against a real model and prints a per-case verdict.
  *
- * Skipped unless AGENT_EVAL=1 and OPENROUTER_API_KEY are both set, so it never runs in CI or in
+ * Skipped unless AGENT_EVAL=1 and DEEPSEEK_API_KEY are both set, so it never runs in CI or in
  * a normal test run, even from a shell that has the key exported for other work.
  * Use scripts/agent-eval.sh, which sets AGENT_EVAL and documents the environment variables.
  */
 class AgentEvalLiveTest {
 
-    private val apiKey: String? = System.getenv("OPENROUTER_API_KEY")?.takeIf { it.isNotBlank() }
+    private val apiKey: String? = System.getenv("DEEPSEEK_API_KEY")?.takeIf { it.isNotBlank() }
     /** One model, or several separated by commas: each runs the whole set, timings side by side. */
     private val models: List<String> = System.getenv("AGENT_EVAL_MODEL")
         ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }
@@ -82,7 +82,7 @@ class AgentEvalLiveTest {
 
     @Test fun the_model_handles_the_eval_set() = runBlocking {
         assumeFalse("not started by scripts/agent-eval.sh — live eval skipped", System.getenv("AGENT_EVAL") != "1")
-        assumeFalse("OPENROUTER_API_KEY is not set — live eval skipped", apiKey == null)
+        assumeFalse("DEEPSEEK_API_KEY is not set — live eval skipped", apiKey == null)
         val schemas = tools().schemas()
         val belowBar = mutableListOf<String>()
         for (model in models) {
@@ -117,7 +117,7 @@ class AgentEvalLiveTest {
      */
     @Test fun the_model_handles_multi_turn_conversations_in_the_full_loop() = runBlocking {
         assumeFalse("not started by scripts/agent-eval.sh — live eval skipped", System.getenv("AGENT_EVAL") != "1")
-        assumeFalse("OPENROUTER_API_KEY is not set — live eval skipped", apiKey == null)
+        assumeFalse("DEEPSEEK_API_KEY is not set — live eval skipped", apiKey == null)
         val schemas = tools().schemas()
         val belowBar = mutableListOf<String>()
         for (model in models) {
@@ -186,16 +186,16 @@ class AgentEvalLiveTest {
             tools: JSONArray?,
             onDelta: ((String) -> Unit)?,
         ): Result<AgentReply> {
-            val conn = LlmConnection(LlmConnectionResolver.ID_OPENROUTER, "OpenRouter", OPENROUTER_BASE, apiKey, model)
-            val wire = LlmAgentBackend.toWire(messages, cacheStaticPrefix = LlmAgentBackend.cachesStaticPrefix(conn))
+            val conn = LlmConnection(LlmConnectionResolver.ID_OPENROUTER, "DeepSeek", DEEPSEEK_BASE, apiKey, model)
+            val wire = LlmAgentBackend.toWire(messages)
             val result = if (onDelta != null) {
                 client.chatStream(
-                    OPENROUTER_BASE, apiKey, model, wire, tools,
+                    DEEPSEEK_BASE, apiKey, model, wire, tools,
                     LlmAgentBackend.providerExtras(conn, streaming = true), onDelta,
                 )
             } else {
                 client.chatRaw(
-                    OPENROUTER_BASE, apiKey, model, wire, tools,
+                    DEEPSEEK_BASE, apiKey, model, wire, tools,
                     LlmAgentBackend.providerExtras(conn, streaming = false),
                 )
             }
@@ -226,17 +226,17 @@ class AgentEvalLiveTest {
 
     private class Reply(val message: JSONObject, val totalMs: Long, val firstDeltaMs: Long?)
 
-    /** One round exactly as the app sends it to OpenRouter: streaming, with the app's latency
-     *  extras (reasoning minimal, fastest provider), so the timings are the driver's wait. */
+    /** One round exactly as the app sends it to DeepSeek: streaming, so the timings are the
+     *  driver's wait. */
     private suspend fun ask(model: String, utterance: String, schemas: JSONArray): Reply {
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", AgentPrompts.systemRu))
             .put(JSONObject().put("role", "user").put("content", utterance))
-        val conn = LlmConnection(LlmConnectionResolver.ID_OPENROUTER, "OpenRouter", OPENROUTER_BASE, apiKey!!, model)
+        val conn = LlmConnection(LlmConnectionResolver.ID_OPENROUTER, "DeepSeek", DEEPSEEK_BASE, apiKey!!, model)
         val start = System.nanoTime()
         var firstDelta: Long? = null
         val message = client.chatStream(
-            OPENROUTER_BASE, conn.apiKey, model, messages, schemas,
+            DEEPSEEK_BASE, conn.apiKey, model, messages, schemas,
             LlmAgentBackend.providerExtras(conn, streaming = true),
         ) { if (firstDelta == null && it.isNotBlank()) firstDelta = (System.nanoTime() - start) / NANOS_PER_MS }
             .getOrElse { JSONObject().put("content", "ошибка запроса: ${it.message}") }
@@ -263,7 +263,7 @@ class AgentEvalLiveTest {
     }
 
     private companion object {
-        const val OPENROUTER_BASE = "https://openrouter.ai/api/v1"
+        const val DEEPSEEK_BASE = "https://api.deepseek.com/v1"
         const val CALL_TIMEOUT_S = 60L
         const val NANOS_PER_MS = 1_000_000L
         /** A weak model is expected to miss a few; a broken prompt misses many. */

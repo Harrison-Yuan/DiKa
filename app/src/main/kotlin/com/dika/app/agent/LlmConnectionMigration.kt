@@ -6,10 +6,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * One-time migration off the two retired connection slots (z.ai and Google direct): moves a saved
- * z.ai key into the custom connection slot when custom is not already fully configured, redirects
- * primary/fallback selectors away from both retired ids, and clears their legacy keys. Safe to run
- * on every startup (and after restoring an older backup, which restarts the process).
+ * One-time migration off retired connection setups: moves a saved z.ai key into the custom
+ * connection slot when custom is not already fully configured, redirects primary/fallback
+ * selectors away from the retired z.ai and Google-direct ids, clears their legacy keys, and drops
+ * an OpenRouter key/model left behind by the built-in slot that now points at DeepSeek. Safe to
+ * run on every startup (and after restoring an older backup, which restarts the process).
  */
 @Singleton
 class LlmConnectionMigration @Inject constructor(
@@ -21,10 +22,15 @@ class LlmConnectionMigration @Inject constructor(
         val googleModel = settingsRepository.getString(LEGACY_GOOGLE_MODEL, "")
         val primary = settingsRepository.getString(SettingsRepository.KEY_AGENT_PRIMARY_CONN, "")
         val fallback = settingsRepository.getString(SettingsRepository.KEY_AGENT_FALLBACK_CONN, "")
+        val openRouterKey = settingsRepository.getString(SettingsRepository.KEY_OPENROUTER_API_KEY, "")
+        // The built-in slot now points at DeepSeek: an OpenRouter key ("sk-or-...") and its model
+        // ids can never work there. Clearing them makes the UI ask for a DeepSeek key again, and
+        // saving that key fills the default model.
+        val staleOpenRouter = openRouterKey.startsWith(LEGACY_OPENROUTER_KEY_PREFIX)
         val zaiTouched = zaiKey.isNotBlank() || primary == LEGACY_ZAI_ID || fallback == LEGACY_ZAI_ID
         val googleTouched = googleKey.isNotBlank() || googleModel.isNotBlank() ||
             primary == LEGACY_GOOGLE_ID || fallback == LEGACY_GOOGLE_ID
-        if (!zaiTouched && !googleTouched) return
+        if (!zaiTouched && !googleTouched && !staleOpenRouter) return
 
         val migrateIntoCustom = zaiKey.isNotBlank() && !isCustomSlotConfigured()
         val updates = buildMap {
@@ -40,18 +46,23 @@ class LlmConnectionMigration @Inject constructor(
             if (fallback == LEGACY_ZAI_ID) put(SettingsRepository.KEY_AGENT_FALLBACK_CONN, zaiReplacement)
             if (zaiKey.isNotEmpty()) put(SettingsRepository.KEY_ZAI_API_KEY, "")
             // A retired primary/fallback selection is cleared, not rewritten: an empty primary falls
-            // back to OpenRouter in LlmConnectionResolver, which is the only path left that works here.
+            // back to the built-in slot in LlmConnectionResolver.
             if (primary == LEGACY_GOOGLE_ID) put(SettingsRepository.KEY_AGENT_PRIMARY_CONN, "")
             if (fallback == LEGACY_GOOGLE_ID) put(SettingsRepository.KEY_AGENT_FALLBACK_CONN, "")
             if (googleKey.isNotEmpty()) put(LEGACY_GOOGLE_API_KEY, "")
             if (googleModel.isNotEmpty()) put(LEGACY_GOOGLE_MODEL, "")
+            if (staleOpenRouter) {
+                put(SettingsRepository.KEY_OPENROUTER_API_KEY, "")
+                put(SettingsRepository.KEY_OPENROUTER_MODEL, "")
+            }
         }
         settingsRepository.setStrings(updates)
         val summary = when {
             migrateIntoCustom -> "migrated legacy z.ai connection into custom slot"
             zaiKey.isNotBlank() -> "cleared legacy z.ai key and selectors (custom slot already configured)"
             zaiTouched -> "cleared stale legacy z.ai selectors"
-            else -> "cleared retired Google-direct key, model and selectors"
+            googleTouched -> "cleared retired Google-direct key, model and selectors"
+            else -> "cleared legacy OpenRouter key and model (built-in slot now uses DeepSeek)"
         }
         Log.i(TAG, summary)
     }
@@ -71,6 +82,7 @@ class LlmConnectionMigration @Inject constructor(
          *  gone, so the literals live here only to wipe leftovers from an old install or backup. */
         private const val LEGACY_GOOGLE_API_KEY = "google_api_key"
         private const val LEGACY_GOOGLE_MODEL = "google_model"
+        private const val LEGACY_OPENROUTER_KEY_PREFIX = "sk-or-"
         const val ZAI_LABEL = "z.ai"
         const val ZAI_BASE_URL = "https://api.z.ai/api/paas/v4"
         const val ZAI_MODEL = "glm-4.7-flash"

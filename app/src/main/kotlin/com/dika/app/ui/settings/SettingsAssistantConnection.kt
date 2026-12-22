@@ -139,7 +139,7 @@ internal fun AssistantConnectionPage(
         val hasKey = state.openRouterApiKey.isNotBlank()
         val (checkText, checkColor) = connCheckSummary(state.connChecks[LlmConnectionResolver.ID_OPENROUTER])
         ConnectionSlotCard(
-            title = "OpenRouter",
+            title = "DeepSeek",
             statusText = if (hasKey) {
                 "${maskApiKey(state.openRouterApiKey)} · $checkText"
             } else {
@@ -276,7 +276,7 @@ internal fun AssistantConnectionPage(
     }
 }
 
-/** Opens on whichever connection the driver is already using; OpenRouter wins ties. */
+/** Opens on whichever connection the driver is already using; DeepSeek wins ties. */
 private fun defaultProvider(state: SettingsUiState): String = when {
     state.primaryConn == LlmConnectionResolver.ID_CUSTOM && state.customConfigured -> LlmConnectionResolver.ID_CUSTOM
     !state.openRouterConfigured && state.customConfigured -> LlmConnectionResolver.ID_CUSTOM
@@ -296,7 +296,7 @@ private fun ConnectionProviderChips(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         UnitChip(
-            label = "OpenRouter",
+            label = "DeepSeek",
             selected = providerId == LlmConnectionResolver.ID_OPENROUTER,
             onClick = { onSelectProvider(LlmConnectionResolver.ID_OPENROUTER) },
         )

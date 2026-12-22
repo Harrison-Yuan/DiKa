@@ -52,7 +52,7 @@ class KeyIntakeTest {
             LlmConnectionResolver.DEFAULT_OPENROUTER_MODEL,
             dao.map[SettingsRepository.KEY_OPENROUTER_MODEL],
         )
-        assertEquals("google/gemini-3.5-flash-lite", LlmConnectionResolver.DEFAULT_OPENROUTER_MODEL)
+        assertEquals("deepseek-chat", LlmConnectionResolver.DEFAULT_OPENROUTER_MODEL)
         assertEquals(CheckStatus.Ok(5000L), check.status(LlmConnectionResolver.ID_OPENROUTER))
     }
 

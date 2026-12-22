@@ -491,7 +491,7 @@ private fun AssistantSummaryTiles(
             LlmConnectionResolver.ID_CUSTOM -> state.customName.ifBlank {
                 stringResource(R.string.settings_conn_custom_title)
             }
-            else -> "OpenRouter"
+            else -> "DeepSeek"
         }
     } else {
         stringResource(R.string.settings_assistant_tile_offline)

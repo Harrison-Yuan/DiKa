@@ -13,13 +13,15 @@ data class LlmConnection(
 
 /** Connection ids and defaults shared by the resolver, the backend and the UI. */
 object LlmConnectionIds {
+    /** Legacy slot id kept so stored selectors/backups keep working; it now points at DeepSeek. */
     const val ID_OPENROUTER = "openrouter"
     const val ID_CUSTOM = "custom"
-    const val OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
-    /** Default for new users only: the Lite tier, cheapest and fastest of the current line,
-     *  which is what the voice path is tuned for. */
-    const val DEFAULT_OPENROUTER_MODEL = "google/gemini-3.5-flash-lite"
+    /** Domestic built-in endpoint (previously OpenRouter, which needed a VPN in China). */
+    const val OPENROUTER_BASE_URL = "https://api.deepseek.com/v1"
+
+    /** Default built-in model: DeepSeek's fast general chat model. */
+    const val DEFAULT_OPENROUTER_MODEL = "deepseek-chat"
 }
 
 /** Resolves the configured connection slots; implemented in the app over settings storage. */

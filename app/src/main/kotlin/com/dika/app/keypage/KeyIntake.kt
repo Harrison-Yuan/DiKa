@@ -69,7 +69,7 @@ class KeyIntake @Inject constructor(
             val model = savedModel.ifBlank { LlmConnectionResolver.DEFAULT_OPENROUTER_MODEL }
             val conn = LlmConnection(
                 id = LlmConnectionResolver.ID_OPENROUTER,
-                label = "OpenRouter",
+                label = "DeepSeek",
                 baseUrl = LlmConnectionResolver.OPENROUTER_BASE_URL,
                 apiKey = submission.key,
                 model = model,

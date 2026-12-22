@@ -51,10 +51,11 @@ import com.dika.app.ui.theme.ScaledDialogContent
 internal data class CustomPreset(val name: String, val baseUrl: String, val model: String, val hintRes: Int)
 
 internal val CUSTOM_PRESETS = listOf(
-    CustomPreset("Cloudflare", "https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1",
-        "@cf/zai-org/glm-4.7-flash", R.string.settings_preset_hint_cloudflare),
     CustomPreset("Kimi", "https://api.moonshot.cn/v1", "", R.string.settings_preset_hint_kimi),
-    CustomPreset("DeepSeek", "https://api.deepseek.com/v1", "deepseek-flash", R.string.settings_preset_hint_deepseek),
+    CustomPreset("通义千问", "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "qwen-plus", R.string.settings_preset_hint_qwen),
+    CustomPreset("智谱 GLM", "https://open.bigmodel.cn/api/paas/v4",
+        "glm-4.5-flash", R.string.settings_preset_hint_glm),
 )
 
 @Composable
@@ -65,7 +66,7 @@ internal fun ModelSelectionCard(state: SettingsUiState, viewModel: SettingsViewM
     val customTitle = stringResource(R.string.settings_conn_custom_title)
     val fallbackOptions = buildList {
         if (state.openRouterConfigured) {
-            add(LlmConnectionResolver.ID_OPENROUTER to "OpenRouter · ${state.openRouterModelName.ifBlank { state.openRouterModel }}")
+            add(LlmConnectionResolver.ID_OPENROUTER to "DeepSeek · ${state.openRouterModelName.ifBlank { state.openRouterModel }}")
         }
         if (state.customConfigured) {
             add(LlmConnectionResolver.ID_CUSTOM to "${state.customName.ifBlank { customTitle }} · ${state.customModel}")
@@ -239,15 +240,15 @@ internal fun CustomModelPickerDialog(
 }
 
 private const val RECOMMENDED_MODEL_FAST = LlmConnectionResolver.DEFAULT_OPENROUTER_MODEL
-private const val RECOMMENDED_MODEL_SMART = "google/gemini-4-hydrogen"
+private const val RECOMMENDED_MODEL_SMART = "deepseek-reasoner"
 private val PINNED_RECOMMENDED_MODEL_IDS = listOf(RECOMMENDED_MODEL_FAST, RECOMMENDED_MODEL_SMART)
 
-/** Moves the recommended OpenRouter models to the top in fixed order without duplicates. */
+/** Moves the recommended DeepSeek models to the top in fixed order without duplicates. */
 internal fun pinRecommendedModels(models: List<OpenRouterModel>): List<OpenRouterModel> {
     val byId = models.associateBy { it.id }
     val pinned = PINNED_RECOMMENDED_MODEL_IDS.mapNotNull { byId[it] }
     val pinnedIds = pinned.mapTo(HashSet(pinned.size)) { it.id }
-    // OpenRouter router models report a negative price (decided per request): last, not first.
+    // Models the endpoint reports no price for (negative) go last instead of before priced ones.
     val (priced, unpriced) = models.filterNot { it.id in pinnedIds }.partition { it.pricingPrompt >= 0.0 }
     return pinned + priced + unpriced
 }

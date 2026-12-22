@@ -32,7 +32,7 @@ class OpenRouterClient @Inject constructor(
 ) : LlmTransport {
     companion object {
         private const val TAG = "OpenRouterClient"
-        private const val BASE_URL = "https://openrouter.ai/api/v1"
+        private const val BASE_URL = "https://api.deepseek.com/v1"
         private val JSON_MEDIA = "application/json".toMediaType()
 
         /** Key the choice's finish_reason is carried under, inside the message the agent parses. */
@@ -91,9 +91,10 @@ class OpenRouterClient @Inject constructor(
                 val id = m.optString("id", "")
                 val name = m.optString("name", id)
                 val pricing = m.optJSONObject("pricing")
-                val promptPrice = pricing?.optString("prompt", "0")?.toDoubleOrNull() ?: 0.0
-                // pricing.prompt is $/token, convert to $/1M tokens
-                val pricePerMillion = promptPrice * 1_000_000
+                val promptPrice = pricing?.optString("prompt")?.toDoubleOrNull()
+                // pricing.prompt is $/token, convert to $/1M tokens. Endpoints that report no
+                // price (DeepSeek) get -1 so the picker shows a dash instead of a false FREE.
+                val pricePerMillion = promptPrice?.let { it * 1_000_000 } ?: -1.0
                 models.add(OpenRouterModel(id = id, name = name, pricingPrompt = pricePerMillion))
             }
 
@@ -106,7 +107,7 @@ class OpenRouterClient @Inject constructor(
         }
     }
 
-    /** Test seam: overrides the OpenRouter base URL. Production leaves it null. */
+    /** Test seam: overrides the built-in base URL. Production leaves it null. */
     internal var baseUrlForTest: String? = null
 
     /** Shared request body for [chatRaw] and [chatStream]. [extras] carries provider-specific
@@ -128,8 +129,7 @@ class OpenRouterClient @Inject constructor(
         extras?.keys()?.forEach { put(it, extras.get(it)) }
     }
 
-    /** POST [payload] to [baseUrl]/chat/completions with the OpenRouter headers; shared by
-     *  [chatRaw] and [chatStream]. */
+    /** POST [payload] to [baseUrl]/chat/completions; shared by [chatRaw] and [chatStream]. */
     private fun buildRequest(baseUrl: String, apiKey: String, payload: JSONObject): Request {
         val base = baseUrlForTest ?: baseUrl
         return Request.Builder()
@@ -143,7 +143,7 @@ class OpenRouterClient @Inject constructor(
 
     /**
      * Raw chat-completions call for the voice agent: full message history plus optional
-     * tool schemas, against any OpenAI-compatible [baseUrl] (OpenRouter or a custom
+     * tool schemas, against any OpenAI-compatible [baseUrl] (built-in DeepSeek or a custom
      * endpoint). Returns choices[0].message (content and/or tool_calls). Failures surface
      * as Result.failure — unlike [chat], the agent needs to voice the error.
      */

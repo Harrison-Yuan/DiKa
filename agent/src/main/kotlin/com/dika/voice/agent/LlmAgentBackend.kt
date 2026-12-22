@@ -10,7 +10,7 @@ import org.json.JSONObject
 class LlmError(val code: AgentErrorCode, cause: Throwable? = null) : Exception(code.name, cause)
 
 /**
- * OpenAI-compatible [AgentBackend] over configurable connections (OpenRouter /
+ * OpenAI-compatible [AgentBackend] over configurable connections (built-in DeepSeek /
  * custom). The primary connection is retried once on transient failures (timeout, 429,
  * 5xx); any remaining failure hands over to the fallback connection when one is set.
  * Both extra attempts are budgeted from the start of the turn ([RETRY_BUDGET_MS] /
@@ -48,19 +48,11 @@ class LlmAgentBackend(
         // requirement: a model or upstream that rejects them with 400 gets the plain request
         // once, so a field the provider does not know can never silence the agent.
         suspend fun attempt(conn: LlmConnection): Result<AgentReply> {
-            // The cache breakpoint is OpenRouter/Anthropic wire syntax; a custom endpoint gets
-            // the plain string content it understands. Gemini gets none either: there
-            // the breakpoint creates the cache synchronously inside the request (+1.3 s to the
-            // first token, measured 2026-09-25), the cache lives 5 minutes from that write, and a
-            // read saves only ~60 ms over no cache at all, so every turn after a pause paid the write.
-            val wire = toWire(messages, cacheStaticPrefix = cachesStaticPrefix(conn))
+            val wire = toWire(messages)
             val first = call(conn, wire, tools, guarded, withExtras = true)
             if (first.isSuccess || forwarded || !rejectedExtras(conn, first, guarded != null)) return first
             Log.w(TAG, "provider ${conn.id} rejected request extras (HTTP 400), retrying plain")
-            // The plain retry drops cache_control too: it lives inside the message content, not
-            // in the extras, so a model that rejects the breakpoint would fail the retry with
-            // the identical body and the agent would go silent instead of losing caching only.
-            return call(conn, toWire(messages), tools, guarded, withExtras = false)
+            return call(conn, wire, tools, guarded, withExtras = false)
         }
 
         // HTTP 200 with no text, no tool calls and finish_reason "error" is an upstream hiccup
@@ -170,20 +162,9 @@ class LlmAgentBackend(
         /** finish_reason value for an upstream hiccup reported as HTTP 200, no answer. */
         private const val FINISH_REASON_ERROR = "error"
 
-        /** Provider-specific payload fields that cut latency: reasoning off where the provider
-         *  supports switching it off, usage stats in the stream to check prompt caching in the
-         *  field. A custom endpoint speaks an unknown dialect — it sends only what the user
-         *  typed into the extra-parameters field (#167). */
+        /** Provider-specific payload fields that cut latency. A custom endpoint speaks an unknown
+         *  dialect — it sends only what the user typed into the extra-parameters field (#167). */
         fun providerExtras(conn: LlmConnection, streaming: Boolean): JSONObject? = when (conn.id) {
-            // "none" is rejected by models with mandatory reasoning (Gemini 3 Flash), "minimal" is not.
-            LlmConnectionIds.ID_OPENROUTER -> JSONObject()
-                .put("reasoning", JSONObject().put("effort", "minimal").put("exclude", true))
-                // Route to the fastest provider serving the model: the driver waits for the
-                // first spoken word, and providers of the same model differ by seconds.
-                .put("provider", JSONObject().put("sort", "latency"))
-                // stream_options is only legal alongside stream=true; a non-streaming request
-                // carrying it is rejected as an invalid request by OpenAI-compatible endpoints.
-                .also { if (streaming) it.put("stream_options", JSONObject().put("include_usage", true)) }
             LlmConnectionIds.ID_CUSTOM -> parseExtraJson(conn.extraJson).also {
                 if (it == null && conn.extraJson.isNotBlank()) Log.w(TAG, "custom extra params ignored: not a JSON object")
             }
@@ -206,30 +187,16 @@ class LlmAgentBackend(
             }
         }
 
-        /** Whether [conn] gets the cache breakpoint: OpenRouter only, and not for Gemini models
-         *  (see the call site in chat()). */
-        fun cachesStaticPrefix(conn: LlmConnection): Boolean =
-            conn.id == LlmConnectionIds.ID_OPENROUTER && !conn.model.startsWith(GEMINI_MODEL_PREFIX)
-
-        private const val GEMINI_MODEL_PREFIX = "google/gemini"
-
         /**
-         * OpenRouter wire encoding of the message history. With [cacheStaticPrefix] the FIRST
-         * system message (the orchestrator puts the unchanging prompt there, everything that
-         * moves in a second one) is sent as a content part carrying an ephemeral cache_control
-         * breakpoint, so the provider can serve the tool schemas + prompt from its cache
-         * instead of re-reading them on every turn.
+         * OpenAI-compatible wire encoding of the message history. Every message carries plain
+         * string content: DeepSeek caches prompt prefixes automatically, and no domestic endpoint
+         * understands the Anthropic/OpenRouter content-part cache breakpoint.
          */
-        fun toWire(messages: List<AgentMessage>, cacheStaticPrefix: Boolean = false): JSONArray = JSONArray().apply {
-            var breakpointLeft = cacheStaticPrefix
+        fun toWire(messages: List<AgentMessage>): JSONArray = JSONArray().apply {
             messages.forEach { m ->
                 put(JSONObject().apply {
                     when (m) {
-                        is AgentMessage.System -> {
-                            put("role", "system")
-                            put("content", systemContent(m.content, breakpointLeft))
-                            breakpointLeft = false
-                        }
+                        is AgentMessage.System -> { put("role", "system"); put("content", m.content) }
                         is AgentMessage.User -> { put("role", "user"); put("content", m.content) }
                         is AgentMessage.Assistant -> {
                             put("role", "assistant")
@@ -258,14 +225,6 @@ class LlmAgentBackend(
                 })
             }
         }
-
-        /** System content: a plain string, or a single text part carrying the cache breakpoint. */
-        private fun systemContent(content: String, withBreakpoint: Boolean): Any =
-            if (!withBreakpoint) content
-            else JSONArray().put(JSONObject()
-                .put("type", "text")
-                .put("text", content)
-                .put("cache_control", JSONObject().put("type", "ephemeral")))
 
         /** Parses choices[0].message into [AgentReply]. */
         fun parseReply(message: JSONObject): AgentReply {

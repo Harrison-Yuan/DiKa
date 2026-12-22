@@ -8,7 +8,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Resolves the two connection slots (OpenRouter / custom) from the settings table.
+ * Resolves the two connection slots (built-in DeepSeek / custom) from the settings table.
  * A connection is "configured" when every field it needs is non-blank.
  */
 @Singleton
@@ -21,7 +21,7 @@ class LlmConnectionResolver @Inject constructor(
             val key = str(SettingsRepository.KEY_OPENROUTER_API_KEY)
             val model = str(SettingsRepository.KEY_OPENROUTER_MODEL)
             if (key.isBlank() || model.isBlank()) null
-            else LlmConnection(ID_OPENROUTER, "OpenRouter", OPENROUTER_BASE_URL, key, model)
+            else LlmConnection(ID_OPENROUTER, "DeepSeek", OPENROUTER_BASE_URL, key, model)
         }
         ID_CUSTOM -> {
             val url = str(SettingsRepository.KEY_CUSTOM_BASE_URL).trim().trimEnd('/')
@@ -65,8 +65,7 @@ class LlmConnectionResolver @Inject constructor(
         const val ID_OPENROUTER = LlmConnectionIds.ID_OPENROUTER
         const val ID_CUSTOM = LlmConnectionIds.ID_CUSTOM
         const val OPENROUTER_BASE_URL = LlmConnectionIds.OPENROUTER_BASE_URL
-        /** Default for new users only: the Lite tier, cheapest and fastest of the current line,
-         *  which is what the voice path is tuned for. */
+        /** Default for new users only: DeepSeek's fast general chat model, tuned for the voice path. */
         const val DEFAULT_OPENROUTER_MODEL = LlmConnectionIds.DEFAULT_OPENROUTER_MODEL
         // Selector label when the user left the custom connection unnamed. Matches the Chinese
         // settings title (自定义连接): this build ships for Chinese owners, and the label is what the

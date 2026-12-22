@@ -185,7 +185,7 @@
     <string name="settings_webhook_invalid_url">Invalid URL</string>
     <string name="settings_openrouter_model_selected">Model: %1$s</string>
     <string name="settings_openrouter_model_pick">Choose model</string>
-    <string name="settings_openrouter_model_title">OpenRouter model</string>
+    <string name="settings_openrouter_model_title">DeepSeek model</string>
     <string name="settings_model_caption_fast">fast, default</string>
     <string name="settings_model_caption_smart">smarter</string>
     <string name="settings_model_picker_title">Choose model</string>
@@ -654,7 +654,7 @@
     <string name="settings_backup_part_settings">Car and app settings</string>
     <string name="settings_backup_part_settings_desc">Settings, tariffs, automations, places, widget, voice</string>
     <string name="settings_backup_part_keys">Keys and tokens</string>
-    <string name="settings_backup_part_keys_desc">OpenRouter, webhook. Uncheck if you give the file to someone else.</string>
+    <string name="settings_backup_part_keys_desc">DeepSeek, webhook. Uncheck if you give the file to someone else.</string>
     <string name="settings_backup_part_absent">Not in the archive</string>
     <string name="backup_error_newer_archive">The backup was made by a newer app version (schema %1$d, current %2$d). Update the app before restoring.</string>
     <string name="backup_error_not_dika_db">The database file in the backup is not a DiKa database</string>
@@ -1126,7 +1126,7 @@
     <string name="settings_conn_model_label">Model (id)</string>
     <string name="settings_conn_check">Check</string>
     <string name="settings_conn_checking">Checking…</string>
-    <string name="settings_conn_openrouter_hint">The OpenRouter key also enables online voice and web search.</string>
+    <string name="settings_conn_openrouter_hint">The DeepSeek key powers the assistant chat and fills in the default model when saved.</string>
     <string name="settings_custom_hint">Any OpenAI-compatible API. A preset above fills in the URL and model, bring your own key.</string>
     <string name="settings_custom_extra_json_label">Extra request parameters (JSON)</string>
     <string name="settings_custom_extra_json_hint">Merged into every request to this server, for example {\"thinking\": false} to switch reasoning off</string>
@@ -1134,9 +1134,9 @@
     <string name="settings_custom_list_models">Model list</string>
     <string name="settings_error_dns">Server unreachable: the car\'s internet cannot resolve this address (DNS)</string>
     <string name="settings_error_timeout">Server did not respond in time</string>
-    <string name="settings_preset_hint_cloudflare">Replace ACCOUNT_ID in the URL with your account ID from the Cloudflare dashboard. Free tier is about 450 requests per day (glm-4.7-flash).</string>
     <string name="settings_preset_hint_kimi">1000 free requests per day.</string>
-    <string name="settings_preset_hint_deepseek" formatted="false">Pay as you go, 50% off from 00:30 to 08:30 Beijing time.</string>
+    <string name="settings_preset_hint_qwen">Alibaba Cloud Bailian platform, pay as you go; balance and usage are in its console.</string>
+    <string name="settings_preset_hint_glm">Zhipu Open Platform, pay as you go; balance and usage are in its console.</string>
     <string name="settings_model_primary">Primary model</string>
     <string name="settings_model_fallback">Fallback model</string>
     <string name="settings_model_none">None</string>
@@ -1889,7 +1889,7 @@
     <string name="setup_step_connection">Connection</string>
     <string name="setup_step_voice">Voice</string>
     <string name="setup_step_button">Button</string>
-    <string name="setup_key_q_openrouter">OpenRouter key</string>
+    <string name="setup_key_q_openrouter">DeepSeek key</string>
     <string name="setup_btn_q">Steering wheel button</string>
     <string name="setup_btn_hint">Press this button to wake the assistant.</string>
     <string name="setup_mode_offline_badge">offline</string>
