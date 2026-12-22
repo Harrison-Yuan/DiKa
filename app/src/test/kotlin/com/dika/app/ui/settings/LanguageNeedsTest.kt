@@ -13,122 +13,89 @@ class LanguageNeedsTest {
     private val small = AsrModelSpec.PARAFORMER_ZH_SMALL.id
     private val whisper = AsrModelSpec.WHISPER_MULTILINGUAL.id
 
+    @Suppress("LongParameterList")
+    private fun needs(
+        language: VoiceLanguage,
+        asrReady: Set<String>,
+        vadReady: Boolean = true,
+        llmConfigured: Boolean = true,
+        ttsSource: String = TtsRouter.OFFLINE,
+        ttsVoice: String = "aishell3-m",
+        ttsReady: Set<String> = setOf("aishell3-m"),
+    ): List<LanguageNeed> = languageNeeds(
+        language = language,
+        llmConfigured = llmConfigured,
+        asrReady = asrReady,
+        vadReady = vadReady,
+        ttsSource = ttsSource,
+        ttsVoice = ttsVoice,
+        ttsReady = ttsReady,
+    )
+
     @Test
     fun `ZH accepts SenseVoice or Paraformer and checks VAD when the offline voice is ready`() {
-        assertEquals(
-            emptyList<LanguageNeed>(),
-            languageNeeds(
-                language = VoiceLanguage.ZH,
-                asrReady = setOf(sense),
-                vadReady = true,
-                ttsSource = TtsRouter.OFFLINE,
-                ttsVoice = "aishell3-m",
-                ttsReady = setOf("aishell3-m"),
-            ),
-        )
-        assertEquals(
-            emptyList<LanguageNeed>(),
-            languageNeeds(
-                language = VoiceLanguage.ZH,
-                asrReady = setOf(small),
-                vadReady = true,
-                ttsSource = TtsRouter.OFFLINE,
-                ttsVoice = "aishell3-m",
-                ttsReady = setOf("aishell3-m"),
-            ),
-        )
+        assertEquals(emptyList<LanguageNeed>(), needs(VoiceLanguage.ZH, setOf(sense)))
+        assertEquals(emptyList<LanguageNeed>(), needs(VoiceLanguage.ZH, setOf(small)))
         // Missing recognition model: only the model row, never a separate VAD row.
         assertEquals(
             listOf(LanguageNeed.RECOGNITION_MODEL),
-            languageNeeds(
-                language = VoiceLanguage.ZH,
-                asrReady = emptySet(),
-                vadReady = false,
-                ttsSource = TtsRouter.OFFLINE,
-                ttsVoice = "aishell3-m",
-                ttsReady = setOf("aishell3-m"),
-            ),
+            needs(VoiceLanguage.ZH, emptySet(), vadReady = false),
         )
         // Model ready but the shared VAD is not.
         assertEquals(
             listOf(LanguageNeed.SPEECH_DETECTOR),
-            languageNeeds(
-                language = VoiceLanguage.ZH,
-                asrReady = setOf(small),
-                vadReady = false,
-                ttsSource = TtsRouter.OFFLINE,
-                ttsVoice = "aishell3-m",
-                ttsReady = setOf("aishell3-m"),
-            ),
+            needs(VoiceLanguage.ZH, setOf(small), vadReady = false),
         )
     }
 
     @Test
     fun `EN uses the same bilingual archive as Chinese`() {
         // SenseVoice counts as ready for EN too: it is the upgrade archive of the same target.
-        assertEquals(
-            emptyList<LanguageNeed>(),
-            languageNeeds(
-                language = VoiceLanguage.EN,
-                asrReady = setOf(sense),
-                vadReady = true,
-                ttsSource = TtsRouter.OFFLINE,
-                ttsVoice = "aishell3-m",
-                ttsReady = setOf("aishell3-m"),
-            ),
-        )
+        assertEquals(emptyList<LanguageNeed>(), needs(VoiceLanguage.EN, setOf(sense)))
         assertEquals(
             listOf(LanguageNeed.RECOGNITION_MODEL),
-            languageNeeds(
-                language = VoiceLanguage.EN,
-                asrReady = emptySet(),
-                vadReady = true,
-                ttsSource = TtsRouter.OFFLINE,
-                ttsVoice = "aishell3-m",
-                ttsReady = setOf("aishell3-m"),
-            ),
+            needs(VoiceLanguage.EN, emptySet()),
         )
-        assertEquals(
-            emptyList<LanguageNeed>(),
-            languageNeeds(
-                language = VoiceLanguage.EN,
-                asrReady = setOf(small),
-                vadReady = true,
-                ttsSource = TtsRouter.OFFLINE,
-                ttsVoice = "aishell3-m",
-                ttsReady = setOf("aishell3-m"),
-            ),
-        )
+        assertEquals(emptyList<LanguageNeed>(), needs(VoiceLanguage.EN, setOf(small)))
     }
 
     @Test
     fun `other languages require the multilingual Whisper archive`() {
-        for (lang in listOf(VoiceLanguage.PL, VoiceLanguage.RO, VoiceLanguage.UK, VoiceLanguage.KK,
-            VoiceLanguage.UZ, VoiceLanguage.AR, VoiceLanguage.DE, VoiceLanguage.TR, VoiceLanguage.RU, VoiceLanguage.ES)) {
+        val all = listOf(VoiceLanguage.PL, VoiceLanguage.RO, VoiceLanguage.UK, VoiceLanguage.KK,
+            VoiceLanguage.UZ, VoiceLanguage.AR, VoiceLanguage.DE, VoiceLanguage.TR, VoiceLanguage.RU, VoiceLanguage.ES)
+        for (lang in all) {
             assertEquals(
                 lang.name,
                 listOf(LanguageNeed.RECOGNITION_MODEL),
-                languageNeeds(
-                    language = lang,
-                    asrReady = setOf(sense, small),
-                    vadReady = true,
-                    ttsSource = TtsRouter.OFFLINE,
-                    ttsVoice = "aishell3-m",
-                    ttsReady = setOf("aishell3-m"),
-                ),
+                needs(lang, setOf(sense, small)),
             )
             assertEquals(
                 lang.name,
                 emptyList<LanguageNeed>(),
-                languageNeeds(
-                    language = lang,
-                    asrReady = setOf(whisper),
-                    vadReady = true,
-                    ttsSource = TtsRouter.OFFLINE,
-                    ttsVoice = "aishell3-m",
-                    ttsReady = setOf("aishell3-m"),
-                ),
+                needs(lang, setOf(whisper)),
             )
+        }
+    }
+
+    @Test
+    fun `languages without a phrase table ask for an LLM key only when no connection is set`() {
+        val agentOnly = listOf(VoiceLanguage.PL, VoiceLanguage.RO, VoiceLanguage.UK, VoiceLanguage.KK,
+            VoiceLanguage.UZ, VoiceLanguage.AR, VoiceLanguage.DE, VoiceLanguage.TR)
+        for (lang in agentOnly) {
+            assertEquals(
+                lang.name,
+                listOf(LanguageNeed.LLM_KEY),
+                needs(lang, setOf(whisper), llmConfigured = false),
+            )
+            assertEquals(
+                lang.name,
+                listOf(LanguageNeed.RECOGNITION_MODEL, LanguageNeed.LLM_KEY),
+                needs(lang, emptySet(), llmConfigured = false),
+            )
+        }
+        // RU and ES have offline phrase tables, so they work without a key.
+        for (lang in listOf(VoiceLanguage.RU, VoiceLanguage.ES)) {
+            assertEquals(lang.name, emptyList<LanguageNeed>(), needs(lang, setOf(whisper), llmConfigured = false))
         }
     }
 
@@ -136,26 +103,12 @@ class LanguageNeedsTest {
     fun `offline voice missing or wrong language asks for a voice download`() {
         assertEquals(
             listOf(LanguageNeed.VOICE),
-            languageNeeds(
-                language = VoiceLanguage.ZH,
-                asrReady = setOf(small),
-                vadReady = true,
-                ttsSource = TtsRouter.OFFLINE,
-                ttsVoice = "aishell3-m",
-                ttsReady = emptySet(),
-            ),
+            needs(VoiceLanguage.ZH, setOf(small), ttsReady = emptySet()),
         )
         // Non-Chinese languages have no offline voice at all, so no voice row is asked for.
         assertEquals(
             emptyList<LanguageNeed>(),
-            languageNeeds(
-                language = VoiceLanguage.DE,
-                asrReady = setOf(whisper),
-                vadReady = true,
-                ttsSource = TtsRouter.OFFLINE,
-                ttsVoice = "aishell3-m",
-                ttsReady = emptySet(),
-            ),
+            needs(VoiceLanguage.DE, setOf(whisper), ttsReady = emptySet()),
         )
     }
 
@@ -163,14 +116,7 @@ class LanguageNeedsTest {
     fun `minimax source never asks for a voice download`() {
         assertEquals(
             emptyList<LanguageNeed>(),
-            languageNeeds(
-                language = VoiceLanguage.ZH,
-                asrReady = setOf(small),
-                vadReady = true,
-                ttsSource = OnlineVoiceCatalog.MINIMAX,
-                ttsVoice = "aishell3-m",
-                ttsReady = emptySet(),
-            ),
+            needs(VoiceLanguage.ZH, setOf(small), ttsSource = OnlineVoiceCatalog.MINIMAX, ttsReady = emptySet()),
         )
     }
 }

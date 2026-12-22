@@ -175,6 +175,7 @@ class AssistantConsoleViewModel @Inject constructor(
         val language = VoiceLanguage.fromCode(state.voiceLanguage)
         val needs = languageNeeds(
             language = language,
+            llmConfigured = state.agentConnConfigured,
             asrReady = state.asrReady,
             vadReady = state.vadReady,
             ttsSource = state.ttsSource,

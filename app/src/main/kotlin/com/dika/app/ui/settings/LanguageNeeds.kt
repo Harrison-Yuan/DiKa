@@ -11,6 +11,7 @@ import com.dika.voice.tts.online.TtsRouter
 enum class LanguageNeed {
     RECOGNITION_MODEL,
     SPEECH_DETECTOR,
+    LLM_KEY,
     VOICE,
 }
 
@@ -18,6 +19,7 @@ enum class LanguageNeed {
 @Suppress("LongParameterList")
 fun languageNeeds(
     language: VoiceLanguage,
+    llmConfigured: Boolean,
     asrReady: Set<String>,
     vadReady: Boolean,
     ttsSource: String,
@@ -30,6 +32,10 @@ fun languageNeeds(
     } else if (!vadReady) {
         // ASR model download bundles VAD, so ask for VAD alone only when no ASR model download is pending.
         add(LanguageNeed.SPEECH_DETECTOR)
+    }
+    // Languages without a built-in phrase table send every phrase to the agent, so they need an LLM key.
+    if (!language.offline && !llmConfigured) {
+        add(LanguageNeed.LLM_KEY)
     }
     if (ttsSource == TtsRouter.OFFLINE && TtsVoiceCatalog.ALL.any { it.speaks(language) }) {
         val voice = TtsVoiceCatalog.byId(ttsVoice)

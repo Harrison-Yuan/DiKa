@@ -1567,6 +1567,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         val language = VoiceLanguage.fromCode(s.voiceLanguage)
         val needs = languageNeeds(
             language = language,
+            llmConfigured = s.agentConnConfigured,
             asrReady = s.asrReady,
             vadReady = s.vadReady,
             ttsSource = s.ttsSource,

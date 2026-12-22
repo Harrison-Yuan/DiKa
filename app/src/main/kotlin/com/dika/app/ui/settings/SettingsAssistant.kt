@@ -227,6 +227,7 @@ internal fun VoiceSettingsContent(
             state = state,
             viewModel = viewModel,
             onBack = { openPage(AssistantPage.MAIN) },
+            onOpenConnection = { openPage(AssistantPage.CONNECTION) },
         )
         AssistantPage.CONNECTION -> AssistantConnectionPage(
             state = state,
@@ -504,10 +505,7 @@ private fun AssistantSummaryTiles(
     }
 
     val voiceLanguage = VoiceLanguage.fromCode(state.voiceLanguage)
-    val langSecondLine = stringResource(
-        if (voiceLanguage.offline) R.string.settings_assistant_lang_offline_and_online
-        else R.string.settings_assistant_lang_online_only,
-    )
+    val langSecondLine = stringResource(R.string.settings_assistant_lang_offline_and_online)
 
     val (voiceValue, voiceSecondLine) = if (!state.ttsEnabled) {
         stringResource(R.string.settings_assistant_voice_off) to null

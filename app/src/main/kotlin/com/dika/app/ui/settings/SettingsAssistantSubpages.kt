@@ -69,10 +69,12 @@ internal fun AssistantLanguagePage(
     state: SettingsUiState,
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
+    onOpenConnection: () -> Unit,
 ) {
     val selectedLang = VoiceLanguage.fromCode(state.voiceLanguage)
     val needs = languageNeeds(
         language = selectedLang,
+        llmConfigured = state.agentConnConfigured,
         asrReady = state.asrReady,
         vadReady = state.vadReady,
         ttsSource = state.ttsSource,
@@ -128,6 +130,7 @@ internal fun AssistantLanguagePage(
                     language = selectedLang,
                     state = state,
                     viewModel = viewModel,
+                    onOpenConnection = onOpenConnection,
                 )
             }
         }
@@ -140,6 +143,7 @@ private fun LanguageNeedRow(
     language: VoiceLanguage,
     state: SettingsUiState,
     viewModel: SettingsViewModel,
+    onOpenConnection: () -> Unit,
 ) {
     when (need) {
         LanguageNeed.RECOGNITION_MODEL -> {
@@ -179,6 +183,19 @@ private fun LanguageNeedRow(
                 onAction = {
                     Trace.event(TraceArea.USER, "settings_lang_download_vad")
                     viewModel.downloadVad()
+                },
+            )
+        }
+        LanguageNeed.LLM_KEY -> {
+            LanguageNeedCard(
+                text = stringResource(R.string.settings_lang_need_llm_key),
+                buttonLabel = stringResource(R.string.settings_conn_enter_key),
+                progress = null,
+                phase = null,
+                errorText = null,
+                onAction = {
+                    Trace.event(TraceArea.USER, "settings_lang_open_connection")
+                    onOpenConnection()
                 },
             )
         }

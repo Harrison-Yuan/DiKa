@@ -1958,13 +1958,13 @@
     <string name="settings_currency_custom_example">Example: 0.45 %1$s per kWh</string>
     <string name="settings_currency_custom_save">Save</string>
     <string name="setup_step_language">Language</string>
-    <string name="setup_lang_online_badge">online</string>
+    <string name="setup_lang_online_badge">needs key</string>
     <string name="setup_asr_vad_failed">Failed to download speech detector</string>
-    <string name="settings_assistant_lang_offline_and_online">offline and online</string>
-    <string name="settings_assistant_lang_online_only">online only</string>
+    <string name="settings_assistant_lang_offline_and_online">Offline speech recognition</string>
     <string name="settings_assistant_lang_page_title">Assistant language</string>
     <string name="settings_lang_need_recognition">Speech recognition is needed for this language, %1$d MB</string>
     <string name="settings_lang_need_vad">Speech detector is needed, 2 MB</string>
+    <string name="settings_lang_need_llm_key">This language has no offline quick commands and needs an LLM key (DeepSeek or a custom connection)</string>
     <string name="settings_lang_need_voice">Voice download is needed</string>
     <string name="settings_lang_action_download">Download</string>
     <string name="settings_lang_ready">Everything is ready for this language</string>

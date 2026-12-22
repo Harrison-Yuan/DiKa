@@ -361,7 +361,7 @@ fun SetupGhostButton(
 }
 
 /**
- * 10-language option grid shared between the wizard's LANGUAGE step and the manual Assistant
+ * Language option grid shared between the wizard's LANGUAGE step and the manual Assistant
  * language page. Uses 3 columns by default and wraps to 2 columns at font scale >= 1.25.
  */
 @Composable
@@ -372,7 +372,7 @@ fun VoiceLanguageGrid(
 ) {
     val columns = if (LocalDensity.current.fontScale >= 1.25f) 2 else 3
     val offlineBadge = stringResource(R.string.setup_mode_offline_badge)
-    val onlineBadge = stringResource(R.string.setup_lang_online_badge)
+    val keyNeededBadge = stringResource(R.string.setup_lang_online_badge)
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -386,7 +386,7 @@ fun VoiceLanguageGrid(
                 row.forEach { lang ->
                     SetupOptionCard(
                         title = lang.nativeName,
-                        badge = if (lang.offline) offlineBadge else onlineBadge,
+                        badge = if (lang.offline) offlineBadge else keyNeededBadge,
                         badgeHighlighted = lang.offline,
                         selected = lang.code == selectedCode,
                         centerVertically = true,
