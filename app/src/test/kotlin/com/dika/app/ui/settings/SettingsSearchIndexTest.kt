@@ -57,7 +57,11 @@ class SettingsSearchIndexTest {
 
         val ids = entries.map { it.id }
         assertEquals(ids.size, ids.toSet().size)
-        assertTrue(entries.all { it.id.isNotBlank() && it.titleRu.isNotBlank() && it.titleEn.isNotBlank() })
+        assertTrue(
+            entries.all {
+                it.id.isNotBlank() && it.titleRes != 0 && it.titleZh.isNotBlank() && it.titleEn.isNotBlank()
+            },
+        )
         assertTrue(entries.any { it.keywords.isNotEmpty() })
 
         val defaultDest = SettingsDestination(SettingsSection.APPEARANCE)
@@ -73,8 +77,8 @@ class SettingsSearchIndexTest {
     }
 
     @Test
-    fun `search is case-insensitive across Russian, English, and keywords`() {
-        assertMatchesSection("ТЕМА", SettingsSection.APPEARANCE)
+    fun `search is case-insensitive across Chinese, English, and keywords`() {
+        assertMatchesSection("外观", SettingsSection.APPEARANCE)
         assertMatchesSection("Theme", SettingsSection.APPEARANCE)
         assertMatchesDestination("WEBHOOK", SettingsSection.DATA_SERVICES, "webhook")
         assertMatchesDestination("HuD", SettingsSection.SCREENS_WIDGET, "hud")
@@ -82,44 +86,44 @@ class SettingsSearchIndexTest {
 
     @Test
     fun `search resolves section queries for appearance, tariffs, status, assistant, and help`() {
-        listOf("тема", "theme", "автомобиль", "силуэт", "car").forEach {
+        listOf("主题", "theme", "汽车", "轮廓", "car").forEach {
             assertMatchesSection(it, SettingsSection.APPEARANCE)
         }
-        listOf("тариф", "tariff").forEach {
+        listOf("电价", "tariff").forEach {
             assertMatchesSection(it, SettingsSection.CAR_TARIFFS)
         }
-        listOf("монитор", "процессор", "adb", "лог").forEach {
+        listOf("监控", "处理器", "adb", "日志").forEach {
             assertMatchesSection(it, SettingsSection.STATUS)
         }
-        listOf("голос", "помощник", "voice").forEach {
+        listOf("语音", "助手", "voice").forEach {
             assertMatchesSection(it, SettingsSection.ASSISTANT)
         }
-        listOf("обновлен", "верси", "справк").forEach {
+        listOf("更新", "版本", "帮助").forEach {
             assertMatchesSection(it, SettingsSection.HELP_ABOUT)
         }
     }
 
     @Test
     fun `search resolves subpage queries for screens, widget, and data services`() {
-        listOf("виджет", "белый список", "whitelist").forEach {
+        listOf("小组件", "白名单", "whitelist").forEach {
             assertMatchesDestination(it, SettingsSection.SCREENS_WIDGET, "widget")
         }
-        listOf("приборка", "cluster").forEach {
+        listOf("仪表盘", "cluster").forEach {
             assertMatchesDestination(it, SettingsSection.SCREENS_WIDGET, "cluster")
         }
-        listOf("hud", "проекц").forEach {
+        listOf("hud", "投影").forEach {
             assertMatchesDestination(it, SettingsSection.SCREENS_WIDGET, "hud")
         }
-        listOf("слепые", "blind").forEach {
+        listOf("盲区", "blind").forEach {
             assertMatchesDestination(it, SettingsSection.SCREENS_WIDGET, "blind_spot")
         }
-        listOf("сплит", "разделен").forEach {
+        listOf("分屏", "split").forEach {
             assertMatchesDestination(it, SettingsSection.SCREENS_WIDGET, "split")
         }
-        listOf("вебхук", "webhook", "телеметрия").forEach {
+        listOf("webhook", "遥测").forEach {
             assertMatchesDestination(it, SettingsSection.DATA_SERVICES, "webhook")
         }
-        listOf("бэкап", "пресет", "backup").forEach {
+        listOf("备份", "预设", "backup").forEach {
             assertMatchesDestination(it, SettingsSection.DATA_SERVICES, "backup")
         }
     }

@@ -426,11 +426,11 @@
     <ID>TooGenericExceptionThrown:SharedAdaptiveLoopPersistTest.kt$SharedAdaptiveLoopPersistTest$throw RuntimeException("SQLite: disk I/O error")</ID>
     <ID>TooGenericExceptionThrown:SplitSessionManagerTest.kt$SplitSessionManagerTest$throw RuntimeException("simulated CPM internal failure")</ID>
     <ID>TooGenericExceptionThrown:TtsRouterTest.kt$TtsRouterTest.FakeBackend$throw RuntimeException("synthesis failed")</ID>
-    <ID>TooGenericExceptionThrown:UpdateChecker.kt$UpdateChecker$throw Exception("GitHub API: HTTP ${response.code}")</ID>
-    <ID>TooGenericExceptionThrown:UpdateChecker.kt$UpdateChecker$throw Exception("Нет APK в релизе $tagName")</ID>
-    <ID>TooGenericExceptionThrown:UpdateChecker.kt$UpdateChecker$throw Exception("Нет assets в релизе $tagName")</ID>
-    <ID>TooGenericExceptionThrown:UpdateChecker.kt$UpdateChecker$throw Exception("Нет tag_name в ответе GitHub")</ID>
-    <ID>TooGenericExceptionThrown:UpdateChecker.kt$UpdateChecker$throw Exception("Пустой ответ от GitHub")</ID>
+    <ID>TooGenericExceptionThrown:UpdateChecker.kt$UpdateChecker$throw Exception(appStrings.get(R.string.settings_update_error_empty_response))</ID>
+    <ID>TooGenericExceptionThrown:UpdateChecker.kt$UpdateChecker$throw Exception(appStrings.get(R.string.settings_update_error_http, response.code))</ID>
+    <ID>TooGenericExceptionThrown:UpdateChecker.kt$UpdateChecker$throw Exception(appStrings.get(R.string.settings_update_error_no_apk, tagName))</ID>
+    <ID>TooGenericExceptionThrown:UpdateChecker.kt$UpdateChecker$throw Exception(appStrings.get(R.string.settings_update_error_no_assets, tagName))</ID>
+    <ID>TooGenericExceptionThrown:UpdateChecker.kt$UpdateChecker$throw Exception(appStrings.get(R.string.settings_update_error_no_tag))</ID>
     <ID>TooGenericExceptionThrown:UpdateChecker.kt$UpdateChecker$throw Exception(appStrings.get(R.string.update_download_error, -1))</ID>
     <ID>TooGenericExceptionThrown:UpdateChecker.kt$UpdateChecker$throw Exception(appStrings.get(R.string.update_download_error, reason))</ID>
     <ID>TooGenericExceptionThrown:VoiceControllerSafetyTest.kt$VoiceControllerSafetyTest.FailingContinuousAsr$throw RuntimeException("boom")</ID>

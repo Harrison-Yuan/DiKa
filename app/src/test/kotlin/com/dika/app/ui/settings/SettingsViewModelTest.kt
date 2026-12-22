@@ -487,14 +487,6 @@ class SettingsViewModelTest {
         assertEquals(1.3f, LocalePreferences(ctx).getFontScale())
     }
 
-    @Test
-    fun `initial state has default home tariff`() = runTest {
-        val vm = buildViewModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(SettingsRepository.DEFAULT_HOME_TARIFF, vm.uiState.value.homeTariff)
-    }
-
     // «Разъём для зарядки»: GB/T until the driver picks another, the pick is saved.
     @Test
     fun `charge connector starts as GB-T and a pick is saved`() = runTest {

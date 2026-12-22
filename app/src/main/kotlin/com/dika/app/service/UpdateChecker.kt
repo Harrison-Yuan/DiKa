@@ -76,22 +76,23 @@ class UpdateChecker @Inject constructor(
             .build()
         val body = httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                throw Exception("GitHub API: HTTP ${response.code}")
+                throw Exception(appStrings.get(R.string.settings_update_error_http, response.code))
             }
-            response.body?.string() ?: throw Exception("Пустой ответ от GitHub")
+            response.body?.string()
+                ?: throw Exception(appStrings.get(R.string.settings_update_error_empty_response))
         }
 
         val json = JSONObject(body)
         val tagName = json.optString("tag_name", "").removePrefix("v")
         val currentVersion = getAppVersion(context)
 
-        if (tagName.isEmpty()) throw Exception("Нет tag_name в ответе GitHub")
+        if (tagName.isEmpty()) throw Exception(appStrings.get(R.string.settings_update_error_no_tag))
         if (tagName == currentVersion || !isNewer(tagName, currentVersion)) {
             return@withContext null // genuinely up to date
         }
 
         val assets = json.optJSONArray("assets")
-            ?: throw Exception("Нет assets в релизе $tagName")
+            ?: throw Exception(appStrings.get(R.string.settings_update_error_no_assets, tagName))
         var apkUrl: String? = null
         for (i in 0 until assets.length()) {
             val asset = assets.getJSONObject(i)
@@ -102,7 +103,7 @@ class UpdateChecker @Inject constructor(
             }
         }
 
-        if (apkUrl == null) throw Exception("Нет APK в релизе $tagName")
+        if (apkUrl == null) throw Exception(appStrings.get(R.string.settings_update_error_no_apk, tagName))
 
         UpdateInfo(
             version = tagName,

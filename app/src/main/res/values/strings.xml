@@ -80,7 +80,7 @@
     <string name="settings_timezone_lock_desc">Для машин у границы, где часовой пояс сам сбрасывается на пекинский. Сначала выберите нужный пояс в настройках машины, затем включите.</string>
     <string name="settings_timezone_lock_failed">Не удалось: перезапустите помощник ADB и попробуйте снова</string>
     <string name="settings_cluster_music_card_title">Трек на приборке</string>
-    <string name="settings_cluster_music_card_desc">Показывает название и исполнителя в карточке музыки на приборке для плееров, которые штатная прошивка пропускает: Яндекс Навигатор (Алиса), Яндекс Музыка, Spotify, интернет-радио и другие. Свои плееры и Bluetooth прошивка заполняет сама.</string>
+    <string name="settings_cluster_music_card_desc">Показывает название и исполнителя в карточке музыки на приборке для плееров, которые штатная прошивка пропускает: музыкальные приложения, интернет-радио и другие. Свои плееры и Bluetooth прошивка заполняет сама.</string>
 
     <!-- ADB restore after reboot (firmwares 2606+) -->
     <string name="settings_adb_restore_title">Восстанавливать ADB после перезагрузки</string>
@@ -96,7 +96,7 @@
     <string name="settings_adb_restore_status_failed">Ошибка: %1$s</string>
     <string name="settings_adb_restore_status_unsupported">На Android 10 недоступно</string>
     <string name="settings_cloud_wifi_title">Облако BYD через Wi-Fi</string>
-    <string name="settings_cloud_wifi_desc">Приложение BYD на телефоне видит машину, когда она в Wi-Fi. На новых серверах BYD нужен китайский VPN.</string>
+    <string name="settings_cloud_wifi_desc">Приложение BYD на телефоне видит машину, когда она в Wi-Fi.</string>
     <string name="settings_cloud_wifi_help_title">Как работает облако BYD через Wi-Fi</string>
     <string name="settings_cloud_wifi_help_body">Без связи с облаком BYD не приходят обновления по воздуху, не работают NFC-ключ и управление машиной из приложения BYD на телефоне.\n\nС этой настройкой DiKa подключает машину к облаку через Wi-Fi: домашний, раздачу с телефона или любой другой с интернетом.\n\nУсловия:\n\n1. Машинам на новых серверах BYD нужен китайский VPN: сервер пускает только с китайского адреса. Надёжнее всего VPN на роутере, к которому подключена машина: он не зависит от магнитолы. VPN-приложение на самой магнитоле работает, только пока она включена.\n\n2. Если у машины уже есть своя мобильная связь, ничего не меняется: облако и так работает.\n\nКогда вы выключаете настройку, приложение возвращает прежние настройки связи машины.</string>
     <string name="settings_cloud_wifi_status_connected">Подключено к облаку BYD</string>
@@ -134,7 +134,7 @@
     <!-- Car system section: BYD head unit settings, not app settings -->
     <string name="settings_car_system_header">Система машины</string>
     <string name="settings_car_language_title">Язык интерфейса машины</string>
-    <string name="settings_car_language_desc">Только для прошивки UI7. Кнопка открывает скрытый штатный диалог BYD с полным списком языков. Включить русский: выберите «Русский язык», затем OK. Вернуть обратно: та же кнопка, «English», OK. Внимание: на русском языке у части владельцев перестаёт работать автопарковка. Если пользуетесь автопарковкой, оставьте English.</string>
+    <string name="settings_car_language_desc">Только для прошивки UI7. Кнопка открывает скрытый штатный диалог BYD с полным списком языков. После смены языка головного устройства часть штатных функций (например автопарковка) может перестать работать — если она вам нужна, оставьте текущий язык.</string>
     <string name="settings_car_language_button">Открыть выбор языка</string>
     <string name="settings_car_language_unavailable">Диалог выбора языка недоступен на этой прошивке</string>
     <string name="settings_section_places_title">Места</string>
@@ -222,7 +222,6 @@
     <string name="settings_widget_hints">• Долгий тап на виджете - скрыть до следующего открытия DiKa.\n• Перетащить в корзину внизу - выключить совсем.\n• Обычный тап - открыть DiKa.</string>
     <string name="settings_widget_hide_youtube_label">Скрывать при YouTube</string>
     <string name="settings_widget_hide_youtube_description">Виджет прячется, пока YouTube на экране</string>
-    <string name="settings_widget_home_only_label">Показывать только на главном экране</string>
     <string name="settings_widget_hide_apps_label">Скрывать в приложениях</string>
     <string name="settings_widget_hide_apps_description">Виджет прячется, пока выбранное приложение на экране</string>
     <string name="settings_widget_visibility_mode_label">Где показывать виджет</string>
@@ -325,6 +324,13 @@
     <string name="settings_update_install_button">Скачать и установить</string>
     <string name="settings_update_downloading">Скачивается v%1$s</string>
     <string name="settings_update_error">Ошибка: %1$s</string>
+    <string name="settings_update_error_http">Ошибка запроса GitHub API (HTTP %1$d)</string>
+    <string name="settings_update_error_empty_response">GitHub вернул пустой ответ</string>
+    <string name="settings_update_error_no_tag">В ответе GitHub нет tag_name</string>
+    <string name="settings_update_error_no_assets">В релизе %1$s нет вложений</string>
+    <string name="settings_update_error_no_apk">В релизе %1$s нет APK</string>
+    <string name="settings_update_unknown_error">Неизвестная ошибка</string>
+    <string name="settings_update_download_failed">Ошибка скачивания</string>
     <string name="settings_update_retry_button">Попробовать снова</string>
     <string name="settings_update_close_button">Закрыть</string>
 
@@ -658,8 +664,8 @@
     <!-- Language names shown in language picker (intentionally NOT translated - native name) -->
 
     <!-- Settings: ViewModel status strings (user-visible feedback) -->
-    <string name="settings_saved">Сохранено</string>
     <string name="settings_export_in_progress">Экспорт...</string>
+    <string name="settings_restore_in_progress">Восстановление...</string>
     <!-- %1$d = trip count, %2$d = charge count, %3$d = track point count, %4$d = idle drain count -->
     <!-- Generic error with message: %1$s = error text -->
     <string name="settings_error_with_message">Ошибка: %1$s</string>
@@ -1190,7 +1196,7 @@
     <string name="settings_asr_gigaam_download_failed">Не удалось скачать модель</string>
     <string name="settings_asr_gigaam_no_space">Недостаточно места: нужно %1$d МБ, свободно %2$d МБ</string>
 
-    <string name="settings_voice_a11y_hint">Запуск кнопкой руля требует службы специальных возможностей (включается автоматически в разделе Дисплей).</string>
+    <string name="settings_voice_a11y_hint">Запуск кнопкой руля требует службы специальных возможностей; она включается автоматически при включении голоса или проекции.</string>
 
     <!-- Voice journal: debug screen with the last voice sessions -->
     <string name="settings_voice_journal_entry_title">Журнал голоса</string>
@@ -1206,7 +1212,7 @@
 
     <!-- TTS: offline synthesis of agent replies (Phase 2) -->
     <string name="settings_tts_toggle">Озвучивать ответы агента</string>
-    <string name="settings_tts_subtitle">Агент отвечает вслух, работает без интернета.</string>
+    <string name="settings_tts_subtitle">Агент озвучивает ответы вслух.</string>
     <string name="settings_tts_download_failed">Не удалось скачать голос</string>
     <string name="settings_voice_volume_hint">Громкость ответов регулируется системным каналом Voice: кнопки громкости на руле или Настройки звука машины</string>
 
@@ -1297,7 +1303,7 @@
     <string name="settings_search_status_title">Поиск в интернете</string>
     <string name="settings_search_source_native">встроенный поиск подключения</string>
     <string name="settings_search_source_none">недоступен</string>
-    <string name="settings_search_status_hint">Без ключа Exa агент использует встроенный поиск текущего подключения. Если и он недоступен, агент честно скажет, что поиск не работает.</string>
+    <string name="settings_search_status_hint">Агент использует встроенный поиск текущего подключения. Если подключение его не поддерживает или поиск недоступен, поиск работать не будет.</string>
     <string name="settings_battery_capacity_desc">Используется для оценки запаса хода и стоимости</string>
     <string name="settings_tariff_trip_desc">Каким тарифом считать стоимость поездок</string>
     <string name="settings_consumption_good_desc">Поездки с меньшим расходом подсвечиваются зелёным</string>
@@ -1311,6 +1317,11 @@
     <string name="settings_window_method_desc">Для машин, где fid-каналы молчат: эти стёкла едут через методы состояния окон прошивки (открыть/закрыть, без позиции)</string>
     <string name="settings_window_method_help">На некоторых машинах (например Song Pro DM-i) окна пассажира и задние полностью молчат в fid-каналах: команда принимается, стекло стоит, даже физическая кнопка не даёт событий в шину. С этой опцией эти стёкла едут через собственные методы прошивки: полностью открыть или закрыть, промежуточная позиция недоступна. Окно водителя не затрагивается; выключение возвращает прежние каналы.</string>
     <string name="settings_window_method_profile">Включено профилем автомобиля: для этого кузова метод-канал выбран автоматически</string>
+    <string name="settings_window_method_status_absent">Метод-канал недоступен</string>
+    <string name="settings_window_method_status_off">Метод-канал выключен</string>
+    <string name="settings_window_method_status_unprobed">Метод-канал включён, ожидание проверки</string>
+    <string name="settings_window_method_status_no_daemon">Не удалось проверить метод-канал: демон недоступен</string>
+    <string name="settings_window_method_status_ready">Метод-канал доступен</string>
     <string name="settings_fid_recorder_file">Файл: %1$s</string>
     <string name="settings_fid_recorder_error">Не записывает: %1$s</string>
     <string name="settings_quiet_notification_title">Тихое уведомление в шторке</string>
@@ -1468,9 +1479,6 @@
     <string name="settings_split_key_rule_disable">Отключить</string>
     <string name="settings_split_key_rule_keep">Оставить</string>
     <string name="settings_split_tap_title">Тап по левой трети виджета</string>
-    <string name="settings_split_tap_replace_text">Сейчас левый тап открывает «%1$s». Заменить на разделение экрана?</string>
-    <string name="settings_split_tap_replace_confirm">Заменить</string>
-    <string name="settings_split_tap_replace_cancel">Отмена</string>
     <string name="settings_split_tap_widget_off_hint">Включите виджет в разделе «Виджет»</string>
     <string name="settings_split_voice_line">Голосом: попросите голос-агента включить разделение экрана.</string>
     <string name="settings_split_automation_line">Автоматизацией: действие «Переключить разделение экрана» запускает приложения из этого меню, а если вы меняли их после включения машины, последние выбранные.</string>
@@ -2089,7 +2097,6 @@
     <string name="setup_voice_online_heading">С интернетом, живее</string>
     <string name="setup_voice_gender_word_male">мужской</string>
     <string name="setup_voice_gender_word_female">женский</string>
-    <string name="setup_voice_local_meta">%1$s · %2$d МБ</string>
     <string name="setup_voice_local_meta_lang">%1$s · %2$s · %3$d МБ</string>
     <string name="setup_voice_gemini_meta">ключ OpenRouter</string>
     <string name="setup_voice_minimax_meta">свой ключ MiniMax</string>
@@ -2223,7 +2230,6 @@
     <string name="settings_hu_cpu_label">Процессор</string>
     <string name="settings_hu_temp_label">Температура</string>
     <string name="settings_hu_ram_label">Память (ОЗУ)</string>
-    <string name="settings_hu_app_pss_label">DiKa (PSS)</string>
     <string name="settings_hu_ram_value">%1$d / %2$d МБ (%3$d%%)</string>
     <string name="settings_hu_mb_value">%1$d МБ</string>
     <string name="settings_hu_thermal_none">Норма</string>
@@ -2278,7 +2284,6 @@
     <string name="settings_tile_open">Открыть ›</string>
     <string name="settings_data_tile_webhook">Вебхук</string>
     <string name="settings_data_tile_backup">Копии и пресеты</string>
-    <string name="settings_data_not_connected">Не подключён</string>
     <string name="settings_data_url_set">URL задан</string>
     <string name="settings_data_url_empty">URL не задан</string>
     <string name="settings_data_qr_toggle">Ввести с телефона (QR)</string>

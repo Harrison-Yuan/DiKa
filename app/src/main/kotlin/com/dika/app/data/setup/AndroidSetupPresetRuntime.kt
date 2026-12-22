@@ -201,7 +201,6 @@ class AndroidSetupPresetRuntime(
     private fun writeWidgetVisibilityField(field: SetupField, value: SetupValue) {
         when (field) {
             SetupField.WIDGET_HIDE_ON_YOUTUBE -> widgetPreferences.setHideOnYoutube((value as SetupValue.Bool).value)
-            SetupField.WIDGET_HOME_ONLY -> widgetPreferences.setHomeOnly((value as SetupValue.Bool).value)
             SetupField.WIDGET_HIDE_IN_APPS ->
                 widgetPreferences.setHideInApps((value as SetupValue.StrList).values.toSet())
             SetupField.WIDGET_VISIBILITY_MODE ->
@@ -357,7 +356,6 @@ class AndroidSetupPresetRuntime(
         out[SetupField.WIDGET_ALPHA] = SetupValue.FloatVal(widgetPreferences.getAlpha())
         out[SetupField.WIDGET_SCALE] = SetupValue.FloatVal(widgetPreferences.getScale())
         out[SetupField.WIDGET_HIDE_ON_YOUTUBE] = SetupValue.Bool(widgetPreferences.isHideOnYoutube())
-        out[SetupField.WIDGET_HOME_ONLY] = SetupValue.Bool(widgetPreferences.isHomeOnly())
         out[SetupField.WIDGET_HIDE_IN_APPS] = SetupValue.StrList(widgetPreferences.getHideInApps().sorted())
         out[SetupField.WIDGET_LEFT_TAP_ZONING] = SetupValue.Bool(widgetPreferences.isLeftTapZoningEnabled())
         out[SetupField.WIDGET_LEFT_TAP_MODE] = SetupValue.Str(widgetPreferences.getLeftTapMode().name)

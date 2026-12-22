@@ -50,12 +50,11 @@ object SetupPresetLabels {
         SetupField.BATTERY_CONSUMPTION_GOOD to R.string.settings_consumption_good_label,
         SetupField.BATTERY_CONSUMPTION_BAD to R.string.settings_consumption_bad_label,
         SetupField.BATTERY_RANGE_CALC_METHOD to R.string.settings_range_calc_method_label,
-        // Widget (13)
+        // Widget (12)
         SetupField.WIDGET_ENABLED to R.string.settings_widget_show_soc_label,
         SetupField.WIDGET_ALPHA to R.string.settings_widget_opacity_label,
         SetupField.WIDGET_SCALE to R.string.settings_widget_scale_label,
         SetupField.WIDGET_HIDE_ON_YOUTUBE to R.string.settings_widget_hide_youtube_label,
-        SetupField.WIDGET_HOME_ONLY to R.string.settings_widget_home_only_label,
         SetupField.WIDGET_HIDE_IN_APPS to R.string.settings_widget_hide_apps_label,
         SetupField.WIDGET_LEFT_TAP_ZONING to R.string.settings_widget_left_tap_zoning_label,
         SetupField.WIDGET_LEFT_TAP_MODE to R.string.settings_widget_left_tap_mode_label,

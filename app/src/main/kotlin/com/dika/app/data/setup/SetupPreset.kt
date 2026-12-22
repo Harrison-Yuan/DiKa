@@ -16,7 +16,7 @@ enum class SetupSection(val jsonKey: String) {
 }
 
 /**
- * Every share-safe setting carried by a setup preset (strictly 61 fields — zero secrets,
+ * Every share-safe setting carried by a setup preset (strictly 60 fields — zero secrets,
  * keys, tokens, personal addresses, tariffs, or hardware-bound positions/keycodes).
  */
 enum class SetupField(
@@ -39,12 +39,11 @@ enum class SetupField(
     BATTERY_CONSUMPTION_BAD(SetupSection.BATTERY, "consumption_bad"),
     BATTERY_RANGE_CALC_METHOD(SetupSection.BATTERY, "range_calc_method"),
 
-    // Widget (13)
+    // Widget (12)
     WIDGET_ENABLED(SetupSection.WIDGET, "enabled"),
     WIDGET_ALPHA(SetupSection.WIDGET, "alpha"),
     WIDGET_SCALE(SetupSection.WIDGET, "scale"),
     WIDGET_HIDE_ON_YOUTUBE(SetupSection.WIDGET, "hide_on_youtube"),
-    WIDGET_HOME_ONLY(SetupSection.WIDGET, "home_only"),
     WIDGET_HIDE_IN_APPS(SetupSection.WIDGET, "hide_in_apps"),
     WIDGET_LEFT_TAP_ZONING(SetupSection.WIDGET, "left_tap_zoning"),
     WIDGET_LEFT_TAP_MODE(SetupSection.WIDGET, "left_tap_mode"),

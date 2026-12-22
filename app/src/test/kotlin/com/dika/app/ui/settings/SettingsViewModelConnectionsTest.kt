@@ -653,16 +653,7 @@ class SettingsViewModelConnectionsTest {
         assertEquals(null, vm.uiState.value.customModelsError)
     }
 
-    // --- loaded flag, reloadConnections ---
-
-    @Test fun `settings load flips the loaded flag`() = runTest {
-        assertFalse(SettingsUiState().loaded)
-
-        val vm = buildViewModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue(vm.uiState.value.loaded)
-    }
+    // --- reloadConnections ---
 
     @Test fun `reloadConnections picks up connection keys written behind ViewModel back`() = runTest {
         val vm = buildViewModel()

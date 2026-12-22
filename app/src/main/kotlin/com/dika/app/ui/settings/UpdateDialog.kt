@@ -125,7 +125,7 @@ fun UpdateDialog(
                                     )
                                     if (state.notes.isNotBlank()) {
                                         Text(stringResource(R.string.settings_update_whats_new_label), color = colors.textSecondary, fontSize = 13.sp)
-                                        // Release notes body stays as-is (user-facing Russian plain text from GitHub)
+                                        // Release notes come from the GitHub release body as plain text.
                                         Text(state.notes, color = colors.textPrimary, fontSize = 13.sp)
                                     }
                                 }

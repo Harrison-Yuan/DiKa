@@ -135,7 +135,6 @@
     <string name="settings_widget_hints">• 长按小组件 - 隐藏至下次打开 DiKa。\n• 拖到底部垃圾桶 - 完全关闭。\n• 普通点击 - 打开 DiKa。</string>
     <string name="settings_widget_hide_youtube_label">YouTube 时隐藏</string>
     <string name="settings_widget_hide_youtube_description">YouTube 在屏幕上时小组件自动隐藏</string>
-    <string name="settings_widget_home_only_label">仅在主屏幕显示</string>
     <string name="settings_widget_hide_apps_label">在应用中隐藏</string>
     <string name="settings_widget_hide_apps_description">所选应用在屏幕上时小组件自动隐藏</string>
     <string name="settings_widget_visibility_mode_label">小组件显示位置</string>
@@ -238,6 +237,13 @@
     <string name="settings_update_install_button">下载并安装</string>
     <string name="settings_update_downloading">正在下载 v%1$s</string>
     <string name="settings_update_error">错误：%1$s</string>
+    <string name="settings_update_error_http">GitHub API 请求失败（HTTP %1$d）</string>
+    <string name="settings_update_error_empty_response">GitHub 返回了空响应</string>
+    <string name="settings_update_error_no_tag">GitHub 响应中缺少 tag_name</string>
+    <string name="settings_update_error_no_assets">版本 %1$s 中没有可用资源</string>
+    <string name="settings_update_error_no_apk">版本 %1$s 中没有 APK 文件</string>
+    <string name="settings_update_unknown_error">未知错误</string>
+    <string name="settings_update_download_failed">下载失败</string>
     <string name="settings_update_retry_button">重试</string>
     <string name="settings_update_close_button">关闭</string>
 
@@ -506,9 +512,9 @@
     <string name="settings_unit_psi">psi</string>
 
     <!-- Settings: ViewModel status strings -->
-    <string name="settings_saved">已保存</string>
     <string name="settings_datasource_done">完成</string>
     <string name="settings_export_in_progress">导出中...</string>
+    <string name="settings_restore_in_progress">正在恢复...</string>
     <string name="settings_error_with_message">错误：%1$s</string>
     <string name="settings_log_recording_started">录制中（2 小时后自动停止）... - %1$s</string>
     <string name="settings_log_saved">已保存：%1$s（%2$d KB）</string>
@@ -629,7 +635,7 @@
     <string name="settings_timezone_lock_desc">适用于边境附近、时区会自动重置为北京时间的车辆。请先在车机设置中选择正确的时区，然后再开启。</string>
     <string name="settings_timezone_lock_failed">失败：请重启 ADB 助手后重试</string>
     <string name="settings_cluster_music_card_title">仪表显示曲目</string>
-    <string name="settings_cluster_music_card_desc">为原厂固件不支持的播放器在仪表盘音乐卡片上显示歌名与歌手：Yandex 导航（Alice）、Yandex 音乐、Spotify、网络电台等。原厂播放器和蓝牙由固件自行填写。</string>
+    <string name="settings_cluster_music_card_desc">为原厂固件不支持的播放器在仪表盘音乐卡片上显示歌名与歌手，例如音乐应用、网络电台等。原厂播放器和蓝牙由固件自行填写。</string>
 
     <!-- ADB restore after reboot (firmwares 2606+) -->
     <string name="settings_adb_restore_title">重启后恢复 ADB</string>
@@ -645,7 +651,7 @@
     <string name="settings_adb_restore_status_failed">错误：%1$s</string>
     <string name="settings_adb_restore_status_unsupported">Android 10 上不可用</string>
     <string name="settings_cloud_wifi_title">通过 Wi-Fi 连接 BYD 云</string>
-    <string name="settings_cloud_wifi_desc">车辆连上 Wi-Fi 时，手机上的 BYD 应用即可看到车辆。使用新版 BYD 服务器的车辆需要中国 VPN。</string>
+    <string name="settings_cloud_wifi_desc">车辆连上 Wi-Fi 时，手机上的 BYD 应用即可看到车辆。</string>
     <string name="settings_cloud_wifi_help_title">通过 Wi-Fi 连接 BYD 云的工作方式</string>
     <string name="settings_cloud_wifi_help_body">没有连接 BYD 云时，收不到 OTA 升级，NFC 钥匙和手机 BYD 应用远程控制都无法使用。\n\n开启此设置后，DiKa 会通过 Wi-Fi 把车辆连接到云：家里的网络、手机热点或任何能上网的网络都可以。\n\n条件：\n\n1. 使用新版 BYD 服务器的车辆需要中国 VPN：服务器只接受来自中国 IP 的连接。最可靠的是在车辆连接的路由器上设置 VPN，它不依赖车机。车机上的 VPN 应用只在车机开启时工作。\n\n2. 如果车辆已有自己的移动网络，则不会做任何改动：云本来就能正常工作。\n\n关闭此设置后，应用会恢复车辆原来的网络设置。</string>
     <string name="settings_cloud_wifi_status_connected">已连接 BYD 云</string>
@@ -683,7 +689,7 @@
     <!-- Car system section: BYD head unit settings, not app settings -->
     <string name="settings_car_system_header">车机系统</string>
     <string name="settings_car_language_title">车机界面语言</string>
-    <string name="settings_car_language_desc">仅适用于 UI7 固件。按钮会打开比亚迪隐藏的原厂语言对话框，其中有完整语言列表。切换到俄语：选择“Русский язык”，然后点 OK。切回来：同一个按钮，选择“English”，点 OK。注意：部分车主在俄语下自动泊车会失效。如果您使用自动泊车，请保留 English。</string>
+    <string name="settings_car_language_desc">仅适用于 UI7 固件。按钮会打开比亚迪隐藏的原厂语言对话框，其中包含完整的语言列表。切换车机语言后，部分原厂功能（如自动泊车）可能异常，如使用自动泊车请保持当前语言。</string>
     <string name="settings_car_language_button">打开语言选择</string>
     <string name="settings_car_language_unavailable">此固件不支持语言选择对话框</string>
     <string name="learn_button_captured">已识别按键：</string>
@@ -1154,7 +1160,7 @@
     <string name="settings_asr_gigaam_download_failed">模型下载失败</string>
     <string name="settings_asr_gigaam_no_space">空间不足：需要 %1$d MB，可用 %2$d MB</string>
 
-    <string name="settings_voice_a11y_hint">方向盘触发需要无障碍服务（在"显示"中自动启用）。</string>
+    <string name="settings_voice_a11y_hint">方向盘触发需要无障碍服务，开启语音或投射时会自动启用。</string>
 
     <!-- Voice journal: debug screen with the last voice sessions -->
     <string name="settings_voice_journal_entry_title">语音日志</string>
@@ -1170,7 +1176,7 @@
 
     <!-- TTS: offline synthesis of agent replies (Phase 2) -->
     <string name="settings_tts_toggle">朗读智能体回复</string>
-    <string name="settings_tts_subtitle">智能体出声回答，无需联网。</string>
+    <string name="settings_tts_subtitle">智能体语音播报回答。</string>
     <string name="settings_tts_download_failed">语音包下载失败</string>
     <string name="settings_voice_volume_hint">回复音量由系统 Voice 声道控制：方向盘音量按键或车辆的声音设置</string>
 
@@ -1260,7 +1266,7 @@
     <string name="settings_search_status_title">网络搜索</string>
     <string name="settings_search_source_native">连接自带搜索</string>
     <string name="settings_search_source_none">不可用</string>
-    <string name="settings_search_status_hint">未配置 Exa 密钥时，代理使用当前连接的自带搜索。如果它也不可用，代理会如实告知搜索无法使用。</string>
+    <string name="settings_search_status_hint">智能体使用当前连接自带的联网搜索；如果当前连接不支持或不可用，将无法使用搜索。</string>
     <string name="settings_battery_capacity_desc">用于估算续航里程和费用</string>
     <string name="settings_tariff_trip_desc">行程费用使用哪种电价计算</string>
     <string name="settings_consumption_good_desc">低于此能耗的行程显示为绿色</string>
@@ -1274,6 +1280,11 @@
     <string name="settings_window_method_desc">用于 fid 通道完全无响应的车：副驾和后排改动车窗状态方法（开/关两档，无位置）</string>
     <string name="settings_window_method_help">有些车型（如宋Pro DM-i）的副驾/后排车窗在传感器通道上完全静默：指令被接受、玻璃不动、物理开关也没有总线事件。开启后这几个车窗改走车机框架自带的车窗方法：完全打开或完全关闭，无法停在中间位置。主驾车窗不受影响；关闭开关即恢复原有通道。</string>
     <string name="settings_window_method_profile">已由车型配置启用：该车型自动选择方法级通道</string>
+    <string name="settings_window_method_status_absent">方法级通道不可用</string>
+    <string name="settings_window_method_status_off">方法级通道已关闭</string>
+    <string name="settings_window_method_status_unprobed">方法级通道已开启，等待检测</string>
+    <string name="settings_window_method_status_no_daemon">无法检测方法级通道：守护进程不可用</string>
+    <string name="settings_window_method_status_ready">方法级通道可用</string>
     <string name="settings_fid_recorder_file">文件：%1$s</string>
     <string name="settings_fid_recorder_error">未记录：%1$s</string>
     <string name="settings_quiet_notification_title">安静的通知</string>
@@ -1431,9 +1442,6 @@
     <string name="settings_split_key_rule_disable">停用</string>
     <string name="settings_split_key_rule_keep">保留</string>
     <string name="settings_split_tap_title">点击小组件左侧三分之一</string>
-    <string name="settings_split_tap_replace_text">目前左侧点击会打开“%1$s”。要改为分屏吗？</string>
-    <string name="settings_split_tap_replace_confirm">替换</string>
-    <string name="settings_split_tap_replace_cancel">取消</string>
     <string name="settings_split_tap_widget_off_hint">请在“小组件”部分开启小组件</string>
     <string name="settings_split_voice_line">语音：让语音智能体打开分屏。</string>
     <string name="settings_split_automation_line">自动化：“切换分屏”动作会启动此菜单中的应用；如果开车后更换过应用，则启动最近选择的应用。</string>
@@ -2029,7 +2037,6 @@
     <string name="setup_voice_online_heading">在线语音，更自然</string>
     <string name="setup_voice_gender_word_male">男声</string>
     <string name="setup_voice_gender_word_female">女声</string>
-    <string name="setup_voice_local_meta">%1$s · %2$d MB</string>
     <string name="setup_voice_local_meta_lang">%1$s · %2$s · %3$d MB</string>
     <string name="setup_voice_gemini_meta">OpenRouter 密钥</string>
     <string name="setup_voice_minimax_meta">自有 MiniMax 密钥</string>
@@ -2163,7 +2170,6 @@
     <string name="settings_hu_cpu_label">处理器</string>
     <string name="settings_hu_temp_label">温度</string>
     <string name="settings_hu_ram_label">运行内存 (RAM)</string>
-    <string name="settings_hu_app_pss_label">DiKa (PSS)</string>
     <string name="settings_hu_ram_value">%1$d / %2$d MB (%3$d%%)</string>
     <string name="settings_hu_mb_value">%1$d MB</string>
     <string name="settings_hu_thermal_none">正常</string>
@@ -2218,7 +2224,6 @@
     <string name="settings_tile_open">打开 ›</string>
     <string name="settings_data_tile_webhook">Webhook</string>
     <string name="settings_data_tile_backup">备份与预设</string>
-    <string name="settings_data_not_connected">未连接</string>
     <string name="settings_data_url_set">已设置地址</string>
     <string name="settings_data_url_empty">未设置地址</string>
     <string name="settings_data_qr_toggle">手机扫码输入 (QR)</string>

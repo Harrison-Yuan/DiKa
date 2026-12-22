@@ -173,8 +173,8 @@ class YearInReviewViewModelAndWiringTest {
             SettingsSearchIndex.SUBPAGE_YEAR_IN_REVIEW,
         )
         assertTrue(
-            "Expected Russian search 'Итоги 2026' to resolve Year-in-Review entry",
-            SettingsSearchIndex.search("Итоги 2026").any { it.destination == expectedDestination },
+            "Expected Chinese search '年度总结' to resolve Year-in-Review entry",
+            SettingsSearchIndex.search("年度总结").any { it.destination == expectedDestination },
         )
         assertTrue(
             "Expected English search 'year in review' to resolve Year-in-Review entry",

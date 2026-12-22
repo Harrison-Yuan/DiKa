@@ -69,7 +69,10 @@ import com.dika.app.split.applyPick
  * the next process (car power cycle) forgets (SplitPreferences).
  */
 @Composable
-internal fun SplitSection(viewModel: SettingsViewModel) {
+internal fun SplitSection(
+    viewModel: SettingsViewModel,
+    onOpenWidget: () -> Unit = {},
+) {
     val colors = BydTheme.colors
     val context = LocalContext.current
     val entryPoint = remember {
@@ -239,7 +242,7 @@ internal fun SplitSection(viewModel: SettingsViewModel) {
         }
     }
 
-    if (splitEnabled) SplitLaunchBlock(viewModel)
+    if (splitEnabled) SplitLaunchBlock(viewModel, onOpenWidget)
 
     // Picker for the wide (2/3) app.
     if (openPicker == SplitRole.WIDE) {
@@ -311,12 +314,12 @@ internal fun splitKeyOccupiedReason(context: Context): (Int) -> String? = { code
 
 /**
  * «Как запускать» block of the split section: the steering key that toggles the split, the
- * widget's left-third tap (a switch with restore over the Widget section's own setting), and where
- * voice and automation fit in. The key's learn dialog refuses keys of other features and of rules
- * that do something else; split rules already on the key are offered for turning off.
+ * widget's left-third tap (read-only status that jumps to the Widget section, its only owner),
+ * and where voice and automation fit in. The key's learn dialog refuses keys of other features and
+ * of rules that do something else; split rules already on the key are offered for turning off.
  */
 @Composable
-private fun SplitLaunchBlock(viewModel: SettingsViewModel) {
+private fun SplitLaunchBlock(viewModel: SettingsViewModel, onOpenWidget: () -> Unit) {
     val colors = BydTheme.colors
     val context = LocalContext.current
     val entryPoint = remember {
@@ -331,8 +334,6 @@ private fun SplitLaunchBlock(viewModel: SettingsViewModel) {
     var learningSplitKey by remember { mutableStateOf(false) }
     // Key, its companion codes, and the split rules on the key.
     var pendingKeyConflict by remember { mutableStateOf<Triple<Int, Set<Int>, List<RuleEntity>>?>(null) }
-    // Non-null while asking whether the split tap may replace the app the left tap opens now.
-    var replaceAppLabel by remember { mutableStateOf<String?>(null) }
     val widgetOn by widgetPrefs.enabledFlow().collectAsStateWithLifecycle(initialValue = widgetPrefs.isEnabled())
     val leftTap by widgetPrefs.leftTapAppFlow().collectAsStateWithLifecycle(
         initialValue = WidgetPreferences.LeftTapAppState(
@@ -371,14 +372,16 @@ private fun SplitLaunchBlock(viewModel: SettingsViewModel) {
                 },
             )
             SettingDivider()
-            SettingToggleRow(
+            SettingValueRow(
                 title = stringResource(R.string.settings_split_tap_title),
-                traceId = "split_widget_tap",
-                checked = leftTap.enabled && leftTap.mode == LeftTapMode.SPLIT,
-                onCheckedChange = { on ->
-                    if (on && widgetPrefs.leftTapOpensApp()) replaceAppLabel = widgetPrefs.getLeftTapAppLabel()
-                    else widgetPrefs.setSplitTapOn(on)
-                },
+                value = stringResource(
+                    if (leftTap.enabled && leftTap.mode == LeftTapMode.SPLIT) {
+                        R.string.settings_display_state_on
+                    } else {
+                        R.string.settings_display_state_off
+                    },
+                ),
+                onClick = onOpenWidget,
             )
             // The widget itself is switched on only in its own section.
             if (!widgetOn) SettingHint(text = stringResource(R.string.settings_split_tap_widget_off_hint))
@@ -449,32 +452,6 @@ private fun SplitLaunchBlock(viewModel: SettingsViewModel) {
         )
     }
 
-    replaceAppLabel?.let { label ->
-        AppAlertDialog(
-            onDismissRequest = { replaceAppLabel = null },
-            containerColor = colors.cardSurface,
-            text = {
-                Text(
-                    stringResource(R.string.settings_split_tap_replace_text, label),
-                    color = colors.textSecondary, fontSize = 14.sp, lineHeight = 19.sp,
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        widgetPrefs.setSplitTapOn(true)
-                        replaceAppLabel = null
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.settings_split_tap_replace_confirm), color = colors.brand) }
-            },
-            dismissButton = {
-                TextButton(onClick = { replaceAppLabel = null }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.settings_split_tap_replace_cancel), color = colors.textSecondary)
-                }
-            },
-        )
-    }
 }
 
 /**

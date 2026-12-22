@@ -159,6 +159,10 @@ fun SettingsScreen(
                 activeSubpage = null
                 onOpenYearInReview()
             }
+            dest.section == SettingsSection.ASSISTANT -> {
+                activeSubpage = null
+                onOpenAssistantTab()
+            }
             else -> {
                 activeSubpage = dest.subpage
                 singlePaneDetailOpen = true
@@ -176,10 +180,6 @@ fun SettingsScreen(
 
     val config = LocalConfiguration.current
     val isTwoPane = config.screenWidthDp >= TWO_PANE_MIN_WIDTH_DP
-    val useRussianSearchTitles = remember(config) {
-        val lang = config.locales[0]?.language ?: "ru"
-        lang == "ru" || lang == "be"
-    }
 
     BackHandler(enabled = searchQuery.isNotBlank()) {
         searchQuery = ""
@@ -253,7 +253,6 @@ fun SettingsScreen(
                     val results = remember(searchQuery) { SettingsSearchIndex.search(searchQuery) }
                     SettingsSearchResultsPane(
                         results = results,
-                        useRussianTitles = useRussianSearchTitles,
                         onPick = navigateToDestination,
                         modifier = Modifier
                             .weight(1f)
@@ -286,7 +285,6 @@ fun SettingsScreen(
             val results = remember(searchQuery) { SettingsSearchIndex.search(searchQuery) }
             SettingsSearchResultsPane(
                 results = results,
-                useRussianTitles = useRussianSearchTitles,
                 onPick = navigateToDestination,
                 modifier = Modifier
                     .weight(1f)
@@ -416,7 +414,6 @@ private fun SettingsTopBar(
 @Composable
 private fun SettingsSearchResultsPane(
     results: List<SettingsSearchEntry>,
-    useRussianTitles: Boolean,
     onPick: (SettingsDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -471,8 +468,7 @@ private fun SettingsSearchResultsPane(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = entry.titleRes?.let { stringResource(it) }
-                                        ?: if (useRussianTitles) entry.titleRu else entry.titleEn,
+                                    text = stringResource(entry.titleRes),
                                     color = colors.textPrimary,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Medium,

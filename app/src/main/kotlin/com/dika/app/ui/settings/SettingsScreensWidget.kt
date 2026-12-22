@@ -60,7 +60,10 @@ internal fun ScreensWidgetSection(
             SettingsSearchIndex.SUBPAGE_CLUSTER -> ClusterProjectionSection()
             SettingsSearchIndex.SUBPAGE_HUD -> HudProjectionSection()
             SettingsSearchIndex.SUBPAGE_BLIND_SPOT -> BlindSpotCard()
-            SettingsSearchIndex.SUBPAGE_SPLIT -> SplitSection(viewModel)
+            SettingsSearchIndex.SUBPAGE_SPLIT -> SplitSection(
+                viewModel = viewModel,
+                onOpenWidget = { onSelectSubpage(SettingsSearchIndex.SUBPAGE_WIDGET) },
+            )
             else -> ScreensWidgetOverview(onSelectSubpage = onSelectSubpage)
         }
     } else {

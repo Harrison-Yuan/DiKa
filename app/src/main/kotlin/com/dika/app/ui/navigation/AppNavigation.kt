@@ -180,6 +180,7 @@ fun AppNavigation(
             // тихо игнорируем — оффлайн, rate-limit и т.п.
         }
     }
+    val updateDownloadFailedText = stringResource(R.string.settings_update_download_failed)
     autoUpdateState?.let { dialogState ->
         UpdateDialog(
             currentVersion = currentAppVersion,
@@ -199,7 +200,7 @@ fun AppNavigation(
                     } catch (e: CancellationException) {
                         throw e // кооперативная отмена из onDismiss, не ошибка
                     } catch (e: Exception) {
-                        autoUpdateState = UpdateState.Error(e.message ?: "Download failed")
+                        autoUpdateState = UpdateState.Error(e.message ?: updateDownloadFailedText)
                     }
                 }
             },

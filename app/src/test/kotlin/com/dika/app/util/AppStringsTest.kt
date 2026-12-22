@@ -24,18 +24,18 @@ class AppStringsTest {
 
     @Test fun `answers in the app language, not the system one`() {
         locale.setLanguage("ru")
-        assertEquals("Сохранено", strings.get(R.string.settings_saved))
-        assertEquals("Saved", app.getString(R.string.settings_saved))
+        assertEquals("Язык", strings.get(R.string.settings_language_title))
+        assertEquals("Language", app.getString(R.string.settings_language_title))
     }
 
     @Test fun `a language switch applies on the next call`() {
         locale.setLanguage("ru")
-        assertEquals("Сохранено", strings.get(R.string.settings_saved))
+        assertEquals("Язык", strings.get(R.string.settings_language_title))
         locale.setLanguage("zh")
-        assertEquals("已保存", strings.get(R.string.settings_saved))
-        assertEquals("已保存", strings.context.getString(R.string.settings_saved))
+        assertEquals("语言", strings.get(R.string.settings_language_title))
+        assertEquals("语言", strings.context.getString(R.string.settings_language_title))
         locale.setLanguage("en")
-        assertEquals("Saved", strings.get(R.string.settings_saved))
+        assertEquals("Language", strings.get(R.string.settings_language_title))
     }
 
     @Test fun `format args are applied in the app language`() {

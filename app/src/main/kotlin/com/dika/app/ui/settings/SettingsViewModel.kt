@@ -140,8 +140,6 @@ data class SpaceShortfall(val requiredMb: Long, val availableMb: Long) {
 
 data class SettingsUiState(
     val batteryCapacity: String = SettingsRepository.DEFAULT_BATTERY_CAPACITY,
-    val homeTariff: String = SettingsRepository.DEFAULT_HOME_TARIFF,
-    val dcTariff: String = SettingsRepository.DEFAULT_DC_TARIFF,
     val units: String = SettingsRepository.DEFAULT_UNITS,
     val pressureUnit: String = SettingsRepository.DEFAULT_PRESSURE_UNIT,
     val currency: String = SettingsRepository.DEFAULT_CURRENCY,
@@ -164,8 +162,6 @@ data class SettingsUiState(
     val logUploading: Boolean = false,
     /** Status line of the last upload (working, uploaded URL, failure); null before it ran. */
     val logUploadStatus: String? = null,
-    /** Page URL returned by the last successful upload. */
-    val logUploadUrl: String? = null,
     /** Upload every finished recording automatically (on unless the owner turns it off). */
     val logAutoUpload: Boolean = true,
     /** The fid recorder row is a diagnostic tool: shown on -test and local debug builds only. */
@@ -304,9 +300,6 @@ data class SettingsUiState(
     val customModelsError: String? = null,
     val showCustomModelPicker: Boolean = false,
     val customModelsLoading: Boolean = false,
-    /** True once [SettingsViewModel.loadSettings] has applied the initial snapshot from storage. */
-    val loaded: Boolean = false,
-
 ) {
     val openRouterConfigured: Boolean get() = openRouterApiKey.isNotBlank() && openRouterModel.isNotBlank()
     val customConfigured: Boolean get() =
@@ -381,7 +374,18 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         Log.i(TAG, "window method channel: switched on=$on; ${windowMethod?.statusLine() ?: "channel absent"}")
     }
 
-    fun windowMethodStatus(): String = windowMethod?.statusLine() ?: "channel absent"
+    /** Localized state line under the switch; raw probe telemetry stays in the diagnostic dump. */
+    fun windowMethodStatus(): String {
+        val channel = windowMethod
+        return when {
+            channel == null -> appStrings.get(R.string.settings_window_method_status_absent)
+            !channel.enabled() -> appStrings.get(R.string.settings_window_method_status_off)
+            channel.status == "unprobed" -> appStrings.get(R.string.settings_window_method_status_unprobed)
+            channel.status == "probe: daemon absent" ->
+                appStrings.get(R.string.settings_window_method_status_no_daemon)
+            else -> appStrings.get(R.string.settings_window_method_status_ready)
+        }
+    }
 
     /** ADB control-channel verdict for the line under the ADB-restore toggle. */
     val adbVerdict: StateFlow<com.dika.app.data.autoservice.AdbVerdict?> = adbVerdictMonitor.verdict
@@ -580,14 +584,6 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                 SettingsRepository.KEY_BATTERY_CAPACITY,
                 SettingsRepository.DEFAULT_BATTERY_CAPACITY
             )
-            val homeTariff = settingsRepository.getString(
-                SettingsRepository.KEY_HOME_TARIFF,
-                SettingsRepository.DEFAULT_HOME_TARIFF
-            )
-            val dcTariff = settingsRepository.getString(
-                SettingsRepository.KEY_DC_TARIFF,
-                SettingsRepository.DEFAULT_DC_TARIFF
-            )
             val units = settingsRepository.getString(
                 SettingsRepository.KEY_UNITS,
                 SettingsRepository.DEFAULT_UNITS
@@ -670,8 +666,6 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             _uiState.update {
                 it.copy(
                     batteryCapacity = capacity,
-                    homeTariff = homeTariff,
-                    dcTariff = dcTariff,
                     units = units,
                     pressureUnit = pressureUnit,
                     currency = currency.code,
@@ -709,7 +703,6 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                     agentMemoryFacts = driverMemory.facts(),
                     agentMemorySlots = driverMemory.slots(),
                     agentMemoryEntries = driverMemory.entries(),
-                    loaded = true,
                 ).withConnections(connections)
             }
             } catch (e: CancellationException) {
@@ -1903,19 +1896,19 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         }
         viewModelScope.launch {
             logUploader.results.collect { result ->
-                val (status, url) = when (result) {
+                val status = when (result) {
                     is LogUploadResult.Uploaded ->
-                        appStrings.get(R.string.settings_log_uploaded, result.url) to result.url
+                        appStrings.get(R.string.settings_log_uploaded, result.url)
                     is LogUploadResult.Failed ->
-                        appStrings.get(R.string.settings_log_upload_failed, result.reason) to null
+                        appStrings.get(R.string.settings_log_upload_failed, result.reason)
                     LogUploadResult.TooLarge ->
                         appStrings.get(
                             R.string.settings_log_upload_too_big,
                             (LogUploader.MAX_UPLOAD_BYTES / (1024L * 1024L)).toInt(),
-                        ) to null
-                    LogUploadResult.Missing -> appStrings.get(R.string.settings_log_upload_missing) to null
+                        )
+                    LogUploadResult.Missing -> appStrings.get(R.string.settings_log_upload_missing)
                 }
-                _uiState.update { it.copy(logUploadStatus = status, logUploadUrl = url) }
+                _uiState.update { it.copy(logUploadStatus = status) }
             }
         }
     }
@@ -1941,7 +1934,6 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             it.copy(
                 logUploading = true,
                 logUploadStatus = appStrings.get(R.string.settings_log_upload_working),
-                logUploadUrl = null,
             )
         }
         viewModelScope.launch {
@@ -2053,7 +2045,9 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
-                        updateDialogState = UpdateState.Error(e.message ?: "Unknown error")
+                        updateDialogState = UpdateState.Error(
+                            e.message ?: appStrings.get(R.string.settings_update_unknown_error),
+                        )
                     )
                 }
             }
@@ -2143,7 +2137,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         restoreScanJob?.cancel()
         _uiState.update { it.copy(restoreChoice = null, restoreInProgress = true) }
         viewModelScope.launch(ioDispatcher) {
-            _uiState.update { it.copy(configStatus = appStrings.get(R.string.settings_export_in_progress)) }
+            _uiState.update { it.copy(configStatus = appStrings.get(R.string.settings_restore_in_progress)) }
             try {
                 backupManager.restore(file, parts)
                 restartApp()
@@ -2563,7 +2557,13 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             } catch (e: CancellationException) {
                 throw e // cooperative cancellation from hideUpdateDialog(); not an error
             } catch (e: Exception) {
-                _uiState.update { it.copy(updateDialogState = UpdateState.Error(e.message ?: "Download failed")) }
+                _uiState.update {
+                    it.copy(
+                        updateDialogState = UpdateState.Error(
+                            e.message ?: appStrings.get(R.string.settings_update_download_failed),
+                        ),
+                    )
+                }
             }
         }
     }

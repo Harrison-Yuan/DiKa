@@ -442,7 +442,7 @@ class YearInReviewCodexR1FixesTest {
         assertFalse(enCopy.bot1Value.contains("1 days"))
 
         val expectedDest = SettingsDestination(SettingsSection.HELP_ABOUT, SettingsSearchIndex.SUBPAGE_YEAR_IN_REVIEW)
-        val yirMatches = SettingsSearchIndex.search("Podsumowanie 2026")
+        val yirMatches = SettingsSearchIndex.search("年度总结")
         assertTrue(yirMatches.any { it.destination == expectedDest })
         assertNotNull(yirMatches.first { it.destination == expectedDest }.titleRes)
 

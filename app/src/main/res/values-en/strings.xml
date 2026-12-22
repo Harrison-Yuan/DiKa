@@ -76,7 +76,7 @@
     <string name="settings_timezone_lock_desc">For cars near the border where the time zone keeps resetting to Beijing time. First pick your time zone in the car\'s settings, then turn this on.</string>
     <string name="settings_timezone_lock_failed">Failed: restart the ADB helper and try again</string>
     <string name="settings_cluster_music_card_title">Track on the cluster</string>
-    <string name="settings_cluster_music_card_desc">Shows the title and artist on the instrument cluster music card for players the stock firmware leaves out: Yandex Navigator (Alice), Yandex Music, Spotify, internet radio and others. The firmware fills it itself for its own players and Bluetooth.</string>
+    <string name="settings_cluster_music_card_desc">Shows the title and artist on the instrument cluster music card for players the stock firmware leaves out, such as music apps and internet radio. The firmware fills it itself for its own players and Bluetooth.</string>
 
     <!-- ADB restore after reboot (firmwares 2606+) -->
     <string name="settings_adb_restore_title">Restore ADB after a reboot</string>
@@ -92,7 +92,7 @@
     <string name="settings_adb_restore_status_failed">Error: %1$s</string>
     <string name="settings_adb_restore_status_unsupported">Not available on Android 10</string>
     <string name="settings_cloud_wifi_title">BYD cloud over Wi-Fi</string>
-    <string name="settings_cloud_wifi_desc">The BYD phone app sees the car while it is on Wi-Fi. Cars on the new BYD servers need a Chinese VPN.</string>
+    <string name="settings_cloud_wifi_desc">The BYD phone app sees the car while it is on Wi-Fi.</string>
     <string name="settings_cloud_wifi_help_title">How the BYD cloud over Wi-Fi works</string>
     <string name="settings_cloud_wifi_help_body">Without a link to the BYD cloud there are no over-the-air updates, no NFC key and no control from the BYD phone app.\n\nWith this setting DiKa connects the car to the cloud over Wi-Fi: your home network, a phone hotspot or any other network with internet.\n\nConditions:\n\n1. Cars on the new BYD servers need a Chinese VPN: the server only lets in connections from a Chinese address. A VPN on the router the car connects to is the most reliable, because it does not depend on the head unit. A VPN app on the head unit itself works only while the head unit is on.\n\n2. If the car already has its own mobile data, nothing changes: the cloud works anyway.\n\nWhen you switch the setting off, the app returns the car\'s previous connection settings.</string>
     <string name="settings_cloud_wifi_status_connected">Connected to the BYD cloud</string>
@@ -130,7 +130,7 @@
     <!-- Car system section: BYD head unit settings, not app settings -->
     <string name="settings_car_system_header">Car system</string>
     <string name="settings_car_language_title">Car interface language</string>
-    <string name="settings_car_language_desc">For UI7 firmware only. The button opens the hidden factory BYD dialog with the full list of languages. To switch to Russian: pick \"Русский язык\", then OK. To switch back: same button, \"English\", OK. Note: with Russian selected, automatic parking stops working for some owners. If you use automatic parking, keep English.</string>
+    <string name="settings_car_language_desc">For UI7 firmware only. The button opens the hidden factory BYD dialog with the full list of languages. After switching the head-unit language, some factory features (such as automatic parking) may stop working — keep the current language if you rely on them.</string>
     <string name="settings_car_language_button">Open language picker</string>
     <string name="settings_car_language_unavailable">The language dialog is not available on this firmware</string>
     <string name="settings_section_places_title">Places</string>
@@ -209,7 +209,6 @@
     <string name="settings_widget_hints">- Long tap the widget - hide until DiKa is opened next time.\n- Drag to the bin at the bottom - turn off completely.\n- Regular tap - open DiKa.</string>
     <string name="settings_widget_hide_youtube_label">Hide over YouTube</string>
     <string name="settings_widget_hide_youtube_description">The widget hides while YouTube is on screen</string>
-    <string name="settings_widget_home_only_label">Show only on the home screen</string>
     <string name="settings_widget_hide_apps_label">Hide in apps</string>
     <string name="settings_widget_hide_apps_description">The widget hides while a selected app is on screen</string>
     <string name="settings_widget_visibility_mode_label">Where to show widget</string>
@@ -308,6 +307,13 @@
     <string name="settings_update_install_button">Download and install</string>
     <string name="settings_update_downloading">Downloading v%1$s</string>
     <string name="settings_update_error">Error: %1$s</string>
+    <string name="settings_update_error_http">GitHub API request failed (HTTP %1$d)</string>
+    <string name="settings_update_error_empty_response">GitHub returned an empty response</string>
+    <string name="settings_update_error_no_tag">No tag_name in the GitHub response</string>
+    <string name="settings_update_error_no_assets">Release %1$s has no assets</string>
+    <string name="settings_update_error_no_apk">Release %1$s has no APK</string>
+    <string name="settings_update_unknown_error">Unknown error</string>
+    <string name="settings_update_download_failed">Download failed</string>
     <string name="settings_update_retry_button">Try again</string>
     <string name="settings_update_close_button">Close</string>
     <string name="trip_row_date_pattern">dd.MM</string>
@@ -526,8 +532,8 @@
     <string name="settings_unit_miles">miles</string>
     <string name="settings_unit_bar">bar</string>
     <string name="settings_unit_psi">psi</string>
-    <string name="settings_saved">Saved</string>
     <string name="settings_export_in_progress">Exporting...</string>
+    <string name="settings_restore_in_progress">Restoring...</string>
     <string name="settings_error_with_message">Error: %1$s</string>
     <string name="settings_log_recording_started">Recording (auto-stop after 2h)... - %1$s</string>
     <string name="settings_log_saved">Saved: %1$s (%2$d KB)</string>
@@ -1046,7 +1052,7 @@
     <string name="settings_asr_gigaam_download_failed">Failed to download the model</string>
     <string name="settings_asr_gigaam_no_space">Not enough space: %1$d MB needed, %2$d MB free</string>
 
-    <string name="settings_voice_a11y_hint">Steering-wheel trigger requires the accessibility service (auto-enabled in the Display section).</string>
+    <string name="settings_voice_a11y_hint">Steering-wheel trigger requires the accessibility service; it is enabled automatically when voice or projection is turned on.</string>
 
     <!-- Voice journal: debug screen with the last voice sessions -->
     <string name="settings_voice_journal_entry_title">Voice journal</string>
@@ -1062,7 +1068,7 @@
 
     <!-- TTS: offline synthesis of agent replies (Phase 2) -->
     <string name="settings_tts_toggle">Speak agent replies aloud</string>
-    <string name="settings_tts_subtitle">The agent answers aloud, works without the internet.</string>
+    <string name="settings_tts_subtitle">The agent reads its answers aloud.</string>
     <string name="settings_tts_download_failed">Failed to download voice</string>
     <string name="settings_voice_volume_hint">Reply volume is controlled by the system Voice channel: steering-wheel volume buttons or the car\'s Sound settings</string>
 
@@ -1152,7 +1158,7 @@
     <string name="settings_search_status_title">Web search</string>
     <string name="settings_search_source_native">connection built-in search</string>
     <string name="settings_search_source_none">unavailable</string>
-    <string name="settings_search_status_hint">Without an Exa key the agent uses the current connection\'s built-in search. If that is unavailable too, the agent will honestly say search is not working.</string>
+    <string name="settings_search_status_hint">The agent uses the built-in web search of the current connection. If that connection does not support it or it is unavailable, search will not work.</string>
     <string name="settings_battery_capacity_desc">Used to estimate range and cost</string>
     <string name="settings_tariff_trip_desc">Which tariff to use for trip costs</string>
     <string name="settings_consumption_good_desc">Trips with lower consumption are highlighted green</string>
@@ -1166,6 +1172,11 @@
     <string name="settings_window_method_desc">For cars where the fid channels answer nothing: those panes use the head unit\'s window state methods (open/close detents, no position)</string>
     <string name="settings_window_method_help">On some cars (e.g. Song Pro DM-i) the passenger and rear windows are fully silent on the fid channels: commands are accepted, the glass stays put, and even the physical switches produce no bus events. With this on those panes go through the firmware\'s own window methods — fully open or fully closed, no intermediate position. The driver window is untouched; switching this off restores the previous channels.</string>
     <string name="settings_window_method_profile">Enabled by the car profile: this body automatically uses the method channel</string>
+    <string name="settings_window_method_status_absent">Method channel unavailable</string>
+    <string name="settings_window_method_status_off">Method channel is off</string>
+    <string name="settings_window_method_status_unprobed">Method channel is on, waiting for probe</string>
+    <string name="settings_window_method_status_no_daemon">Cannot probe method channel: helper daemon unavailable</string>
+    <string name="settings_window_method_status_ready">Method channel available</string>
     <string name="settings_fid_recorder_file">File: %1$s</string>
     <string name="settings_fid_recorder_error">Not recording: %1$s</string>
     <string name="settings_quiet_notification_title">Quiet tracking notification</string>
@@ -1324,9 +1335,6 @@
     <string name="settings_split_key_rule_disable">Turn off</string>
     <string name="settings_split_key_rule_keep">Keep</string>
     <string name="settings_split_tap_title">Tap on the left third of the widget</string>
-    <string name="settings_split_tap_replace_text">The left tap now opens “%1$s”. Replace it with split screen?</string>
-    <string name="settings_split_tap_replace_confirm">Replace</string>
-    <string name="settings_split_tap_replace_cancel">Cancel</string>
     <string name="settings_split_tap_widget_off_hint">Turn the widget on in the Widget section</string>
     <string name="settings_split_voice_line">By voice: ask the Voice agent to turn on split screen.</string>
     <string name="settings_split_automation_line">From automations: the Toggle Split Screen action launches the apps from this menu, or the last ones you picked if you changed them since the car was switched on.</string>
@@ -1926,7 +1934,6 @@
     <string name="setup_voice_online_heading">Online, livelier</string>
     <string name="setup_voice_gender_word_male">male</string>
     <string name="setup_voice_gender_word_female">female</string>
-    <string name="setup_voice_local_meta">%1$s · %2$d MB</string>
     <string name="setup_voice_local_meta_lang">%1$s · %2$s · %3$d MB</string>
     <string name="setup_voice_gemini_meta">OpenRouter key</string>
     <string name="setup_voice_minimax_meta">own MiniMax key</string>
@@ -2060,7 +2067,6 @@
     <string name="settings_hu_cpu_label">CPU</string>
     <string name="settings_hu_temp_label">Temperature</string>
     <string name="settings_hu_ram_label">Memory (RAM)</string>
-    <string name="settings_hu_app_pss_label">DiKa (PSS)</string>
     <string name="settings_hu_ram_value">%1$d / %2$d MB (%3$d%%)</string>
     <string name="settings_hu_mb_value">%1$d MB</string>
     <string name="settings_hu_thermal_none">Normal</string>
@@ -2115,7 +2121,6 @@
     <string name="settings_tile_open">Open ›</string>
     <string name="settings_data_tile_webhook">Webhook</string>
     <string name="settings_data_tile_backup">Backups &amp; presets</string>
-    <string name="settings_data_not_connected">Not connected</string>
     <string name="settings_data_url_set">URL set</string>
     <string name="settings_data_url_empty">No URL</string>
     <string name="settings_data_qr_toggle">Enter from phone (QR)</string>

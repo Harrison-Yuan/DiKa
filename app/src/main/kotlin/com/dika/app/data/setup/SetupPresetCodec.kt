@@ -36,6 +36,9 @@ object SetupPresetCodec {
 
     internal const val FLOAT_EPS = 1e-3f
 
+    /** Legacy widget key, read only to migrate old presets to visibility_mode. */
+    private const val LEGACY_WIDGET_HOME_ONLY = "home_only"
+
     internal val WIDGET_APP_LIST_FIELDS: Set<SetupField> = setOf(
         SetupField.WIDGET_HIDE_IN_APPS,
         SetupField.WIDGET_SHOW_IN_APPS,
@@ -122,6 +125,7 @@ object SetupPresetCodec {
     private fun parseSettings(name: String, settings: JSONObject): SetupPresetParseResult {
         val values = LinkedHashMap<SetupField, SetupValue>()
         val ignoredKeys = mutableListOf<String>()
+        var legacyHomeOnly: Boolean? = null
         val sectionKeys = settings.keys()
         while (sectionKeys.hasNext()) {
             val sectionKey = sectionKeys.next()
@@ -131,18 +135,25 @@ object SetupPresetCodec {
                 continue
             }
             val sectionObj = settings.opt(sectionKey) as? JSONObject ?: return SetupPresetParseResult.Invalid
+            if (section == SetupSection.WIDGET) {
+                sectionObj.opt(LEGACY_WIDGET_HOME_ONLY)?.let { raw ->
+                    legacyHomeOnly = raw as? Boolean ?: return SetupPresetParseResult.Invalid
+                }
+            }
             if (!parseSectionFields(section, sectionObj, values, ignoredKeys)) {
                 return SetupPresetParseResult.Invalid
             }
         }
-        normalizeLegacyWidgetVisibility(values)
+        if (legacyHomeOnly != null) {
+            ignoredKeys.remove("${SetupSection.WIDGET.jsonKey}.$LEGACY_WIDGET_HOME_ONLY")
+        }
+        normalizeLegacyWidgetVisibility(values, legacyHomeOnly)
         if (values.isEmpty() || !crossFieldValid(values)) return SetupPresetParseResult.Invalid
         return SetupPresetParseResult.Ok(SetupPreset(name = name, values = values, ignoredKeys = ignoredKeys))
     }
 
-    private fun normalizeLegacyWidgetVisibility(values: MutableMap<SetupField, SetupValue>) {
+    private fun normalizeLegacyWidgetVisibility(values: MutableMap<SetupField, SetupValue>, homeOnly: Boolean?) {
         if (SetupField.WIDGET_VISIBILITY_MODE in values) return
-        val homeOnly = (values[SetupField.WIDGET_HOME_ONLY] as? SetupValue.Bool)?.value
         val hideInApps = (values[SetupField.WIDGET_HIDE_IN_APPS] as? SetupValue.StrList)?.values
         when {
             homeOnly == true -> {
@@ -613,7 +624,6 @@ private object SetupFieldValidators {
         SetupField.WIDGET_ALPHA to floatIn(WIDGET_ALPHA_MIN, WIDGET_ALPHA_MAX),
         SetupField.WIDGET_SCALE to floatIn(WidgetPreferences.SCALE_MIN, WidgetPreferences.SCALE_MAX),
         SetupField.WIDGET_HIDE_ON_YOUTUBE to boolParser,
-        SetupField.WIDGET_HOME_ONLY to boolParser,
         SetupField.WIDGET_HIDE_IN_APPS to ::parseHideInApps,
         SetupField.WIDGET_LEFT_TAP_ZONING to boolParser,
         SetupField.WIDGET_LEFT_TAP_MODE to strIn(setOf("APP", "SPLIT")),

@@ -88,9 +88,9 @@ class DocsDestinationMapperTest {
             subpage = SettingsSearchIndex.SUBPAGE_GUIDE,
         )
 
-        assertTrue(SettingsSearchIndex.search("что нового").any { it.destination == changelogDest })
+        assertTrue(SettingsSearchIndex.search("更新日志").any { it.destination == changelogDest })
         assertTrue(SettingsSearchIndex.search("changelog").any { it.destination == changelogDest })
-        assertTrue(SettingsSearchIndex.search("инструкция").any { it.destination == guideDest })
+        assertTrue(SettingsSearchIndex.search("使用指南").any { it.destination == guideDest })
         assertTrue(SettingsSearchIndex.search("guide").any { it.destination == guideDest })
     }
 }
