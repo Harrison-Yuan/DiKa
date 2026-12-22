@@ -10,6 +10,8 @@ DiKa 的所有重要变更都记录在这里。
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-22
+
 ### 移除
 - 移除「通过 Wi-Fi 连接 BYD 云」功能：该功能需要中国 VPN 才能让新版 BYD 服务器接受车辆，国内场景不可用。一并移除设置项、帮助与状态文案、`CloudOverWifiManager`、相关 ADB 命令白名单、诊断转储行、字符串与测试；`AdbOnDeviceClient` 现在只放行写入屏障所需的固定命令。
 - 移除「YouTube 时隐藏」小组件开关及其偏好、检测、预设字段和文案（YouTube 在国内不可用）；预设文件里的旧 `hide_on_youtube` 键会被忽略。

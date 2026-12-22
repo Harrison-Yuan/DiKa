@@ -8,6 +8,8 @@ Full releases with APK builds: <https://github.com/Harrison-Yuan/DiKa/releases>.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-22
+
 ### Removed
 - Removed "BYD cloud over Wi-Fi": it required a Chinese VPN for cars on the new BYD servers and is not usable in China. The setting, help and status strings, `CloudOverWifiManager`, its ADB command allowlist, diagnostic dump line, strings and tests are gone; `AdbOnDeviceClient` now only allows the fixed commands needed by the write barrier.
 - Removed the widget "Hide over YouTube" toggle with its preference, detection, preset field and copy (YouTube is unavailable in China); legacy `hide_on_youtube` keys in preset files are ignored.
@@ -490,7 +492,8 @@ From this version DiKa ships under its own brand: the version number restarts at
 - Maneuver arrow on HUD and cluster: clears properly after passing a turn and no longer disappears while stopped when the navigator is quiet (#294, #301).
 - Floating widget on cars where the cluster and projection displays run as separate apps (Leopard 8, DiLink 5.1): their background windows are no longer treated as foreground app switches on the center screen (#303).
 
-[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.3...HEAD
+[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.3...v1.3.0
 [1.2.3]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.0...v1.2.1
