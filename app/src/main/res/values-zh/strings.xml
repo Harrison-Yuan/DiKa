@@ -369,7 +369,7 @@
     <string name="automation_action_media_pause">媒体：暂停</string>
     <string name="automation_action_media_key_hint">仅在播放器已运行时生效：如需启动，请在此步骤前添加“启动应用”。</string>
     <string name="automation_action_hazard_on_hint">只能通过“关闭双闪”动作关闭，请在等待之后添加该动作。倒车需要两条规则：“档位 = R”和“档位不等于 R”。</string>
-    <string name="automation_action_yandex_music">Yandex 音乐</string>
+    <string name="automation_action_yandex_music">播放音乐</string>
     <string name="automation_action_call">拨打电话</string>
     <string name="automation_action_navigate">高德导航路线</string>
     <string name="automation_action_url">打开 URL</string>
@@ -409,10 +409,10 @@
     <string name="automation_url_field_label">URL</string>
     <string name="automation_url_minimize_label">启动后最小化（3 秒后）</string>
 
-    <!-- Yandex Music edit dialog -->
-    <string name="automation_music_dialog_title">Yandex 音乐</string>
-    <string name="automation_music_what_to_play">播放内容：</string>
-    <string name="automation_music_my_wave">我的电台</string>
+    <!-- Music action edit dialog -->
+    <string name="automation_music_dialog_title">播放音乐</string>
+    <string name="automation_music_what_to_play">播放方式：</string>
+    <string name="automation_music_my_wave">打开音乐应用</string>
     <string name="automation_music_minimize_label">启动后最小化（3 秒后）</string>
 
     <!-- Journal dialog -->
@@ -1024,8 +1024,8 @@
     <string name="auto_msg_phone_invalid">动作 #%1$d：电话号码不正确</string>
     <string name="auto_msg_nav_dest_missing">动作 #%1$d：未选择导航目的地</string>
     <string name="auto_msg_url_empty">动作 #%1$d：URL 为空</string>
-    <string name="auto_msg_url_no_scheme">动作 #%1$d：URL 必须包含协议头（http://, yandexmusic://, tel:, ...）</string>
-    <string name="auto_msg_ymusic_mode_missing">动作 #%1$d：未选择 Yandex 音乐模式</string>
+    <string name="auto_msg_url_no_scheme">动作 #%1$d：URL 必须包含协议头（http://, intent://, tel:, ...）</string>
+    <string name="auto_msg_ymusic_mode_missing">动作 #%1$d：未选择音乐播放模式</string>
     <string name="auto_msg_sentry_invalid">动作 #%1$d：哨兵模式状态无效</string>
     <string name="auto_msg_media_key_invalid">动作 #%1$d：请选择播放或暂停</string>
     <string name="auto_msg_hotspot_invalid">动作 #%1$d：热点状态无效</string>
@@ -1040,7 +1040,7 @@
     <string name="auto_act_call">拨打电话</string>
     <string name="auto_act_navigate">高德导航路线</string>
     <string name="auto_act_open_url">打开 URL</string>
-    <string name="auto_act_yandex_music">Yandex 音乐</string>
+    <string name="auto_act_yandex_music">播放音乐</string>
     <!-- sentry (zh was missing) -->
     <string name="automation_action_sentry">哨兵模式</string>
     <string name="automation_action_sentry_on">开启</string>
@@ -1133,7 +1133,6 @@
     <string name="voice_listening">聆听中</string>
     <string name="voice_thinking">思考中</string>
     <string name="voice_error_model_missing">语音模型尚未下载。请在设置的助手部分下载。</string>
-    <string name="voice_error_cloud_stt_missing">该语言的语音识别需要 OpenRouter 密钥和语音检测器。请在设置的助手部分打开“语言”页面。</string>
     <string name="voice_block_park_required">需要挂入 P 挡</string>
 
     <!-- Offline speech recognition: SenseVoice (upgrade) over Paraformer (default) -->
@@ -1167,14 +1166,12 @@
     <string name="settings_voice_volume_hint">回复音量由系统 Voice 声道控制：方向盘音量按键或车辆的声音设置</string>
 
     <!-- TTS: online voices (Wave N) -->
-    <string name="tts_online_failed_policy">在线语音不可用：请求被 OpenRouter 账户的隐私设置拒绝（openrouter.ai/settings/privacy）。</string>
     <string name="tts_online_failed_other">在线语音未响应。</string>
     <string name="tts_online_failed_spoken_local">改用本地语音回答。</string>
     <string name="tts_online_failed_silent">本地语音不可用，回答仅显示在屏幕上。</string>
 
     <!-- TTS: keys for online voices (Wave N) -->
-    <string name="settings_tts_keys_openrouter_hint">在线 Gemini 和 Seed 语音需要 OpenRouter 密钥，请在「连接」页面设置。</string>
-    <string name="settings_minimax_price_hint">每1000字符 $0.06 · 官方启动最快</string>
+    <string name="settings_minimax_price_hint">按量付费，密钥在 MiniMax 开放平台获取。</string>
 
     <!-- Voice tuning: speed/liveliness sliders + preview (local voices only) -->
     <string name="settings_tts_rate_label">语速</string>
@@ -1565,9 +1562,8 @@
     <string name="dispatch_coords_missing">未设置 lat/lon</string>
     <string name="dispatch_url_missing">未设置 url</string>
     <string name="dispatch_query_missing">未设置 query</string>
-    <string name="dispatch_yandex_music_mode_unknown">未知的 Yandex 音乐模式：%1$s</string>
-    <string name="dispatch_youtube_not_installed">未安装 YouTube 应用</string>
-    <string name="dispatch_youtube_mode_unknown">未知的 YouTube 模式：%1$s</string>
+    <string name="dispatch_yandex_music_mode_unknown">未知的音乐播放模式：%1$s</string>
+    <string name="dispatch_music_not_installed">未安装音乐应用（支持网易云音乐、QQ 音乐、酷狗音乐）</string>
     <string name="dispatch_no_handler_app">没有可处理的应用：%1$s</string>
     <string name="dispatch_no_permission">没有权限：%1$s</string>
     <string name="dispatch_navigate_start_failed">无法打开导航应用，请重试</string>
@@ -2020,7 +2016,6 @@
     <string name="setup_voice_gender_word_male">男声</string>
     <string name="setup_voice_gender_word_female">女声</string>
     <string name="setup_voice_local_meta_lang">%1$s · %2$s · %3$d MB</string>
-    <string name="setup_voice_gemini_meta">OpenRouter 密钥</string>
     <string name="setup_voice_minimax_meta">自有 MiniMax 密钥</string>
     <string name="setup_voice_listen_cd">试听</string>
     <string name="setup_voice_delete_cd">删除语音</string>
@@ -2073,7 +2068,6 @@
     <string name="settings_assistant_lang_page_title">助手语言</string>
     <string name="settings_lang_need_recognition">此语言需要下载语音识别模型，%1$d MB</string>
     <string name="settings_lang_need_vad">需要下载语音检测器，2 MB</string>
-    <string name="settings_lang_need_openrouter">需要 OpenRouter 密钥：此语言的语音在云端识别</string>
     <string name="settings_lang_need_voice">需要下载语音</string>
     <string name="settings_lang_action_download">下载</string>
     <string name="settings_lang_ready">此语言已全部就绪</string>

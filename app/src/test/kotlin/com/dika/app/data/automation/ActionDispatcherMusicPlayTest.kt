@@ -34,7 +34,7 @@ class ActionDispatcherMusicPlayTest {
     @Test fun music_play_uses_media_session_when_available() = runBlocking {
         val controls = mockk<MediaController.TransportControls>(relaxed = true)
         val controller = mockk<MediaController> {
-            every { packageName } returns "ru.yandex.music"
+            every { packageName } returns "com.netease.cloudmusic"
             every { transportControls } returns controls
         }
         dispatcher.activeMediaControllers = { listOf(controller) }

@@ -2,6 +2,7 @@ package com.dika.voice.tts.online
 
 import android.util.Log
 import com.dika.voice.core.AudioChunk
+import com.dika.voice.core.VoiceLanguage
 import com.dika.voice.core.WavCodec
 
 import kotlinx.coroutines.CoroutineStart
@@ -24,14 +25,15 @@ import java.io.IOException
 import com.dika.voice.core.VoiceGender
 
 /**
- * MiniMax speech-2.8-turbo TTS over MiniMax's own API (`api.minimax.io`, reached directly).
- * The old fal.ai / Replicate proxy transports went with them being unreachable from China;
- * official renders raw PCM at a fixed sample rate and streams it as SSE.
+ * MiniMax speech-2.8-turbo TTS over MiniMax's domestic API (`api.minimax.cn`, reached directly
+ * from China). The old fal.ai / Replicate proxy transports went with them being unreachable from
+ * China; official renders raw PCM at a fixed sample rate and streams it as SSE.
  */
 class MiniMaxTtsBackend(
     private val http: OkHttpClient,
     private val apiKey: suspend () -> String,
-    private val officialBaseUrl: String = "https://api.minimax.io",
+    private val language: () -> VoiceLanguage = { VoiceLanguage.RU },
+    private val officialBaseUrl: String = "https://api.minimax.cn",
     /** Fire-and-forget connection prewarm hook wired by the host (see HttpPrewarm). */
     private val prewarmHost: (String) -> Unit = {},
 ) : OnlineTtsBackend {
@@ -180,13 +182,9 @@ class MiniMaxTtsBackend(
         put("model", MODEL)
         put("text", text)
         put("voice_setting", JSONObject().put("voice_id", voice))
-        // Tells the model the text is Russian instead of letting it guess per sentence (short
-        // replies are where a guess goes wrong). Non-Cyrillic text, and Cyrillic with letters
-        // Russian lacks (Belarusian/Ukrainian), keeps the old request untouched, so replies in
-        // other interface languages sound as before.
-        if (text.any { it in '\u0400'..'\u04FF' } && text.none { it in NON_RUSSIAN_CYRILLIC }) {
-            put("language_boost", "Russian")
-        }
+        // Tells the model the assistant's language instead of letting it guess per sentence
+        // (short replies are where a guess goes wrong).
+        languageBoost(language())?.let { put("language_boost", it) }
         put(
             "audio_setting",
             JSONObject().apply {
@@ -233,11 +231,25 @@ class MiniMaxTtsBackend(
         private val JSON_MEDIA = "application/json".toMediaType()
         private const val OFFICIAL_SAMPLE_RATE = 24_000
         private const val STREAM_STATUS_DONE = 2
-        private const val NON_RUSSIAN_CYRILLIC = "іўїєґІЎЇЄҐ"
 
         // MiniMax speech-2.8-turbo voice/model ids -- verify against provider docs on first on-car smoke.
         const val MALE_VOICE = "Russian_ReliableMan"
         const val FEMALE_VOICE = "Russian_BrightHeroine"
         const val MODEL = "speech-2.8-turbo"
+
+        /** MiniMax `language_boost` value for [language]; null lets the model auto-detect. */
+        internal fun languageBoost(language: VoiceLanguage): String? = when (language) {
+            VoiceLanguage.ZH -> "Chinese"
+            VoiceLanguage.EN -> "English"
+            VoiceLanguage.ES -> "Spanish"
+            VoiceLanguage.RU -> "Russian"
+            VoiceLanguage.PL -> "Polish"
+            VoiceLanguage.RO -> "Romanian"
+            VoiceLanguage.UK -> "Ukrainian"
+            VoiceLanguage.AR -> "Arabic"
+            VoiceLanguage.DE -> "German"
+            VoiceLanguage.TR -> "Turkish"
+            VoiceLanguage.KK, VoiceLanguage.UZ -> null
+        }
     }
 }

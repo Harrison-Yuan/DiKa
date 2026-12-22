@@ -34,7 +34,6 @@ import com.dika.voice.session.VoiceJournal
 import com.dika.voice.session.VoiceJournalDump
 
 import com.dika.voice.tts.TtsModelManager
-import com.dika.voice.tts.online.OnlineVoiceCatalog
 import java.io.File
 import java.io.FileWriter
 import java.text.SimpleDateFormat
@@ -48,7 +47,6 @@ import com.dika.voice.models.ModelLoadGuard
 import com.dika.voice.asr.AsrModelManager
 import com.dika.voice.asr.AsrModelSpec
 import com.dika.voice.asr.AsrModels
-import com.dika.voice.core.VoiceGender
 
 /** Writes the diagnostic dump header that opens every log recording ([SettingsViewModel.startLogRecording]). */
 class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( // Hilt-injected dependencies
@@ -524,12 +522,7 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                 val source = config.onlineVoiceSource
                 val voice = config.offlineVoiceId ?: TtsModelManager.DEFAULT_VOICE_ID
                 val gender = if (config.gender == com.dika.voice.core.VoiceGender.FEMALE) "f" else "m"
-                val onlineVoicePart = if (source in OnlineVoiceCatalog.SELECTABLE_SOURCES) {
-                    val ttsGender = if (gender == "f") VoiceGender.FEMALE else VoiceGender.MALE
-                    val stored = voiceSettings.onlineVoiceId(OnlineVoiceCatalog.prefKey(source, ttsGender))
-                    " online_voice=${OnlineVoiceCatalog.resolve(source, ttsGender, stored).id}"
-                } else ""
-                appendLine("tts: source=$source offline_voice=$voice gender=$gender$onlineVoicePart")
+                appendLine("tts: source=$source offline_voice=$voice gender=$gender")
             } catch (e: Exception) {
                 appendLine("(failed to gather tts source: ${e.message})")
             }
@@ -548,12 +541,12 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                     } else {
                         com.dika.voice.asr.AsrModelSpec.forLanguage(voiceLang)
                     }
-                    val activeManager = spec?.let { asrModels?.manager(it) } ?: gigaAmModelManager
+                    val activeManager = asrModels?.manager(spec) ?: gigaAmModelManager
                     val vadManager = asrModels?.vadManager() ?: gigaAmModelManager
-                    val modelReady = if (spec == null) "n/a" else activeManager.isModelReady().toString()
+                    val modelReady = activeManager.isModelReady().toString()
                     val vadReady = vadManager.isVadReady()
-                    val ready = if (spec == null) vadReady else activeManager.isReady()
-                    appendLine("voice_asr: lang=${voiceLang.code} spec=${spec?.id ?: "cloud"} model_ready=$modelReady vad_ready=$vadReady")
+                    val ready = activeManager.isReady()
+                    appendLine("voice_asr: lang=${voiceLang.code} spec=${spec.id} model_ready=$modelReady vad_ready=$vadReady")
                     fun counts(m: Map<String, Int>) = "recognizer=${m[com.dika.voice.models.ModelLoadGuard.ARTIFACT_RECOGNIZER] ?: 0}" +
                         "/vad=${m[com.dika.voice.models.ModelLoadGuard.ARTIFACT_VAD] ?: 0}"
                     appendLine("asr_model: ready=$ready tripped=${asrLoadGuard.isTripped()} " +

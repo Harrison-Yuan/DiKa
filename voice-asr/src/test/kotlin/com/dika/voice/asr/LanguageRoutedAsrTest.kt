@@ -62,10 +62,10 @@ class LanguageRoutedAsrTest {
     @Test
     fun `routes isReady, isWarm, warmUp and transcribe to engine for current language spec`() = runTest {
         var currentLanguage = VoiceLanguage.ZH
-        val engines = mutableMapOf<AsrModelSpec?, RecordingAsr>()
+        val engines = mutableMapOf<AsrModelSpec, RecordingAsr>()
         val router = LanguageRoutedAsr({ currentLanguage }) { spec ->
             engines.getOrPut(spec) {
-                RecordingAsr(event = ContinuousAsrEvent.Utterance("from-${spec?.id ?: "cloud"}"))
+                RecordingAsr(event = ContinuousAsrEvent.Utterance("from-${spec.id}"))
             }
         }
 
@@ -90,22 +90,23 @@ class LanguageRoutedAsrTest {
         assertEquals(2, zhEn.warmUpCalls)
         assertEquals(2, zhEn.transcribeCalls)
 
+        // Every language outside zh/en shares the one multilingual Whisper engine.
         listOf(VoiceLanguage.DE, VoiceLanguage.KK, VoiceLanguage.AR, VoiceLanguage.RU).forEachIndexed { idx, lang ->
             currentLanguage = lang
-            assertEquals(listOf(ContinuousAsrEvent.Utterance("from-cloud")), exercise())
-            val cloud = engines.getValue(null)
-            assertEquals(idx + 1, cloud.isReadyCalls)
-            assertEquals(idx + 1, cloud.isWarmCalls)
-            assertEquals(idx + 1, cloud.warmUpCalls)
-            assertEquals(idx + 1, cloud.transcribeCalls)
+            assertEquals(listOf(ContinuousAsrEvent.Utterance("from-whisper-tiny")), exercise())
+            val whisper = engines.getValue(AsrModelSpec.WHISPER_MULTILINGUAL)
+            assertEquals(idx + 1, whisper.isReadyCalls)
+            assertEquals(idx + 1, whisper.isWarmCalls)
+            assertEquals(idx + 1, whisper.warmUpCalls)
+            assertEquals(idx + 1, whisper.transcribeCalls)
         }
     }
 
     @Test
     fun `caches engines per spec and releases previous engine exactly once on language switch`() = runTest {
         var currentLanguage = VoiceLanguage.ZH
-        val factoryCounts = mutableMapOf<AsrModelSpec?, Int>()
-        val engines = mutableMapOf<AsrModelSpec?, RecordingAsr>()
+        val factoryCounts = mutableMapOf<AsrModelSpec, Int>()
+        val engines = mutableMapOf<AsrModelSpec, RecordingAsr>()
         val router = LanguageRoutedAsr({ currentLanguage }) { spec ->
             factoryCounts[spec] = (factoryCounts[spec] ?: 0) + 1
             engines.getOrPut(spec) { RecordingAsr() }
@@ -123,17 +124,17 @@ class LanguageRoutedAsrTest {
         assertEquals(1, factoryCounts[AsrModelSpec.PARAFORMER_ZH_SMALL])
         assertEquals(0, small.releaseCalls)
 
-        // Switch to online-only PL (null): releases the model engine once and creates cloud once
+        // Switch to PL (Whisper): releases the zh/en engine once and creates the Whisper engine once
         currentLanguage = VoiceLanguage.PL
         router.warmUp()
         assertEquals(1, small.releaseCalls)
 
         router.transcribe(flowOf(ShortArray(160))).toList()
         router.isReady()
-        val cloud = engines.getValue(null)
-        assertEquals(1, factoryCounts[null])
+        val whisper = engines.getValue(AsrModelSpec.WHISPER_MULTILINGUAL)
+        assertEquals(1, factoryCounts[AsrModelSpec.WHISPER_MULTILINGUAL])
         assertEquals(1, small.releaseCalls)
-        assertEquals(0, cloud.releaseCalls)
+        assertEquals(0, whisper.releaseCalls)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -156,7 +157,7 @@ class LanguageRoutedAsrTest {
         val router = LanguageRoutedAsr({ currentLanguage }) { spec ->
             when (spec) {
                 AsrModelSpec.PARAFORMER_ZH_SMALL -> engineA
-                null -> engineB
+                AsrModelSpec.WHISPER_MULTILINGUAL -> engineB
                 else -> error("unexpected spec $spec")
             }
         }
@@ -182,27 +183,27 @@ class LanguageRoutedAsrTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `language switch stops forwarding frames to open cloud session and completes returned flow`() = runTest {
+    fun `language switch stops forwarding frames to the previous session and completes returned flow`() = runTest {
         var currentLanguage = VoiceLanguage.PL
-        val cloudSubscribed = CompletableDeferred<Unit>()
+        val whisperSubscribed = CompletableDeferred<Unit>()
         val receivedFrames = mutableListOf<ShortArray>()
-        val cloudEngine = object : ContinuousAsr {
+        val whisperEngine = object : ContinuousAsr {
             override fun isReady(): Boolean = true
             override fun transcribe(pcm: Flow<ShortArray>): Flow<ContinuousAsrEvent> = flow {
-                cloudSubscribed.complete(Unit)
+                whisperSubscribed.complete(Unit)
                 pcm.collect { receivedFrames += it }
             }
         }
         val localEngine = RecordingAsr()
         val router = LanguageRoutedAsr({ currentLanguage }) { spec ->
-            if (spec == null) cloudEngine else localEngine
+            if (spec == AsrModelSpec.WHISPER_MULTILINGUAL) whisperEngine else localEngine
         }
 
         val pcm = MutableSharedFlow<ShortArray>(extraBufferCapacity = 8)
         val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) {
             router.transcribe(pcm).toList()
         }
-        cloudSubscribed.await()
+        whisperSubscribed.await()
 
         pcm.emit(shortArrayOf(1))
         pcm.emit(shortArrayOf(2))
@@ -242,7 +243,7 @@ class LanguageRoutedAsrTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun `mid-session runnable switch from the target to the upgrade keeps the session alive and releases the old one`() = runTest {
-        var currentRunnable: AsrModelSpec? = AsrModelSpec.PARAFORMER_ZH_SMALL
+        var currentRunnable: AsrModelSpec = AsrModelSpec.PARAFORMER_ZH_SMALL
         val smallSubscribed = CompletableDeferred<Unit>()
         val receivedFrames = mutableListOf<ShortArray>()
         val smallEngine = object : ContinuousAsr {
@@ -299,7 +300,7 @@ class LanguageRoutedAsrTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `language switch from a local model to a cloud language still stops forwarding frames`() = runTest {
+    fun `language switch from a local model to another model still stops forwarding frames`() = runTest {
         var currentLanguage = VoiceLanguage.ZH
         val smallSubscribed = CompletableDeferred<Unit>()
         val receivedFrames = mutableListOf<ShortArray>()
@@ -310,13 +311,15 @@ class LanguageRoutedAsrTest {
                 pcm.collect { receivedFrames += it }
             }
         }
-        val cloudEngine = RecordingAsr()
+        val whisperEngine = RecordingAsr()
         val router = LanguageRoutedAsr(
             language = { currentLanguage },
             runnable = { lang: VoiceLanguage ->
-                if (lang == VoiceLanguage.ZH) AsrModelSpec.PARAFORMER_ZH_SMALL else null
+                if (lang == VoiceLanguage.ZH) AsrModelSpec.PARAFORMER_ZH_SMALL else AsrModelSpec.WHISPER_MULTILINGUAL
             },
-            engineFor = { spec -> if (spec == null) cloudEngine else smallEngine },
+            engineFor = { spec ->
+                if (spec == AsrModelSpec.WHISPER_MULTILINGUAL) whisperEngine else smallEngine
+            },
         )
 
         val pcm = MutableSharedFlow<ShortArray>(extraBufferCapacity = 8)

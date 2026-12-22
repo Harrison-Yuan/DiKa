@@ -239,10 +239,8 @@ data class SettingsUiState(
     val ttsDownloadFailed: Set<String> = emptySet(),
     val ttsRate: Float = 1.0f,
     val ttsLiveliness: Int = 33,
-    // Wave N: online TTS source ("offline" or a backend id: "gemini"/"seed"/"minimax")
+    // Online TTS source: "offline" or "minimax"
     val ttsSource: String = TtsRouter.OFFLINE,
-    /** Selected voice id keyed by [OnlineVoiceCatalog.prefKey] for Gemini and Seed x male/female. */
-    val onlineVoiceSelection: Map<String, String> = emptyMap(),
     /** Never expose the raw MiniMax key in state -- only whether one is saved. */
     val minimaxKeySet: Boolean = false,
     // GigaAM ASR and shared silero VAD download state
@@ -647,15 +645,6 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             val ttsRate = config.speechRate
             val ttsLiveliness = config.liveliness
             val ttsSource = config.onlineVoiceSource
-            val onlineVoiceSelection = buildMap {
-                for (source in OnlineVoiceCatalog.SELECTABLE_SOURCES) {
-                    for (gender in VoiceGender.entries) {
-                        val key = OnlineVoiceCatalog.prefKey(source, gender)
-                        val stored = voiceSettings.onlineVoiceId(key)
-                        put(key, OnlineVoiceCatalog.resolve(source, gender, stored).id)
-                    }
-                }
-            }
             val agentName = config.agentName
             val agentPersona = config.personaId ?: AgentPersona.NAVIGATOR.id
             val seasonalPersonasUnlocked = com.dika.app.voice.SeasonalPersonaUnlock.isUnlocked(appContext)
@@ -694,7 +683,6 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                     ttsRate = ttsRate,
                     ttsLiveliness = ttsLiveliness,
                     ttsSource = ttsSource,
-                    onlineVoiceSelection = onlineVoiceSelection,
                     agentName = agentName,
                     agentPersona = agentPersona,
                     seasonalPersonasUnlocked = seasonalPersonasUnlocked,
@@ -1502,89 +1490,31 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     }
 
     /**
-     * Selects a specific online voice ([voiceId]) for [source] (Gemini or Seed), persists it under
-     * the voice's own gender key in SharedPreferences("voice"), and activates [source] as tts_source.
+     * Selects the MiniMax online TTS source and plays its preview. Rejected when its key is unset,
+     * mirroring the disabled row in the UI.
      */
-    fun selectOnlineVoice(source: String, voiceId: String) {
-        val voice = OnlineVoiceCatalog.findById(source, voiceId)
-        if (voice == null) {
-            Log.w("SettingsViewModel", "selectOnlineVoice: unknown voice id=$voiceId for source=$source")
-            return
-        }
-        val key = OnlineVoiceCatalog.prefKey(source, voice.gender)
-        voiceSettings.setOnlineVoiceId(key, voice.id)
-        _uiState.update { it.copy(onlineVoiceSelection = it.onlineVoiceSelection + (key to voice.id)) }
-        setTtsSource(source)
-        Log.d("SettingsViewModel", "selectOnlineVoice: source=$source gender=${voice.gender} id=${voice.id}")
-    }
-
-    /**
-     * Selects an online TTS source (and optional [voiceId]) and plays its preview if accepted:
-     * for Russian, Gemini and Seed play packaged samples while MiniMax synthesizes live;
-     * for other languages, supported sources synthesize [VoiceLanguage.previewPhrase] live
-     * when an OpenRouter key is configured.
-     */
-    fun listenOnlineVoice(source: String, voiceId: String? = null) {
+    fun listenOnlineVoice(source: String) {
         val state = _uiState.value
+        if (source != OnlineVoiceCatalog.MINIMAX || !state.minimaxKeySet) return
         val language = VoiceLanguage.fromCode(state.voiceLanguage)
-        if (language == VoiceLanguage.RU) {
-            listenOnlineVoiceRu(source, voiceId)
-            return
-        }
-        if (!OnlineVoiceCatalog.supports(source, language)) return
-        if (source in OnlineVoiceCatalog.SELECTABLE_SOURCES && state.openRouterApiKey.isBlank()) return
-        if (voiceId != null) {
-            val voice = OnlineVoiceCatalog.findById(source, voiceId)
-            if (voice == null || !voice.speaks(language)) {
-                Log.w(TAG, "listenOnlineVoice: unsupported voice id=$voiceId for source=$source lang=${language.code}")
-                return
-            }
-            selectOnlineVoice(source, voiceId)
-        } else {
-            val gender = if (state.agentGender == "f") VoiceGender.FEMALE else VoiceGender.MALE
-            if (OnlineVoiceCatalog.voices(source, gender, language).isEmpty()) return
-            setTtsSource(source)
-        }
+        setTtsSource(source)
         if (_uiState.value.ttsSource != source) return
         ttsEngine.speak(language.previewPhrase)
     }
 
-    private fun listenOnlineVoiceRu(source: String, voiceId: String?) {
-        if (source == MINIMAX_SOURCE && !_uiState.value.minimaxKeySet) return
-        if (voiceId != null) {
-            if (OnlineVoiceCatalog.findById(source, voiceId) == null) {
-                Log.w(TAG, "listenOnlineVoice: unknown voice id=$voiceId for source=$source")
-                return
-            }
-            selectOnlineVoice(source, voiceId)
-        } else {
-            setTtsSource(source)
-        }
-        if (_uiState.value.ttsSource != source) return
-        if (source in OnlineVoiceCatalog.SELECTABLE_SOURCES) {
-            val targetVoiceId = voiceId ?: run {
-                val gender = if (_uiState.value.agentGender == "f") VoiceGender.FEMALE else VoiceGender.MALE
-                val stored = _uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(source, gender)]
-                OnlineVoiceCatalog.resolve(source, gender, stored).id
-            }
-            voiceSamples.play(source, targetVoiceId, VoiceLanguage.RU)
-        } else {
-            ttsEngine.speak(PREVIEW_VOICE_TEXT)
-        }
-    }
-
-    // --- Wave N: online TTS source (Gemini and Seed via OpenRouter, MiniMax) ---
+    // --- Online TTS source (MiniMax) ---
 
     /**
-     * Switches which voice renders agent replies: "offline" (the local voice list) or an
-     * online backend id ("gemini"/"seed"/"minimax"). Persists into SharedPreferences("voice")
-     * under "tts_source", the same access pattern as setTtsVoice/setTtsRate -- TtsRouter
-     * (VoiceModule.provideTtsEngine) reads it directly with no Room round-trip and no reload,
-     * since it re-checks the source on every speak() call. Selecting "minimax" while its key
-     * is unset is rejected here too, mirroring the disabled row in the UI.
+     * Switches which voice renders agent replies: "offline" (the local voice list) or "minimax".
+     * Persists into SharedPreferences("voice") under "tts_source", the same access pattern as
+     * setTtsVoice/setTtsRate -- TtsRouter (VoiceModule.provideTtsEngine) reads it directly with no
+     * Room round-trip and no reload, since it re-checks the source on every speak() call.
+     * Selecting "minimax" while its key is unset is rejected here too, mirroring the disabled row
+     * in the UI.
      */
     fun setTtsSource(source: String) {
-        if (source == MINIMAX_SOURCE && !_uiState.value.minimaxKeySet) return
+        if (source != TtsRouter.OFFLINE && source != OnlineVoiceCatalog.MINIMAX) return
+        if (source == OnlineVoiceCatalog.MINIMAX && !_uiState.value.minimaxKeySet) return
         _uiState.update { it.copy(ttsSource = source) }
         voiceSettings.setTtsSource(source)
     }
@@ -1598,7 +1528,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     fun setMinimaxKey(key: String) {
         val trimmed = key.trim()
         _uiState.update { it.copy(minimaxKeySet = trimmed.isNotBlank()) }
-        if (trimmed.isBlank() && _uiState.value.ttsSource == MINIMAX_SOURCE) {
+        if (trimmed.isBlank() && _uiState.value.ttsSource == OnlineVoiceCatalog.MINIMAX) {
             setTtsSource(TtsRouter.OFFLINE)
         }
         viewModelScope.launch {
@@ -1611,14 +1541,14 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     fun downloadAsrModel(spec: AsrModelSpec) = voiceModelDownloads.downloadAsr(spec)
 
     fun downloadLanguageAsrModel() {
-        val spec = AsrModelSpec.forLanguage(VoiceLanguage.fromCode(_uiState.value.voiceLanguage)) ?: return
+        val spec = AsrModelSpec.forLanguage(VoiceLanguage.fromCode(_uiState.value.voiceLanguage))
         voiceModelDownloads.downloadAsr(spec)
     }
 
     fun deleteLanguageAsrModel() {
         val state = _uiState.value
         val lang = VoiceLanguage.fromCode(state.voiceLanguage)
-        val spec = AsrModelSpec.runnableForLanguage(lang) { it.id in state.asrReady } ?: return
+        val spec = AsrModelSpec.runnableForLanguage(lang) { it.id in state.asrReady }
         voiceModelDownloads.deleteAsr(spec)
     }
 
@@ -1637,7 +1567,6 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         val language = VoiceLanguage.fromCode(s.voiceLanguage)
         val needs = languageNeeds(
             language = language,
-            openRouterKeySet = s.openRouterApiKey.isNotBlank(),
             asrReady = s.asrReady,
             vadReady = s.vadReady,
             ttsSource = s.ttsSource,
@@ -1645,7 +1574,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             ttsReady = s.ttsReadyVoices,
         )
         val asrSpec = AsrModelSpec.forLanguage(language)
-        if (LanguageNeed.RECOGNITION_MODEL in needs && asrSpec != null) {
+        if (LanguageNeed.RECOGNITION_MODEL in needs) {
             voiceModelDownloads.downloadAsr(asrSpec)
         } else if (LanguageNeed.SPEECH_DETECTOR in needs) {
             voiceModelDownloads.downloadVad()
@@ -1711,7 +1640,6 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             currentVoice = currentVoice,
             currentSource = state.ttsSource,
             readyVoices = state.ttsReadyVoices,
-            hasOpenRouterKey = state.openRouterApiKey.isNotBlank(),
         )
         if (nextVoice.id != currentVoice.id) {
             setTtsVoice(nextVoice.id)
@@ -1826,14 +1754,12 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
 
     companion object {
         private const val TAG = "SettingsViewModel"
-        /** Default for new users only (decision Andy 2026-09-25): the Lite tier, cheapest and
-         *  fastest of the current line, which is what the voice path is tuned for. */
+        /** Default for new users only: DeepSeek's fast general chat model, tuned for the voice path. */
         internal const val DEFAULT_OPENROUTER_MODEL = LlmConnectionResolver.DEFAULT_OPENROUTER_MODEL
         private const val PREVIEW_VOICE_TEXT =
             "Маршрут построен. Через двести метров поверните направо."
         private const val AGENT_TEST_PROMPT =
             "连接测试。调用工具 get_vehicle_state，用一个短句回答当前电池电量。"
-        private const val MINIMAX_SOURCE = "minimax"
     }
 
     fun startLogRecording() {

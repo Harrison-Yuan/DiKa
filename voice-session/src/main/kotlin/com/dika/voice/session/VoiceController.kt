@@ -287,14 +287,9 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             val identity = agentIdentity()
             // Medium gate: the driver just tried to use voice and the offline model is not there —
             // start provisioning it now, so the next attempt works without hunting for the settings
-            // page. autoProvision no-ops without Wi-Fi and dedupes an already-running download, and it
-            // is left alone for online languages (which need a key, not a download).
-            if (identity.language.offline) {
-                assets.autoProvision(identity.language)
-            }
-            val msg = strings.get(
-                if (identity.language.offline) SessionText.MODEL_MISSING else SessionText.CLOUD_STT_MISSING,
-            )
+            // page. autoProvision no-ops without Wi-Fi and dedupes an already-running download.
+            assets.autoProvision(identity.language)
+            val msg = strings.get(SessionText.MODEL_MISSING)
             // The message is in the UI language; only Russian speaks it verbatim, other voice
             // languages speak their own terse failed phrase.
             val spoken = if (identity.language == VoiceLanguage.RU) msg else identity.language.failed
@@ -302,7 +297,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             record(
                 VoiceJournalEntry(transcript = "", route = VoiceJournalEntry.Route.REFUSED, detail = "",
                     outcome = VoiceJournalEntry.Outcome.ERROR, reason = msg, refusal = VoiceRefusal.MODEL_MISSING),
-                if (identity.language.offline) "Offline ASR model not ready" else "Cloud STT not ready"
+                "Offline ASR model not ready"
             )
             ui.releaseBusy()
             scheduleIdleReset()

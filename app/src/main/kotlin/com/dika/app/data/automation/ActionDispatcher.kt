@@ -100,16 +100,12 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         private const val BT_CALL_PACKAGE = "com.byd.bluetoothcall"
         private const val BT_CALL_ACTION_DIAL_HANGUP = "com.byd.btcall.action.DIAL_HANGUP"
         private const val BT_CALL_KEYCODE_DIAL = 313
-        private const val YANDEX_MUSIC_PACKAGE = "ru.yandex.music"
         // Music apps the voice assistant can drive, in matching order for playFromSearch.
-        // A missing package is skipped, so a Chinese car with no Yandex lands on NetEase/QQ.
         private val MUSIC_PACKAGES = listOf(
-            YANDEX_MUSIC_PACKAGE,
             "com.netease.cloudmusic",
             "com.tencent.qqmusic",
             "com.kugou.android",
         )
-        private val YOUTUBE_PACKAGES = listOf("anddea.youtube", "com.google.android.youtube")
         // Hard cap on user-set delay action (24 h); DiKa only runs while the car is on.
         internal const val MAX_DELAY_MS = 86_400_000L
         private val BLOCKED_PATTERNS = listOf("发送CAN", "执行SHELL", "下电")
@@ -826,8 +822,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
             "call" -> dial(action)
             "navigate" -> navigate(action)
             "url" -> openUrl(action)
-            "yandex_music" -> launchYandexMusic(action)
-            "youtube" -> launchYoutube(action)
+            "yandex_music" -> launchMusic(action)
             "go_home" -> goHome()
             "go_back" -> goBack()
             "delay" -> dispatchDelay(action)
@@ -1728,8 +1723,8 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         return result
     }
 
-    @Suppress("CyclomaticComplexMethod") // play / search / mybeat plus China app fallback
-    private suspend fun launchYandexMusic(action: ActionDef): DispatchResult {
+    @Suppress("CyclomaticComplexMethod") // play / search / mybeat
+    private suspend fun launchMusic(action: ActionDef): DispatchResult {
         val payload = parsePayload(action.payload)
         val mode = payload?.optString("mode")?.takeIf(String::isNotBlank) ?: "mybeat"
         if (mode == "play") {
@@ -1738,7 +1733,6 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
                 ?: return DispatchResult(false, appStrings.get(R.string.dispatch_query_missing))
             // Real playback path: playFromSearch on a live music MediaSession starts the top hit;
             // the MEDIA_PLAY_FROM_SEARCH intent below only opens the search screen (APK 337).
-            // Works for NetEase/QQ Music as well as Yandex when installed on this car.
             val controller = runCatching { activeMediaControllers() }
                 .getOrDefault(emptyList())
                 .firstOrNull { it.packageName in MUSIC_PACKAGES }
@@ -1750,76 +1744,37 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
             }
             // No live session / no listener access: fall through to the search intent so the
             // command still does something visible.
-            return launchYandexMusic(action.copy(
+            return launchMusic(action.copy(
                 payload = playPayload.put("mode", "search").toString()))
         }
         if (mode == "search") {
             val query = payload?.optString("query")?.takeIf(String::isNotBlank)
                 ?: return DispatchResult(false, appStrings.get(R.string.dispatch_query_missing))
-            val pkg = installedMusicPackage() ?: YANDEX_MUSIC_PACKAGE
+            val pkg = installedMusicPackage()
+                ?: return DispatchResult(false, appStrings.get(R.string.dispatch_music_not_installed))
             val intent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
                 .setPackage(pkg)
                 .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
                 .putExtra(SearchManager.QUERY, query)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            val result = tryStartActivity(intent, "yandex_music_search:$query")
+            val result = tryStartActivity(intent, "music_search:$query")
             if (result.success) maybeMinimize(payload)
             return result
         }
         if (mode != "mybeat") {
             return DispatchResult(false, appStrings.get(R.string.dispatch_yandex_music_mode_unknown, mode))
         }
-        // Yandex keeps its "My Wave" deep link. A Chinese music app has no such screen, so open
-        // the first installed one instead when Yandex is absent.
-        val chinaPackage = if (!isPackageInstalled(YANDEX_MUSIC_PACKAGE)) {
-            MUSIC_PACKAGES.firstOrNull { it != YANDEX_MUSIC_PACKAGE && isPackageInstalled(it) }
-        } else null
-        if (chinaPackage != null) {
-            val launch = context.packageManager.getLaunchIntentForPackage(chinaPackage)
-                ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                ?: return DispatchResult(false, appStrings.get(R.string.dispatch_yandex_music_mode_unknown, mode))
-            val result = tryStartActivity(launch, "music_launch:$chinaPackage")
-            if (result.success) maybeMinimize(payload)
-            return result
-        }
-        val deeplink = "yandexmusic://radio/user/onyourwave?play=true"
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(deeplink))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val result = tryStartActivity(intent, "yandex_music:$mode")
+        val pkg = installedMusicPackage()
+            ?: return DispatchResult(false, appStrings.get(R.string.dispatch_music_not_installed))
+        val launch = context.packageManager.getLaunchIntentForPackage(pkg)
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ?: return DispatchResult(false, appStrings.get(R.string.dispatch_music_not_installed))
+        val result = tryStartActivity(launch, "music_launch:$pkg")
         if (result.success) maybeMinimize(payload)
         return result
     }
 
     private fun installedMusicPackage(): String? = MUSIC_PACKAGES.firstOrNull { isPackageInstalled(it) }
-
-    // --- youtube (search / play-from-search) ---
-
-    private suspend fun launchYoutube(action: ActionDef): DispatchResult {
-        val payload = parsePayload(action.payload)
-        val query = payload?.optString("query")?.takeIf(String::isNotBlank)
-            ?: return DispatchResult(false, appStrings.get(R.string.dispatch_query_missing))
-        val pkg = YOUTUBE_PACKAGES.firstOrNull { isPackageInstalled(it) }
-            ?: return DispatchResult(false, appStrings.get(R.string.dispatch_youtube_not_installed))
-        val mode = payload.optString("mode").takeIf(String::isNotBlank) ?: "play"
-        val intent = when (mode) {
-            // Assistant-style voice search: stock YouTube auto-plays the top hit for this intent.
-            // Whether the anddea (ReVanced) build keeps that behavior is validated on-car; the
-            // search screen it opens otherwise is an acceptable degradation.
-            "play" -> Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
-                .setPackage(pkg)
-                .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
-                .putExtra(SearchManager.QUERY, query)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            "search" -> Intent(Intent.ACTION_VIEW,
-                Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query)))
-                .setPackage(pkg)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            else -> return DispatchResult(false, appStrings.get(R.string.dispatch_youtube_mode_unknown, mode))
-        }
-        val result = tryStartActivity(intent, "youtube_$mode:$query")
-        if (result.success) maybeMinimize(payload)
-        return result
-    }
 
     private fun isPackageInstalled(pkg: String): Boolean =
         context.packageManager.getLaunchIntentForPackage(pkg) != null

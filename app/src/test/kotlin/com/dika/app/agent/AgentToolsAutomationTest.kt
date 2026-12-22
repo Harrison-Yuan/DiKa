@@ -238,21 +238,17 @@ class AgentToolsAutomationTest {
         assertTrue(summary, summary.contains("окна", ignoreCase = true))
     }
 
-    @Test fun create_automation_accepts_go_home_and_youtube_actions() = runTest {
+    @Test fun create_automation_accepts_go_home_action() = runTest {
         coEvery { ruleDao.getAllList() } returns emptyList()
         val slot = slot<RuleEntity>()
         coEvery { ruleDao.insert(capture(slot)) } returns 1L
 
         val out = JSONObject(tools().execute(call("create_automation", createArgs(
-            actions = """[{"kind":"go_home"},{"kind":"youtube","query":"джаз"}]"""))))
+            actions = """[{"kind":"go_home"}]"""))))
 
         assertTrue(out.toString(), out.getBoolean("ok"))
         val actions = ActionDef.listFromJson(slot.captured.actions)
         assertEquals("go_home", actions[0].kind)
-        assertEquals("youtube", actions[1].kind)
-        val payload = JSONObject(actions[1].payload!!)
-        assertEquals("джаз", payload.getString("query"))
-        assertEquals("play", payload.getString("mode"))
     }
 
     @Test fun create_automation_accepts_go_back() = runTest {
@@ -319,8 +315,6 @@ class AgentToolsAutomationTest {
 
     private val refusedCases by lazy {
         listOf(
-            RefusedCase("youtube without a query",
-                createArgs(actions = """[{"kind":"youtube"}]"""), errorContains = "YouTube"),
             RefusedCase("place trigger not found",
                 createArgs(trigger = """{"kind":"place_exit","place_name":"Дача"}"""),
                 errorEquals = "место не найдено: Дача"),
@@ -347,7 +341,7 @@ class AgentToolsAutomationTest {
                 errorEquals = "не указаны координаты lat/lon"),
             RefusedCase("yandex_music without mode",
                 createArgs(actions = """[{"kind":"yandex_music"}]"""),
-                errorEquals = "не указан режим Я.Музыки"),
+                errorEquals = "не указан режим воспроизведения музыки"),
             RefusedCase("sentry without on",
                 createArgs(actions = """[{"kind":"sentry"}]"""),
                 errorEquals = "не указано состояние охранного режима"),

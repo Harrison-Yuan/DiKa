@@ -7,11 +7,12 @@ import org.junit.Test
 class TtsSourceMigrationTest {
 
     @Test
-    fun `openai is migrated to offline and persisted, every other stored value passes through untouched`() {
+    fun `retired sources are migrated to offline and persisted, offline and minimax pass through untouched`() {
         // stored value -> (returned value, persisted value or null when persist is not called)
         val cases = listOf(
             Triple("openai", "offline", "offline"),
-            Triple("gemini", "gemini", null),
+            Triple("gemini", "offline", "offline"),
+            Triple("seed", "offline", "offline"),
             Triple("offline", "offline", null),
             Triple("minimax", "minimax", null),
         )

@@ -9,7 +9,6 @@ import android.media.MediaFormat
 import android.util.Log
 import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceArea
-import com.dika.voice.tts.online.OnlineVoiceCatalog
 import com.dika.voice.tts.online.TtsRouter
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -35,11 +34,7 @@ interface VoiceSamples {
     fun stop()
 
     companion object {
-        private val SAMPLE_SOURCES = setOf(
-            TtsRouter.OFFLINE,
-            OnlineVoiceCatalog.GEMINI,
-            OnlineVoiceCatalog.SEED,
-        )
+        private val SAMPLE_SOURCES = setOf(TtsRouter.OFFLINE)
 
         /**
          * Asset path for [source]/[voiceId] in [language], or null when no packaged sample exists.

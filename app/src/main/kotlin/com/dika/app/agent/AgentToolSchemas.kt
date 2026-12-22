@@ -22,7 +22,7 @@ internal val AUTOMATION_ACTION_KINDS = listOf(
     "param", "delay", "media_volume", "notification", "call", "navigate", "url",
     "yandex_music", "sentry", "hotspot", "screen", "app_launch", "app_close", "media_key",
     "cluster_projection", "speak", "agent_query", "split_screen", "split_screen_close",
-    "split_screen_toggle", "youtube", "go_home", "go_back",
+    "split_screen_toggle", "go_home", "go_back",
 )
 
 /**
@@ -30,8 +30,8 @@ internal val AUTOMATION_ACTION_KINDS = listOf(
  * LLM prompt caching stays warm; total serialized size stays compact (<= 15 KB).
  *
  * Chinese is the assistant's default and the build's target language, so it gets its own
- * Chinese descriptions (and no China-unavailable YouTube tool). Other languages keep the
- * original Russian schema for compatibility with the upstream test corpus.
+ * Chinese descriptions. Other languages keep the original Russian schema for compatibility
+ * with the upstream test corpus.
  */
 internal fun agentToolSchemas(
     includeAutomationTools: Boolean,
@@ -217,21 +217,13 @@ private fun JSONArray.addZhControlSchemas() {
 private fun JSONArray.addMediaAndAppSchemas() {
     put(tool(
         "play_music",
-        "Яндекс Музыка: без query — Моя волна; с query — трек/артист.",
+        "Музыка: без query — открыть приложение музыки; с query — трек/артист.",
         JSONObject()
             .put("query", prop("string"))
             .put("mode", prop("string", enum = listOf("play", "search"))),
         emptyList(),
     ))
-    put(tool(
-        "youtube",
-        "YouTube: включить или найти видео.",
-        JSONObject()
-            .put("query", prop("string"))
-            .put("mode", prop("string", enum = listOf("play", "search"))),
-        listOf("query"),
-    ))
-    put(tool("launch_app", "Запустить приложение по названию (навигатор, музыка, камера, браузер, ютуб, настройки, файлы, АБРП, телефон).", JSONObject().put("name", prop("string")), listOf("name")))
+    put(tool("launch_app", "Запустить приложение по названию (навигатор, музыка, камера, браузер, настройки, файлы, АБРП, телефон).", JSONObject().put("name", prop("string")), listOf("name")))
     put(tool(
         "close_app",
         "Закрыть (выйти из) приложение по названию: «退出网易云», «закрой музыку». " +
@@ -258,7 +250,7 @@ private fun JSONArray.addMediaAndAppSchemas() {
 private fun JSONArray.addZhMediaAndAppSchemas() {
     put(tool(
         "play_music",
-        "播放音乐：不带 query 时打开已安装的音乐应用（优先网易云音乐、QQ 音乐、Yandex Music）；带 query 时按歌名或歌手搜索并播放。",
+        "播放音乐：不带 query 时打开已安装的音乐应用（优先网易云音乐、QQ 音乐、酷狗音乐）；带 query 时按歌名或歌手搜索并播放。",
         JSONObject()
             .put("query", prop("string"))
             .put("mode", prop("string", "play=直接播放，search=只打开搜索", listOf("play", "search"))),

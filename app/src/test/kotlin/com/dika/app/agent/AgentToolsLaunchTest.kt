@@ -177,13 +177,13 @@ class AgentToolsLaunchTest {
         assertEquals("не получилось открыть Навигатор", out.getString("error"))
     }
 
-    // (g) play_music without query -> Моя волна via mybeat mode.
-    @Test fun play_music_without_query_plays_mybeat() = runTest {
+    // (g) play_music without query -> opens the installed music app via mybeat mode.
+    @Test fun play_music_without_query_opens_music_app() = runTest {
         val captured = slot<ActionDef>()
         coEvery { dispatcher.dispatch(capture(captured), any()) } returns DispatchResult(true)
         val out = JSONObject(tools().execute(AgentToolCall("1", "play_music", "{}")))
         assertTrue(out.getBoolean("ok"))
-        assertEquals("Моя волна", out.getString("playing"))
+        assertEquals("приложение музыки", out.getString("playing"))
         assertEquals("yandex_music", captured.captured.kind)
         val payload = JSONObject(captured.captured.payload!!)
         assertEquals("mybeat", payload.getString("mode"))
@@ -222,42 +222,6 @@ class AgentToolsLaunchTest {
         val out = JSONObject(tools().execute(AgentToolCall("1", "play_music", "{}")))
         assertFalse(out.has("ok"))
         assertEquals("не получилось включить музыку", out.getString("error"))
-    }
-
-    // --- youtube ---
-
-    // (a) play mode (default) -> dispatches kind=youtube mode=play with query.
-    @Test fun youtube_play_dispatches_youtube_kind() = runTest {
-        val captured = slot<ActionDef>()
-        coEvery { dispatcher.dispatch(capture(captured), any()) } returns DispatchResult(true)
-        val out = JSONObject(tools().execute(
-            AgentToolCall("1", "youtube", """{"query":"обзор leopard 3"}""")))
-        assertTrue(out.getBoolean("ok"))
-        assertEquals("обзор leopard 3", out.getString("playing"))
-        assertEquals("youtube", captured.captured.kind)
-        val payload = JSONObject(captured.captured.payload!!)
-        assertEquals("play", payload.getString("mode"))
-        assertEquals("обзор leopard 3", payload.getString("query"))
-    }
-
-    // (b) mode=search is forwarded as-is.
-    @Test fun youtube_search_mode_is_forwarded() = runTest {
-        val captured = slot<ActionDef>()
-        coEvery { dispatcher.dispatch(capture(captured), any()) } returns DispatchResult(true)
-        val out = JSONObject(tools().execute(
-            AgentToolCall("1", "youtube", """{"query":"тест драйв","mode":"search"}""")))
-        assertTrue(out.getBoolean("ok"))
-        assertEquals("тест драйв", out.getString("searching"))
-        val payload = JSONObject(captured.captured.payload!!)
-        assertEquals("search", payload.getString("mode"))
-        assertEquals("тест драйв", payload.getString("query"))
-    }
-
-    // (c) empty query -> BAD_ARGS_ERROR, dispatcher never called.
-    @Test fun youtube_empty_query_reports_bad_args() = runTest {
-        val out = JSONObject(tools().execute(AgentToolCall("1", "youtube", "{}")))
-        assertTrue(out.has("error"))
-        coVerify(exactly = 0) { dispatcher.dispatch(any(), any()) }
     }
 
     // --- launch_app ---
@@ -409,9 +373,6 @@ class AgentToolsLaunchTest {
             // alias lookup is case-insensitive.
             AliasCase("camera alias is case-insensitive", "Камера",
                 listOf("全景影像" to "com.byd.avc"), "com.byd.avc", expectedApp = "全景影像"),
-            // alias "ютуб" has two candidate packages in priority order; only the second is installed.
-            AliasCase("youtube falls back to the second candidate", "ютуб",
-                listOf("YouTube" to "com.google.android.youtube"), "com.google.android.youtube"),
             // alias "видеорегистратор" has no candidate installed and no label match -> not-found error.
             AliasCase("dashcam not installed reports not found", "видеорегистратор", null, null),
             // alias "яндекс карты" picks the first installed candidate of the Maps package list.

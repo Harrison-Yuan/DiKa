@@ -175,7 +175,6 @@ class AssistantConsoleViewModel @Inject constructor(
         val language = VoiceLanguage.fromCode(state.voiceLanguage)
         val needs = languageNeeds(
             language = language,
-            openRouterKeySet = state.openRouterApiKey.isNotBlank(),
             asrReady = state.asrReady,
             vadReady = state.vadReady,
             ttsSource = state.ttsSource,

@@ -3,7 +3,6 @@ package com.dika.voice.asr
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 import com.dika.voice.core.VoiceLanguage
 import com.dika.voice.asr.AsrModelManager
@@ -63,10 +62,10 @@ class AsrModelsTest {
     }
 
     @Test
-    fun `runnableSpec returns null for cloud-only languages`() {
+    fun `runnableSpec uses the multilingual Whisper archive outside Chinese and English`() {
         val models = modelsWith(senseReady = true, smallReady = true)
-        assertNull(models.runnableSpec(VoiceLanguage.PL))
-        assertNull(models.runnableSpec(VoiceLanguage.DE))
-        assertNull(models.runnableSpec(VoiceLanguage.RU))
+        assertEquals(AsrModelSpec.WHISPER_MULTILINGUAL, models.runnableSpec(VoiceLanguage.PL))
+        assertEquals(AsrModelSpec.WHISPER_MULTILINGUAL, models.runnableSpec(VoiceLanguage.DE))
+        assertEquals(AsrModelSpec.WHISPER_MULTILINGUAL, models.runnableSpec(VoiceLanguage.RU))
     }
 }

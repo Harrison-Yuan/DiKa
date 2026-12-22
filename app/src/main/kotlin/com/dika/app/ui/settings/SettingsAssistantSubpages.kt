@@ -56,6 +56,7 @@ import com.dika.app.ui.setup.SetupStatusBanner
 import com.dika.app.ui.setup.VoiceChooser
 import com.dika.app.ui.setup.VoiceLanguageGrid
 import com.dika.app.ui.theme.BydTheme
+import com.dika.voice.asr.AsrModelKind
 import com.dika.voice.asr.AsrModelSpec
 import com.dika.voice.asr.AsrModelManager
 import com.dika.voice.core.VoiceLanguage
@@ -68,12 +69,10 @@ internal fun AssistantLanguagePage(
     state: SettingsUiState,
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
-    onOpenConnection: () -> Unit,
 ) {
     val selectedLang = VoiceLanguage.fromCode(state.voiceLanguage)
     val needs = languageNeeds(
         language = selectedLang,
-        openRouterKeySet = state.openRouterApiKey.isNotBlank(),
         asrReady = state.asrReady,
         vadReady = state.vadReady,
         ttsSource = state.ttsSource,
@@ -129,7 +128,6 @@ internal fun AssistantLanguagePage(
                     language = selectedLang,
                     state = state,
                     viewModel = viewModel,
-                    onOpenConnection = onOpenConnection,
                 )
             }
         }
@@ -142,11 +140,10 @@ private fun LanguageNeedRow(
     language: VoiceLanguage,
     state: SettingsUiState,
     viewModel: SettingsViewModel,
-    onOpenConnection: () -> Unit,
 ) {
     when (need) {
         LanguageNeed.RECOGNITION_MODEL -> {
-            val spec = AsrModelSpec.forLanguage(language) ?: return
+            val spec = AsrModelSpec.forLanguage(language)
             val progress = state.asrDownloadProgress[spec.id] ?: -1
             val phase = state.asrDownloadPhase[spec.id]
             val failed = spec.id in state.asrDownloadFailed
@@ -182,19 +179,6 @@ private fun LanguageNeedRow(
                 onAction = {
                     Trace.event(TraceArea.USER, "settings_lang_download_vad")
                     viewModel.downloadVad()
-                },
-            )
-        }
-        LanguageNeed.OPENROUTER_KEY -> {
-            LanguageNeedCard(
-                text = stringResource(R.string.settings_lang_need_openrouter),
-                buttonLabel = stringResource(R.string.settings_conn_enter_key),
-                progress = null,
-                phase = null,
-                errorText = null,
-                onAction = {
-                    Trace.event(TraceArea.USER, "settings_lang_open_connection")
-                    onOpenConnection()
                 },
             )
         }
@@ -295,7 +279,6 @@ internal fun AssistantVoicePage(
     state: SettingsUiState,
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
-    onOpenConnection: () -> Unit,
     keyEntryVm: KeyEntryViewModel = hiltViewModel(),
 ) {
     val colors = BydTheme.colors
@@ -331,7 +314,6 @@ internal fun AssistantVoicePage(
         readyVoices = state.ttsReadyVoices,
         downloadProgress = state.ttsDownloadProgress,
         downloadFailed = state.ttsDownloadFailed,
-        openRouterKeySet = state.openRouterApiKey.isNotBlank(),
         minimaxKeySet = state.minimaxKeySet,
         onSelectGender = viewModel::setAgentGender,
         onSelectOffline = viewModel::chooseOfflineVoice,
@@ -340,47 +322,27 @@ internal fun AssistantVoicePage(
         onListenOnline = viewModel::listenOnlineVoice,
         voiceLanguage = voiceLanguage,
         onDeleteOffline = viewModel::deleteTtsVoice,
-        showOnlineVoicePicker = true,
-        onlineVoiceSelection = state.onlineVoiceSelection,
-        onSelectOnlineVoice = viewModel::selectOnlineVoice,
-        onListenOnlineVoice = viewModel::listenOnlineVoice,
     )
-
-    if (state.openRouterApiKey.isBlank()) {
-        SetupStatusBanner(
-            icon = Icons.Outlined.Info,
-            title = stringResource(R.string.settings_tts_keys_openrouter_hint),
-            tone = SetupBannerTone.Neutral,
-            trailing = {
-                SetupSecondaryButton(
-                    text = stringResource(R.string.settings_conn_open_connection),
-                    onClick = onOpenConnection,
-                )
-            },
-        )
-    }
 
     VoiceTuningCard(state = state, viewModel = viewModel)
     SettingHint(stringResource(R.string.settings_voice_volume_hint))
 
-    if (voiceLanguage == VoiceLanguage.RU) {
-        MiniMaxSettingsCard(
-            state = state,
-            keyPanelOpen = minimaxKeyOpen,
-            keyEntryVm = keyEntryVm,
-            onToggleKeyPanel = {
-                minimaxKeyOpen = !minimaxKeyOpen
-                Trace.event(TraceArea.USER, "settings_key_panel", "slot" to KeySlot.MINIMAX.name, "open" to minimaxKeyOpen)
-            },
-            onDeleteKey = {
-                Trace.event(TraceArea.USER, "settings_conn_delete_key", "slot" to KeySlot.MINIMAX.name)
-                minimaxKeyOpen = false
-                viewModel.setMinimaxKey("")
-            },
-            onStored = { viewModel.reloadConnections() },
-            onCloseKeyPanel = { minimaxKeyOpen = false },
-        )
-    }
+    MiniMaxSettingsCard(
+        state = state,
+        keyPanelOpen = minimaxKeyOpen,
+        keyEntryVm = keyEntryVm,
+        onToggleKeyPanel = {
+            minimaxKeyOpen = !minimaxKeyOpen
+            Trace.event(TraceArea.USER, "settings_key_panel", "slot" to KeySlot.MINIMAX.name, "open" to minimaxKeyOpen)
+        },
+        onDeleteKey = {
+            Trace.event(TraceArea.USER, "settings_conn_delete_key", "slot" to KeySlot.MINIMAX.name)
+            minimaxKeyOpen = false
+            viewModel.setMinimaxKey("")
+        },
+        onStored = { viewModel.reloadConnections() },
+        onCloseKeyPanel = { minimaxKeyOpen = false },
+    )
 }
 
 @Composable
@@ -631,11 +593,9 @@ internal fun AssistantMoreContent(
     val asrSpec = AsrModelSpec.runnableForLanguage(VoiceLanguage.fromCode(state.voiceLanguage)) {
         it.id in state.asrReady
     }
-    if (asrSpec != null) {
-        SectionHeader(text = stringResource(R.string.settings_asr_gigaam_title))
-        AsrModelCard(spec = asrSpec, state = state, viewModel = viewModel)
-        AsrUpgradeCard(state = state, viewModel = viewModel)
-    }
+    SectionHeader(text = stringResource(R.string.settings_asr_gigaam_title))
+    AsrModelCard(spec = asrSpec, state = state, viewModel = viewModel)
+    AsrUpgradeCard(state = state, viewModel = viewModel)
 
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -691,7 +651,11 @@ private fun AsrModelCard(spec: AsrModelSpec, state: SettingsUiState, viewModel: 
     val phase = state.asrDownloadPhase[spec.id]
     val failed = spec.id in state.asrDownloadFailed
     val shortfall = state.asrSpaceShortfall[spec.id]
-    val title = if (spec == AsrModelSpec.SENSEVOICE_ZH) "SenseVoice" else "Paraformer"
+    val title = when (spec.kind) {
+        AsrModelKind.SENSE_VOICE -> "SenseVoice"
+        AsrModelKind.PARAFORMER -> "Paraformer"
+        AsrModelKind.WHISPER -> "Whisper"
+    }
     val sizeLabel = stringResource(R.string.settings_asr_size_mb, spec.sizeMb)
     Card(
         shape = RoundedCornerShape(18.dp),

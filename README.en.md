@@ -18,7 +18,7 @@
 
 **A voice AI agent you can talk to and that controls your car — with real consumption, GPS routes, automation and local analytics.**
 
-A voice assistant in twelve languages (offline in Chinese, English, Russian and Spanish): on-device speech recognition, an AI agent with over 30 tools, neural TTS. Also split screen 1/3 and 2/3, navigation on the instrument cluster, and turn-signal blind-spot cameras. The windshield guidance is waiting for an AMap window adapter.
+A voice assistant in twelve languages with fully offline on-device speech recognition: an AI agent with over 30 tools, neural TTS. Also split screen 1/3 and 2/3, navigation on the instrument cluster, and turn-signal blind-spot cameras. The windshield guidance is waiting for an AMap window adapter.
 
 Tested on Leopard 3 (Fangchengbao Tai 3), with support for Sea Lion 07, Song, Atto 3, Seal, Han and the DM-i and DM-o hybrids (Song Pro DM-i, Leopard 5, Leopard 8, Sealion 06). DiLink 3.0, 4.0, 5.0, 5.1, and firmware with the new UI7 interface (OTA V1.6).
 
@@ -34,7 +34,7 @@ DiKa turns the DiLink head unit into a voice AI agent that understands you and a
 
 Vehicle data still comes from real readings. The stock BYD onboard computer **underestimates consumption by 10-30%**. DiKa reads data straight from the BMS (energydata) and shows the real consumption. Plus data the stock system does not have at all: idle drain, cell balance, trip cost, AI analytics.
 
-All core features run locally on DiLink: speech recognition, common vehicle commands, trips, charges, automations and local insights need no internet. The agent's free-form answers and online features are off by default and turn on only when you enter a key by hand. What exactly leaves the device and when is described in the [Data & Network](#data--network) section.
+All core features run locally on DiLink: speech recognition in all twelve languages, offline quick commands (Chinese, English, Russian and Spanish), trips, charges, automations and local insights need no internet. The agent's free-form answers and online features are off by default and turn on only when you enter a key by hand. What exactly leaves the device and when is described in the [Data & Network](#data--network) section.
 
 ---
 
@@ -83,7 +83,7 @@ The limits are the same for automation, the voice agent and quick voice commands
 
 | | Feature | Description |
 |---|---------|-------------|
-| **Agent** | Voice AI agent | Assistant in twelve languages, offline in Chinese, English, Russian and Spanish: on-device speech recognition, AI agent with over 30 tools (vehicle control, navigation, media, automation, car status), neural TTS |
+| **Agent** | Voice AI agent | Assistant in twelve languages with fully offline on-device speech recognition (Paraformer-small for Chinese and English, Whisper tiny for the other ten), AI agent with over 30 tools (vehicle control, navigation, media, automation, car status), neural TTS |
 | **BMS** | Real consumption | BMS data (energydata), not the onboard computer. Trend over a 25 km rolling window |
 | **GPS** | Trip tracking | GPS routes, distance, speed |
 | **Charge** | Charges | Automatic AC/DC logging, period and lifetime stats, manual add and edit |
@@ -165,7 +165,7 @@ Examples:
 |---|-------------|
 | **Triggers** | SOC, speed, temperature, turn signal, gear, doors, windows, sunroof, trunks, tire pressure, drive mode, geofence places, time of day, exact time and a time range with weekdays, steering-wheel key, widget tap, voice phrase, service start, internet available, seat belts and seat occupancy, rain, key fob battery, headlights and ambient light, charging status, climate, and more. Turn signals, gear, doors, windows, trunks, and blind-spot sensors reach the app the moment they happen, not by polling |
 | **Vehicle commands** | Sections in the picker: Windows (all, front, rear, and each one separately), Climate (including airflow direction, recirculation and windshield airflow), Seats, Sunroof (sunroof and shade), Locks, Body (trunks and spoiler), Light (cabin, ambient, DRL, hazard lights, rear logo light, HUD), Mirrors, Drive mode, Fridge. Steering wheel heating and rear seat heating on cars that have them. Battery preheating is not in the picker: add any vehicle command and choose battery preheating in its dropdown |
-| **Other actions** | Besides vehicle commands, the picker has these sections. **Messages**: notification, speak text, ask the agent. **Apps**: launch app, close app, Yandex Music, media play and pause, call, route in AMap, open URL. **Screen**: projection to cluster, split screen (start, close, toggle). **System**: sentry mode, Wi-Fi hotspot, center screen off and on, media volume, Back (the system Back button), Home (the car's home screen). **Wait** between actions, up to 24 hours. Vehicle commands, sentry mode, and projection to cluster also have a "Toggle" option. Rules built by the voice agent can also have a YouTube video, it is not in the picker |
+| **Other actions** | Besides vehicle commands, the picker has these sections. **Messages**: notification, speak text, ask the agent. **Apps**: launch app, close app, Play music (opens NetEase Cloud Music, QQ Music or KuGou Music; for a song or artist it uses the player's media session or search intent), media play and pause, call, route in AMap, open URL. **Screen**: projection to cluster, split screen (start, close, toggle). **System**: sentry mode, Wi-Fi hotspot, center screen off and on, media volume, Back (the system Back button), Home (the car's home screen). **Wait** between actions, up to 24 hours. Vehicle commands, sentry mode, and projection to cluster also have a "Toggle" option |
 | **Edge trigger** | Fires only on a false→true transition (not every 3 seconds) |
 | **Cooldown** | Configurable delay between firings |
 | **Ask before running** | A "Cancel / Run" popup before the action, with no answer in 15 seconds the action is canceled. If drawing over other apps is not allowed, the question comes as a notification and waits 30 seconds |
@@ -355,47 +355,45 @@ Enable it in **Settings → Screens & Widget**, "Blind spots" section (off by de
 
 ## Voice AI Agent
 
-A voice assistant built into DiKa that speaks twelve languages. In Russian, English, Spanish, and Chinese, speech is recognized right on the head unit with no internet (GigaAM v4 for Russian and English, Canary 180M for Spanish, SenseVoice for Chinese, with Paraformer-small as a smaller fallback). In the other eight languages, speech is recognized in the cloud with an OpenRouter key. Simple commands run instantly through local parsing, and the AI agent handles everything else: a language model with over 35 tools that reads vehicle data and read-only diagnostics, controls body functions and media playback, builds routes, runs automations, searches the built-in guide, and answers by voice.
+A voice assistant built into DiKa that speaks twelve languages. Speech recognition is fully offline in all twelve languages, right on the head unit with no internet and no key: Chinese and English use Paraformer-small by default (74 MB), with an optional SenseVoice upgrade (155 MB); the other ten languages share one Whisper tiny multilingual model (about 111 MB), downloaded on demand from the settings page. Simple commands run instantly from local phrase lists in Chinese, English, Russian and Spanish, and the AI agent handles everything else: a language model with over 35 tools that reads vehicle data and read-only diagnostics, controls body functions and media playback, builds routes, runs automations, searches the built-in guide, and answers by voice.
 
 ### Languages
 
 The assistant language is picked with the "Language" tile in **Settings → Assistant**, Simplified Chinese by default. It does not depend on the interface language.
 
-| Language | Offline | Where speech is recognized | Wait for recognition |
-|----------|---------|----------------------------|----------------------|
-| 简体中文 | yes | in the car, SenseVoice 155 MB, or Paraformer-small 74 MB | no network needed |
-| Русский, English | yes | in the car, one model for both languages, 153 MB | no network needed |
-| Polski, Română, Deutsch, Türkçe, العربية | no | in the cloud, with an OpenRouter key | about 1.5 seconds |
-| Українська, Қазақша, Oʻzbekcha | no | in the cloud, with an OpenRouter key | about 3 seconds |
+| Language | Offline | Where speech is recognized | Model |
+|----------|---------|----------------------------|-------|
+| 简体中文, English | yes | in the car, Paraformer-small by default, SenseVoice optional | 74 MB (SenseVoice 155 MB) |
+| Русский, Español, Polski, Română, Deutsch, Türkçe, العربية, Українська, Қазақша, Oʻzbekcha | yes | in the car, one shared Whisper tiny multilingual model | about 111 MB |
 
 - In Russian, English, Spanish, and Chinese frequent car commands run offline, from a phrase list of their own for each language (see [Quick Commands](#quick-commands-without-the-agent-and-without-internet)). Everything else goes to the agent.
-- The eight online languages have no phrase list: the recognized phrase goes straight to the agent. Ukrainian, Kazakh and Uzbek are recognized by a slower model: in these languages it makes far fewer mistakes than the fast one.
-- If the cloud could not recognize a phrase, an error tone plays and the conversation goes on: just say it again.
-- In Uzbek the cloud sometimes mixes up similar words, for example "yoq" (turn on) and "yoʻq" (no). If a command did the wrong thing, say it in other words.
+- The other eight languages (Polish, Romanian, German, Turkish, Arabic, Ukrainian, Kazakh, Uzbek) have no phrase list: the recognized phrase goes straight to the agent, so using them needs internet and an LLM key for the agent.
+- If a phrase could not be recognized, an error tone plays and the conversation goes on: just say it again.
+- In Uzbek the speech model sometimes mixes up similar words, for example "yoq" (turn on) and "yoʻq" (no). If a command did the wrong thing, say it in other words.
 - The agent answers in the assistant language. The voice lists show only voices that speak it (see [Voices](#voices)).
 
 ### What You Need
 
 | How you want to use it | What you need |
 |------------------------|---------------|
-| Russian or English, car commands only: windows, climate, heating, music | Nothing but the recognition model (153 MB, downloaded once). No key, no internet |
-| Russian or English, smart assistant: any questions, routes, chargers, weather | Internet and one key: OpenRouter (recommended) or a custom connection |
-| Any of the other eight languages | Internet and an OpenRouter key. Without it the assistant does not work in that language, even if the agent runs on your own server: speech is recognized only through OpenRouter |
+| Car commands only, Chinese, English, Russian or Spanish: windows, climate, heating, music | Nothing but the recognition model (74 MB Paraformer-small for Chinese and English, or the shared 111 MB Whisper tiny model for Russian and Spanish). No key, no internet |
+| Smart assistant: any questions, routes, chargers, weather | Internet and one LLM key: DeepSeek (recommended) or a custom connection |
+| Any of the other eight languages | The shared Whisper tiny model (111 MB), internet and an LLM key for the agent. Recognition is local, but there is no phrase list, so every phrase goes to the agent |
 
-### Getting an OpenRouter Key
+### Getting a DeepSeek Key
 
-1. On your phone or computer open [openrouter.ai/keys](https://openrouter.ai/keys) and sign up. In **Settings → Assistant → Connection**, the "No key yet?" hint opens this page on your phone: a QR code appears on the car screen, point your phone camera at it.
-2. Top up your balance under Credits. A question to the assistant costs a fraction of a cent, you pay only for your own requests.
-3. On the Keys page create a key (Create Key) and copy it. The key starts with `sk-or-`.
+1. On your phone or computer, register on the DeepSeek platform, top up your account, and create an API key. You pay only for your own requests.
+2. Open **Settings → Assistant → Connection** in the car and enter the key under DeepSeek.
+3. Tap "Check" to verify it; the phone-transfer and paste steps are described below.
 
-This one key works for the agent, for the Gemini and Seed online voices, and for speech recognition in the eight online languages.
+This key powers the AI agent only. Speech recognition is local and needs no key; the MiniMax online voice uses its own MiniMax key. After upgrading from an earlier version, the old built-in key is cleared by a startup migration, so enter a DeepSeek key.
 
 ### It Works Straight After Install
 
 There is no wizard and there is no switch to find. Install it, allow the microphone, press the voice button on the wheel, and the assistant answers:
 
 1. **The voice assistant is on by default**, and so are its spoken replies. You can turn either off under **Settings → Assistant** at any time.
-2. **The recognition model downloads itself.** Once the head unit joins a Wi-Fi network, DiKa fetches the 74 MB Paraformer-small model and the 2 MB speech detector in the background; you can watch the progress under **Settings → Assistant → Speech recognition**. It never starts on a cellular connection, so it will not eat your data plan.
+2. **The recognition model downloads itself.** Once the head unit joins a Wi-Fi network, DiKa fetches the 74 MB Paraformer-small model (for Chinese and English) and the 2 MB speech detector in the background; for any of the other ten languages the shared 111 MB Whisper tiny model is fetched on demand from the settings page. You can watch the progress under **Settings → Assistant → Speech recognition**. It never starts on a cellular connection, so it will not eat your data plan.
 3. **The assistant speaks Simplified Chinese by default.** The other eleven languages are one tap away under **Settings → Assistant → Language**. This is independent of the interface language.
 4. **The wheel button** is the car's own voice key, so there is nothing to learn. To use a different button, teach it under **Settings → Assistant → Button**.
 
@@ -403,10 +401,10 @@ At this point windows, climate, seat heating, volume and the other everyday comm
 
 ### To Let It Answer Anything
 
-The agent has no on/off switch: it is available exactly as far as the key you enter. Fill one in and free questions, routes and charger search turn on; leave it empty and only the offline phrase table runs.
+The agent has no on/off switch: it is available exactly as far as the key you enter. Fill one in and free questions, routes and charger search turn on; leave it empty and only the offline phrase table runs (in Chinese, English, Russian and Spanish).
 
-1. Open **Settings → Assistant → Connection**. We recommend OpenRouter. "Custom connection" is for experienced users: the address of an OpenAI-compatible server, a key and a model.
-2. Enter the key when asked. If you have not signed up yet, the key screen shows a QR code — point your phone camera at it to open [openrouter.ai/keys](https://openrouter.ai/keys) on your phone, paste the key there and tap "Send to car". Typing on the head unit is awkward, so this is the recommended way. You can also tap "Paste" or type the key in the car and press "Check".
+1. Open **Settings → Assistant → Connection**. DeepSeek is the default and is directly reachable from China: URL `https://api.deepseek.com/v1`, model `deepseek-chat` (recommended models: `deepseek-chat` and `deepseek-reasoner`). Other presets: Kimi, Qwen (qwen-plus) and Zhipu GLM (glm-4.5-flash). "Custom connection" is for experienced users: the address of an OpenAI-compatible server, a key and a model.
+2. Enter the key when asked. If you do not have one yet, get it on the DeepSeek platform first (see [Getting a DeepSeek Key](#getting-a-deepseek-key)). The key screen shows a QR code — point your phone camera at it: it opens a local page served by the car, where you paste the key and tap "Send to car". Typing on the head unit is awkward, so this is the recommended way. You can also tap "Paste" or type the key in the car and press "Check".
 
    *What should happen:* you see "Key works". A wrong key shows the reason and is not saved. If the check could not run, for example with no connection, the key is saved together with the reason and you can check it again on the same page.
 
@@ -414,7 +412,7 @@ The agent has no on/off switch: it is available exactly as far as the key you en
 
 3. Ask whatever you like. The agent answers in the assistant language.
 
-The eight online languages (Polish, Romanian, German, Turkish, Arabic, Ukrainian, Kazakh, Uzbek) have no local phrase list, and their speech recognition itself goes through the OpenRouter key, so for those two steps above come first.
+The other eight languages (Polish, Romanian, German, Turkish, Arabic, Ukrainian, Kazakh, Uzbek) have no local phrase list. Their speech recognition is local too, but every phrase goes to the agent, so using them needs internet and an LLM key — the key step above comes first.
 
 On the **Settings → Assistant → Connection** page you can also pick a fallback model: if the main one fails, the agent switches to it by itself. Rare settings live under **"More"**: model test and a text chat with the agent to check it without the microphone, the voice journal, disabling BYD's built-in assistant.
 
@@ -428,7 +426,7 @@ SenseVoice (155 MB) hears better than Paraformer-small — accents, mixed Chines
 <details>
 <summary>What else is on the Assistant pages</summary>
 
-The "Language", "Connection", "Voice" and "Button" tiles open their own pages. The language page lists what the current language still lacks: the recognition model, the speech detector, the OpenRouter key or the voice pack, each with its own button. The voice page has offline voices on the left (downloaded once) and livelier online voices on the right (they need internet and a key); only voices that speak the chosen language are listed, each with a sample button.
+The "Language", "Connection", "Voice" and "Button" tiles open their own pages. The language page lists what the current language still lacks: the recognition model, the speech detector or the voice pack, each with its own button. The voice page has offline voices on the left (downloaded once) and the livelier MiniMax online voice on the right (it needs internet and its own key); only voices that speak the chosen language are listed, each with a sample button.
 
 </details>
 
@@ -439,8 +437,8 @@ The "Language", "Connection", "Voice" and "Button" tiles open their own pages. T
 
 - **The QR code does not open on the phone.** Make sure the phone and the car are on the same Wi-Fi network and turn off VPN on the phone. If the phone is connected to the car's hotspot, turn off its mobile data for a minute. If the car is not on Wi-Fi, connect it or turn on its hotspot. You can also just paste or type the key in the car.
 - **"Code expired" or "Too many invalid attempts".** Tap "New code" and scan it again.
-- **The key does not work.** The reason is written under the field. Check that the whole key was copied and that your OpenRouter balance is not empty.
-- **The assistant is silent in an online language.** Check the car's internet. The "Assistant language" page shows what is missing: the OpenRouter key or the speech detector.
+- **The key does not work.** The reason is written under the field. Check that the whole key was copied and that there is credit on your DeepSeek account.
+- **The assistant does not answer in some language.** The "Assistant language" page shows what is missing: the recognition model, the speech detector or the voice pack, each with a download button.
 - **The answer is too quiet or too loud.** The assistant speaks through the car's voice channel, its volume follows the system voice volume, not the music volume.
 
 ### How to Talk to It
@@ -479,8 +477,7 @@ The agent has over 35 tools. Example phrases:
 
 **Media and apps**
 - "Поставь на паузу" (Pause), "Продолжи музыку" (Resume), "Следующий трек" (Next track), "Предыдущий трек" (Previous track), "Что сейчас играет?" (What's playing?) (active media player control)
-- "Включи мою волну" (Turn on my wave), "Включи джаз" (Play jazz) (Yandex Music)
-- "Включи на ютубе лекции по истории" (Play history lectures on YouTube)
+- "Включи музыку" (Play music), "Включи джаз" (Play jazz) (opens the installed music app — NetEase Cloud Music, QQ Music or KuGou Music — and plays or searches for a song or artist there)
 - "Открой навигатор" (Open the navigator), "Открой камеры" (Open the cameras), "Открой регистратор" (Open the dash cam app), "Открой браузер" (Open the browser), and other apps by their Russian names
 
 **Automation**
@@ -553,7 +550,6 @@ Examples from the list. Full list with wording variants: [docs/VOICE_COMMANDS.md
 | "Включи подогрев руля" (Turn on the steering wheel heater) | steering wheel heating |
 | "Поставь температуру 22" (Set the temperature to 22) | climate set to 22 degrees |
 | "Громкость 20" (Volume 20) | media volume set to 20 |
-| "Включи Яндекс Музыку", "Яндекс Музыка" (Turn on Yandex Music, Yandex Music) | starts "My Wave" in Yandex Music |
 | "Поехали домой", "Маршрут на работу" (Let's go home, Route to work) | a route to the DiKa Place "Дом" (Home) or "Работа" (Work), or, without one, to the home or work saved in the map itself; if no map on the unit answers that shortcut, the map just opens at the car's position |
 | "Открой навигатор", "Навигация" (Open the navigator, Navigation) | opens the unit's AMap (BYD's own map first) |
 | "Запри машину" (Lock the car) | doors lock |
@@ -564,9 +560,9 @@ The list follows the assistant's language, not the interface language. The Engli
 
 | Key | Required | Why |
 |------|------------|-------|
-| OpenRouter | Any one LLM key is enough; OpenRouter is recommended for speed | The agent's brain. Fast models (Gemini Flash, for example) answer almost instantly, price: fractions of a cent per request. Required for the online-only languages: speech is recognized through it |
-| Your own server | Alternative | Any OpenAI-compatible endpoint: URL, key, model |
-| MiniMax | No | Only for the MiniMax online voice, does not affect the agent |
+| DeepSeek | Any one LLM key is enough; DeepSeek is recommended and directly reachable from China | The agent's brain. Default URL `https://api.deepseek.com/v1`, default model `deepseek-chat`; recommended models `deepseek-chat` and `deepseek-reasoner`. You pay only for your own requests |
+| Custom connection | Alternative | Any OpenAI-compatible server: URL, key, model. Presets for Kimi, Qwen (qwen-plus) and Zhipu GLM (glm-4.5-flash) |
+| MiniMax | No | Only for the MiniMax online voice over its domestic endpoint, does not affect the agent |
 
 All keys are entered in the app and stored locally, there are none in the code or in the secrets repository.
 
@@ -589,9 +585,9 @@ Xiaochuan and Xiaoai are the two speakers of one Chinese AISHELL-3 archive: it i
 
 Mark and Sofia (the Supertonic engine) sound noticeably more natural than the standard voices, but weigh more and share one download: once you get either one, the other needs no extra download. Speed and intonation liveliness are set with sliders, with a "Play a sample" button next to them.
 
-Online voices (optional, sound more natural): Gemini and Seed through the OpenRouter key (on the "Voice" page you can pick a specific voice and listen to a sample), MiniMax through its own key over its official API only. If the online voice does not answer, the reply is spoken with the local voice, and the reason is shown on the screen. Kazakh and Uzbek have no local voice of their own, so there the fallback sounds unclear or stays silent.
+Online voice (optional, sounds more natural): MiniMax, through its own key from the MiniMax platform, over its domestic endpoint `https://api.minimax.cn` only. If the online voice does not answer, the reply is spoken with the local voice, and the reason is shown on the screen. Kazakh and Uzbek have no local voice of their own, so there the fallback sounds unclear or stays silent.
 
-Gemini voices speak all twelve languages. Of the Seed voices, Pavel and Olena speak the other languages besides Russian (all but Kazakh and Uzbek); MiniMax speaks only Russian. Kazakh and Uzbek are left with Gemini. When the language changes, the assistant picks a voice that speaks it, and "Play a sample" plays a sample in that language.
+MiniMax supports all twelve languages through its `language_boost` setting; Kazakh and Uzbek use auto-detection. When the language changes, the assistant picks a voice that speaks it, and "Play a sample" plays a sample in that language.
 
 About volume: agent replies go through BYD's own voice channel (the same one native prompts use), its volume is set by the car's system voice setting. The "turn it up" command changes the music volume, not the agent's voice. If the agent sounds too quiet or too loud, adjust the system voice volume.
 
@@ -599,11 +595,11 @@ About volume: agent replies go through BYD's own voice channel (the same one nat
 
 An answer is made of three steps, and the delay adds up on each.
 
-1. **Speech to text.** In Russian, English, Spanish, and Chinese the phrase is recognized right in the car, no network needed. In the other languages the phrase goes to the cloud: in Polish, Romanian, German, Turkish and Arabic recognition takes about 1.5 seconds, in Ukrainian, Kazakh and Uzbek about 3 seconds.
-2. **Understanding the phrase.** Quick commands in Russian, English, Spanish, and Chinese run at once, without the agent. Everything else is handled by the language model: Gemini 3.5 Flash Lite through OpenRouter answers in about a second. After a car command the assistant confirms it right away and does not ask the model a second time.
-3. **Speaking the answer.** Offline voices start speaking almost at once. Online voices add the time to reach their server.
+1. **Speech to text.** Recognition is fully local in all twelve languages, no network needed: Chinese and English use Paraformer-small (or SenseVoice if you upgraded), the other ten use the shared Whisper tiny model.
+2. **Understanding the phrase.** Quick commands in Russian, English, Spanish, and Chinese run at once, without the agent. Everything else is handled by the language model you chose (DeepSeek by default). After a car command the assistant confirms it right away and does not ask the model a second time.
+3. **Speaking the answer.** Offline voices start speaking almost at once. The MiniMax online voice adds the time to reach its server.
 
-For example, "turn on the steering wheel heating" in German takes about 3 seconds until the confirmation on good internet, in Ukrainian about 4 seconds. All figures were measured on a good connection, on weak internet the answer takes longer.
+Recognition is local and adds no network wait. The rest depends on the LLM's response time over the network and on the voice you chose; on weak internet the answer takes longer.
 
 For maximum speed, turn off the "Speak agent replies aloud" toggle. There is no speech then, the reply stays as text on the screen. Quick commands run with no internet at all.
 
@@ -617,8 +613,8 @@ In Settings you pick one of three response personalities (Navigator by default) 
 
 ### Privacy
 
-- In Russian, English, Spanish, and Chinese, microphone audio never leaves the car: speech recognition is offline. In the other eight languages, every phrase said to the assistant goes to OpenRouter to be recognized, while the assistant is listening.
-- Only text goes to the cloud (to the LLM provider): your phrase and the data the agent fetched with its tools to answer it.
+- Microphone audio never leaves the car in any language: speech recognition is fully offline.
+- Only text goes to the cloud (to the chosen LLM provider): your phrase and the data the agent fetched with its tools to answer it. If an online voice is selected, the text to be spoken is sent to MiniMax.
 - The voice journal (the last 50 recognitions with their outcomes, for self-diagnosis) is stored only on the head unit and survives restarts. It ends up in the log recording file: what the head unit heard, what command it became, and why it was declined. Journal screen: Settings → Assistant → More → "Voice journal", it shows how a phrase was recognized, where it went, and how it ended.
 - To check the agent without a microphone there is a text chat (a debug screen in Settings).
 
@@ -630,8 +626,8 @@ The stock assistant is disabled in the car's system, so turn this toggle off bef
 
 ### Requirements
 
-- Disk space: for Russian and English, one recognition model for both languages: a 153 MB download, about 230 MB on disk. Chinese uses SenseVoice: a 155 MB download, or Paraformer-small at 74 MB if space is tight. Plus a TTS voice: in Russian a regular one is 18-21 MB or the improved Mark/Sofia share a 145 MB download, in English Mark or Sofia, in Chinese Xiaochuan/Xiaoai share 30 MB. Other languages need only the 2 MB speech detector.
-- Internet: in Russian, English, Spanish, and Chinese, needed only by the AI agent (language model), weather, and online voices; speech recognition, quick commands, and offline voices work without the network. In the other languages the assistant does not work without the internet.
+- Disk space: Chinese and English use Paraformer-small by default (74 MB download); SenseVoice (155 MB) is an optional upgrade. The other ten languages share one Whisper tiny multilingual model (about 111 MB download). Plus a TTS voice: in Russian a regular one is 18-21 MB or the improved Mark/Sofia share a 145 MB download, in English Mark or Sofia, in Chinese Xiaochuan/Xiaoai share 30 MB. Every language also needs the 2 MB speech detector.
+- Internet: needed only by the AI agent (language model), weather, and the MiniMax online voice; speech recognition in all twelve languages, quick commands, and offline voices work without the network. The eight languages without a phrase list (Polish, Romanian, German, Turkish, Arabic, Ukrainian, Kazakh, Uzbek) send every phrase to the agent, so they need internet and an LLM key for the agent.
 - Permissions: the microphone (requested when you turn it on) and the accessibility service for the wheel button (turns on automatically).
 - Confirmed on Leopard 3 (DiLink 5.0). The voice wheel button is set up for Leopard 3 out of the box, on other models teach your own button in Settings.
 
@@ -861,7 +857,7 @@ Everything is in **Settings → Data & Services → "Configuration"**.
 2. In the "What to save" window, check the parts you want:
    - **Tables**: trips, charges, statistics.
    - **Car and app settings**: settings, tariffs, automations, places, widget, voice.
-   - **Keys and tokens**: OpenRouter, webhook. Unchecked by default. Leave them unchecked if you are giving the file to someone else.
+   - **Keys and tokens**: DeepSeek, webhook. Unchecked by default. Leave them unchecked if you are giving the file to someone else.
 3. Tap **"Save"**. The archive `dika_backup_<date>.zip` appears in the Download folder.
 4. In the "Saved" window you can tap **"Share"** right away. The archive holds your trip history, so only share it with someone you trust.
 
@@ -1107,17 +1103,17 @@ autoservice (command writes) ←  AutomationEngine   ←  Rules (Room DB)
 
 | Feature | Destination | What is sent | When active |
 |---|---|---|---|
-| Voice agent (LLM) | OpenRouter / your own server | command text, vehicle state (SOC, climate, etc.), GPS coordinates for navigation requests | only after setting up a provider |
+| Voice agent (LLM) | DeepSeek / your own server | command text, vehicle state (SOC, climate, etc.), GPS coordinates for navigation requests | only after setting up a provider |
 | Weather (agent) | Open-Meteo | GPS coordinates or a place name (geocoding) | the agent called the tool |
 | Charging stations (agent) | Overpass (overpass-api.de, overpass.openstreetmap.fr) | GPS coordinates go to Overpass | the agent called the tool |
 | "Where am I" (agent) | Overpass; if it does not answer, Nominatim (nominatim.openstreetmap.org) | GPS coordinates | the agent called the tool |
-| Online TTS voices | MiniMax (api.minimax.io) / OpenRouter | text of the spoken reply | only if an online voice is chosen |
+| Online TTS voices | MiniMax (api.minimax.cn) | text of the spoken reply | only if an online voice is chosen |
 | Map in trip details | AMap tile servers | coordinates of the visible map area | when the trip map or the places editor is opened |
 | Update check | GitHub API | nothing about you or the car: a request for the release list, versions are compared on the device. The update file is downloaded from GitHub only with the "Download and install" button | when the app is opened, at most once every 10 minutes; turned off with the "Check for updates" toggle in Settings → Help & About |
 | Internet check | AliDNS 223.5.5.5, DNSPod 119.29.29.29, Quad9 9.9.9.9 (port 53) | nothing, only a connection attempt. 1.1.1.1 and 8.8.8.8 are deliberately not used: BYD's kernel allow-list answers those handshakes even with cellular data switched off, which reports a fake "online" | when the car gets a network; needed for the "internet available" automation trigger |
 | Telemetry webhook | the URL you enter under Settings → Data & Services → Webhook | the app's own telemetry JSON: SOC, power, voltage and current, battery/cabin/exterior temperatures, climate set point, odometer, tire pressures, charging and parked flags, battery capacity, SoH, kWh of the current charging session, car model; POSTed every 1/8/30 s (driving/charging/parked); coordinates only with a separate toggle | off by default |
 
-Without any keys entered, these leave the device: the update check (GitHub), map tiles when viewing a trip route, the internet check, and voice model downloads on your button press (github.com). API keys are stored locally in the app's database and are never sent anywhere except the provider itself.
+Without any keys entered, these leave the device: the update check (GitHub), map tiles when viewing a trip route, the internet check, and voice model downloads on your button press or automatically over Wi-Fi (github.com). API keys are stored locally in the app's database and are never sent anywhere except the provider itself.
 
 ---
 

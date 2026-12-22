@@ -14,9 +14,13 @@ DiKa 的所有重要变更都记录在这里。
 - 移除「通过 Wi-Fi 连接 BYD 云」功能：该功能需要中国 VPN 才能让新版 BYD 服务器接受车辆，国内场景不可用。一并移除设置项、帮助与状态文案、`CloudOverWifiManager`、相关 ADB 命令白名单、诊断转储行、字符串与测试；`AdbOnDeviceClient` 现在只放行写入屏障所需的固定命令。
 - 移除「YouTube 时隐藏」小组件开关及其偏好、检测、预设字段和文案（YouTube 在国内不可用）；预设文件里的旧 `hide_on_youtube` 键会被忽略。
 - 移除仅主连接为 OpenRouter 时可用的智能体网络搜索（`web_search` 工具、联网状态卡与提示文案）。
+- 移除通过 OpenRouter 的在线语音（Gemini/Seed）与云端语音识别，一并移除语音试听资产、失败「数据策略」提示及相关文案；旧的 `openai`/`gemini`/`seed` 语音来源启动时迁移为离线语音。在线语音只保留 MiniMax，改用国内端点 `https://api.minimax.cn`，按助手语言传 `language_boost`（覆盖全部十二种语言，哈萨克/乌兹别克自动检测）。
+- 移除 YouTube 自动化动作与智能体 `youtube` 工具（需 VPN，国内不可用）：移除 `youtube` 动作类型、`ActionDispatcher.launchYoutube`、应用别名「ютуб」、相关文案与测试；导入旧分享规则时含 `youtube` 动作会提示为已移除的动作。
 
 ### 变更
 - 内置助手连接由 OpenRouter 改为 DeepSeek（国内可直连）：默认地址 `https://api.deepseek.com/v1`、默认模型 `deepseek-chat`，模型选择器置顶 `deepseek-chat` 与 `deepseek-reasoner`；连接页的预设改为 Kimi、通义千问、智谱 GLM。OpenRouter 专属的请求附加参数和提示缓存断点已移除（DeepSeek 自动缓存前缀）。启动迁移会清除旧的 `sk-or-` 密钥和 OpenRouter 模型 id，升级后需重新填写 DeepSeek 密钥。
+- 语音识别全面离线：俄语、西班牙语、波兰语、罗马尼亚语、乌克兰语、德语、土耳其语、阿拉伯语、哈萨克语、乌兹别克语改用 sherpa-onnx Whisper tiny 多语种小模型（约 111 MB，在设置页按需下载），不再依赖 OpenRouter 密钥或网络；中文与英语仍默认 Paraformer-small（74 MB，可升级 SenseVoice 155 MB）。
+- 自动化「Yandex 音乐」动作改为通用「播放音乐」：打开已安装的网易云音乐、QQ 音乐或酷狗音乐，搜索/点播通过媒体会话或搜索 Intent 完成，移除 Yandex 专属深链；智能体 `play_music` 与「音乐」应用别名同步改为优先国内音乐应用，文案不再点名 Yandex。
 - 设置页中置信度清理：
   - 助手分区不再显示跳转指针页，侧栏点击直接打开助手页。
   - FID 转储、车窗方法级通道开关、语音日志与「测试与调试」等工程入口仅在 debug / `-test` 构建显示。

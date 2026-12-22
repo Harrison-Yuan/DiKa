@@ -244,8 +244,6 @@ class ActionDispatcherFailureLocaleTest {
         action("url", null),
         action("yandex_music", """{"mode":"search"}"""),
         action("yandex_music", """{"mode":"radio"}"""),
-        action("youtube", null),
-        action("youtube", """{"query":"x"}"""),
     )
 
     @Test fun `step reasons follow the app language, no Cyrillic on an English UI`() = runTest {

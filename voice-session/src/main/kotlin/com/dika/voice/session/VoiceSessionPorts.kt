@@ -28,7 +28,6 @@ fun interface SessionTtsPolicy {
 /** App-language text keys the session speaks or journals. */
 enum class SessionText {
     MODEL_MISSING,
-    CLOUD_STT_MISSING,
     THINKING,
     LISTENING,
     JOURNAL_NO_SEGMENT,

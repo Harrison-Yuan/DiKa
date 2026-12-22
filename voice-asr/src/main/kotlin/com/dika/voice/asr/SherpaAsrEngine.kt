@@ -10,6 +10,7 @@ import com.k2fsa.sherpa.onnx.OfflineParaformerModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
+import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
@@ -51,8 +52,14 @@ interface VadHandle {
 // Minimum Kaldi fbank window: 25 ms at 16 kHz. Shorter inputs produce an empty feature tensor in JNI.
 private const val MIN_FBANK_SAMPLES = 400
 
-private class RealRecognizerHandle(modelManager: AsrModelManager) : RecognizerHandle {
-    private val recognizer = OfflineRecognizer(
+private class RealRecognizerHandle(
+    private val modelManager: AsrModelManager,
+    private val language: () -> String = { "zh" },
+) : RecognizerHandle {
+    private var activeLanguage: String = if (modelManager.modelKind() == AsrModelKind.WHISPER) language() else "zh"
+    private var recognizer: OfflineRecognizer = build(activeLanguage)
+
+    private fun build(lang: String): OfflineRecognizer = OfflineRecognizer(
         config = OfflineRecognizerConfig(
             featConfig = FeatureConfig(sampleRate = SherpaAsrEngine.SAMPLE_RATE, featureDim = 80),
             modelConfig = when (modelManager.modelKind()) {
@@ -74,13 +81,37 @@ private class RealRecognizerHandle(modelManager: AsrModelManager) : RecognizerHa
                     numThreads = 4,
                     provider = "cpu",
                 )
+                AsrModelKind.WHISPER -> OfflineModelConfig(
+                    whisper = OfflineWhisperModelConfig(
+                        encoder = modelManager.modelPath(),
+                        decoder = modelManager.decoderPath(),
+                        language = lang,
+                        task = "transcribe",
+                    ),
+                    tokens = modelManager.tokensPath(),
+                    numThreads = 4,
+                    provider = "cpu",
+                )
             },
             decodingMethod = "greedy_search",
         ),
     )
 
+    /** One Whisper archive serves ten languages: rebuild the recognizer when the assistant
+     *  language changes (the cached engine is keyed by model spec, not by language). */
+    private fun ensureLanguage() {
+        if (modelManager.modelKind() != AsrModelKind.WHISPER) return
+        val want = language()
+        if (want == activeLanguage) return
+        runCatching { recognizer.release() }
+        activeLanguage = want
+        recognizer = build(want)
+    }
+
+    @Synchronized
     override fun decode(samples: FloatArray): String {
         if (samples.size < MIN_FBANK_SAMPLES) return ""
+        ensureLanguage()
         val stream = recognizer.createStream()
         return try {
             stream.acceptWaveform(samples, SherpaAsrEngine.SAMPLE_RATE)
@@ -91,6 +122,7 @@ private class RealRecognizerHandle(modelManager: AsrModelManager) : RecognizerHa
         }
     }
 
+    @Synchronized
     override fun close() = recognizer.release()
 }
 
@@ -171,7 +203,7 @@ private class NoiseGate(private val telemetry: AsrTelemetry = AsrTelemetry.NONE)
  *  is built ahead of the session instead of on its path, see spareVad. */
 class SherpaAsrEngine @Suppress("LongParameterList") constructor(
     private val modelManager: AsrModelManager,
-    private val recognizerFactory: () -> RecognizerHandle = { RealRecognizerHandle(modelManager) },
+    recognizerFactory: (() -> RecognizerHandle)? = null,
     private val vadFactory: () -> VadHandle = { RealVadHandle(modelManager) },
     private val loadGuard: ModelLoadGuard? = null,
     private val warmVad: Boolean = false,
@@ -184,22 +216,20 @@ class SherpaAsrEngine @Suppress("LongParameterList") constructor(
     private val integrityExecutor: Executor = Executor { task ->
         thread(name = "gigaam-integrity", isDaemon = true) { task.run() }
     },
-    /** When non-null, segments from the local VAD go here instead of an offline recognizer. */
-    private val cloudDecode: (suspend (FloatArray) -> Result<String>)? = null,
-    /** Non-blocking readiness check for [cloudDecode] (checked by [isReady] in cloud mode). */
-    private val cloudReady: () -> Boolean = { true },
     /** Incremental partial-decode cadence while speech is in progress (ms). 0 disables partials,
      *  keeping the old decode-final-segment-only behavior for tests and low-end callers. */
     private val partialDecodeMs: Int = 0,
     private val telemetry: AsrTelemetry = AsrTelemetry.NONE,
+    /** Active assistant language code, read by the multilingual Whisper recognizer. */
+    private val language: () -> String = { "zh" },
 ) : ContinuousAsr {
+    private val recognizerFactory: () -> RecognizerHandle =
+        recognizerFactory ?: { RealRecognizerHandle(modelManager, language) }
 
     // A tripped guard means the last loads aborted the whole process from native code
     // (corrupt .onnx): reporting not-ready blocks every load path (warmUp and transcribe
     // both gate on isReady) until TrackingService has checked the files (ModelGuardRecovery) and reset it.
-    override fun isReady(): Boolean =
-        (if (cloudDecode != null) modelManager.isVadReady() && cloudReady() else modelManager.isReady()) &&
-            loadGuard?.isTripped() != true
+    override fun isReady(): Boolean = modelManager.isReady() && loadGuard?.isTripped() != true
 
     // Cached across sessions: creating the recognizer loads the GigaAM model from disk (about a
     // second on the head unit; historically ~1.3 s for v3 on the 780G, field defect APK 337) —
@@ -218,7 +248,6 @@ class SherpaAsrEngine @Suppress("LongParameterList") constructor(
 
     override fun isWarm(): Boolean = when {
         !warmVad -> isReady()
-        cloudDecode != null -> isReady() && spareVad != null
         else -> isReady() && cachedRecognizer != null && spareVad != null
     }
 
@@ -227,15 +256,10 @@ class SherpaAsrEngine @Suppress("LongParameterList") constructor(
     /** Pre-builds the cached recognizer (about a second cold load on the head unit; historically
      *  ~1.3 s for v3) so the first PTT's transcribe() starts the mic immediately instead of after
      *  model load (field defect: first words swallowed on the first session after app start).
-     *  With [warmVad] also the spare VAD. In cloud mode only the spare VAD is built (no offline
-     *  recognizer). */
+     *  With [warmVad] also the spare VAD. */
     @Synchronized
     override fun warmUp() {
         if (!isReady()) return
-        if (cloudDecode != null) {
-            if (warmVad && spareVad == null) runCatching { spareVad = buildVad() }
-            return
-        }
         val recognizer = runCatching { obtainRecognizer() }
         if (warmVad && recognizer.isSuccess && spareVad == null) runCatching { spareVad = buildVad() }
     }
@@ -319,12 +343,11 @@ class SherpaAsrEngine @Suppress("LongParameterList") constructor(
     // collection's finally block.
     override fun transcribe(pcm: Flow<ShortArray>): Flow<ContinuousAsrEvent> = flow {
         if (!isReady()) return@flow
-        val cloud = cloudDecode
-        // All offline builds go through the synchronized obtainRecognizer(): warmUp() (fired from
+        // All builds go through the synchronized obtainRecognizer(): warmUp() (fired from
         // TrackingService/SettingsViewModel outside VoiceController's busy gate) is a second
         // call site into this engine, so the old unsynchronized check-then-act could have
         // double-loaded the model and orphaned one handle.
-        val recognizer = if (cloud == null) obtainRecognizer() else null
+        val recognizer = obtainRecognizer()
         val vadStartNs = System.nanoTime()
         val spare = if (warmVad) synchronized(this@SherpaAsrEngine) { spareVad.also { spareVad = null } } else null
         val vad = spare ?: buildVad()   // recognizer is cached -- no paired close needed on this throw path
@@ -337,13 +360,13 @@ class SherpaAsrEngine @Suppress("LongParameterList") constructor(
             telemetry.event("vad-ready", listOf("ms" to vadMs, "prebuilt" to (spare != null)))
             if (warmVad) prewarmNextVad()
             val preRoll = if (preRollMs > 0) SpeechPreRoll(preRollMs * SAMPLE_RATE / 1000) else null
-            val partial = if (cloud == null && partialDecodeMs > 0) {
+            val partial = if (partialDecodeMs > 0) {
                 IncrementalDecoder(partialDecodeMs * SAMPLE_RATE / 1000) { samples ->
-                    recognizer!!.decode(samples)
+                    recognizer.decode(samples)
                 }
             } else null
             collectFrames(pcm, vad, preRoll, noise, partial) { segment ->
-                decodeSegment(segment, recognizer, cloud)
+                decodeSegment(segment, recognizer)
             }
         } finally {
             noise.summary()
@@ -481,20 +504,10 @@ private fun popSegment(vad: VadHandle, preRoll: SpeechPreRoll?): FloatArray {
     return preRoll.finish(start, raw)
 }
 
-private suspend fun decodeSegment(
+private fun decodeSegment(
     segment: FloatArray,
-    recognizer: RecognizerHandle?,
-    cloud: (suspend (FloatArray) -> Result<String>)?,
+    recognizer: RecognizerHandle,
 ): ContinuousAsrEvent? {
-    if (cloud != null) {
-        return cloud(segment).fold(
-            onSuccess = { text -> text.takeIf { it.isNotBlank() }?.let { ContinuousAsrEvent.Utterance(it) } },
-            onFailure = { err ->
-                val reason = err.message?.takeIf { it.isNotBlank() } ?: err.javaClass.simpleName
-                ContinuousAsrEvent.DecodeFailed(reason)
-            },
-        )
-    }
-    val text = recognizer!!.decode(segment)
+    val text = recognizer.decode(segment)
     return text.takeIf { it.isNotBlank() }?.let { ContinuousAsrEvent.Utterance(it) }
 }

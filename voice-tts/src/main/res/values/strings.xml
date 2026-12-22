@@ -2,22 +2,4 @@
 <resources>
     <string name="settings_tts_voice_aishell3_f">Сяоай</string>
     <string name="settings_tts_voice_aishell3_m">Сяочуань</string>
-
-    <string name="tts_seed_voice_pavel">Павел</string>
-    <string name="tts_seed_voice_vlad">Влад</string>
-    <string name="tts_seed_voice_m11">М11</string>
-    <string name="tts_seed_voice_vadim">Вадим</string>
-    <string name="tts_seed_voice_newstamer">Тамерлан, новости</string>
-    <string name="tts_seed_voice_cstamer">Тамерлан, поддержка</string>
-    <string name="tts_seed_voice_audiobooktamerl">Тамерлан, аудиокнига</string>
-    <string name="tts_seed_voice_ben">Бен</string>
-    <string name="tts_seed_voice_audiobookmale602">Аудиокнига 602</string>
-    <string name="tts_seed_voice_audiobookolen">Олена, аудиокнига</string>
-    <string name="tts_seed_voice_irinae">Ирина</string>
-    <string name="tts_seed_voice_csirina">Ирина, поддержка</string>
-    <string name="tts_seed_voice_liveolena">Олена, живая</string>
-    <string name="tts_seed_voice_af07">AF07</string>
-    <string name="tts_seed_voice_emoserafima">Серафима</string>
-    <string name="tts_seed_voice_cs902">CS902</string>
-    <string name="tts_seed_voice_natasha">Наташа</string>
 </resources>

@@ -391,7 +391,7 @@
     <string name="automation_action_media_pause">Media: pause</string>
     <string name="automation_action_media_key_hint">Works when a player is already running: to start one, put “Launch app” before this step.</string>
     <string name="automation_action_hazard_on_hint">Turns off only with the action “Hazard lights: off”. Add it after a wait. Reverse needs two rules: “Gear = R” and “Gear not R”.</string>
-    <string name="automation_action_yandex_music">Yandex Music</string>
+    <string name="automation_action_yandex_music">Play music</string>
     <string name="automation_action_call">Call</string>
     <string name="automation_action_navigate">Route in AMap</string>
     <string name="automation_action_url">Open URL</string>
@@ -458,9 +458,9 @@
     <string name="automation_url_dialog_title">Open URL</string>
     <string name="automation_url_field_label">URL</string>
     <string name="automation_url_minimize_label">Minimize after launch (after 3 s)</string>
-    <string name="automation_music_dialog_title">Yandex Music</string>
-    <string name="automation_music_what_to_play">What to play:</string>
-    <string name="automation_music_my_wave">My Wave</string>
+    <string name="automation_music_dialog_title">Play music</string>
+    <string name="automation_music_what_to_play">What to open:</string>
+    <string name="automation_music_my_wave">Open music app</string>
     <string name="automation_music_minimize_label">Minimize after launch (after 3 s)</string>
     <string name="automation_journal_title">Trigger journal</string>
     <string name="automation_journal_empty">Journal is empty</string>
@@ -955,8 +955,8 @@
     <string name="auto_msg_phone_invalid">Action #%1$d: phone number is invalid</string>
     <string name="auto_msg_nav_dest_missing">Action #%1$d: navigation destination not selected</string>
     <string name="auto_msg_url_empty">Action #%1$d: URL is empty</string>
-    <string name="auto_msg_url_no_scheme">Action #%1$d: URL must contain a scheme (http://, yandexmusic://, tel:, ...)</string>
-    <string name="auto_msg_ymusic_mode_missing">Action #%1$d: Yandex Music mode not selected</string>
+    <string name="auto_msg_url_no_scheme">Action #%1$d: URL must contain a scheme (http://, intent://, tel:, ...)</string>
+    <string name="auto_msg_ymusic_mode_missing">Action #%1$d: music playback mode not selected</string>
     <string name="auto_msg_sentry_invalid">Action #%1$d: invalid sentry mode state</string>
     <string name="auto_msg_media_key_invalid">Action #%1$d: choose play or pause</string>
     <string name="auto_msg_hotspot_invalid">Action #%1$d: invalid hotspot state</string>
@@ -971,7 +971,7 @@
     <string name="auto_act_call">Call</string>
     <string name="auto_act_navigate">Route in AMap</string>
     <string name="auto_act_open_url">Open URL</string>
-    <string name="auto_act_yandex_music">Yandex Music</string>
+    <string name="auto_act_yandex_music">Play music</string>
     <string name="auto_msg_media_volume_missing">Action #%1$d: volume level not set</string>
     <!-- automation special triggers/actions -->
     <string name="auto_trig_place_enter">Enter «%1$s»</string>
@@ -1025,7 +1025,6 @@
     <string name="voice_listening">Listening</string>
     <string name="voice_thinking">Thinking</string>
     <string name="voice_error_model_missing">Voice model is not downloaded. Get it in Settings, Assistant section.</string>
-    <string name="voice_error_cloud_stt_missing">Speech recognition for this language needs an OpenRouter key and the speech detector. Open the Language page in Settings, Assistant section.</string>
     <string name="voice_block_park_required">Park required</string>
 
     <!-- Offline speech recognition: SenseVoice (upgrade) over Paraformer (default) -->
@@ -1059,14 +1058,12 @@
     <string name="settings_voice_volume_hint">Reply volume is controlled by the system Voice channel: steering-wheel volume buttons or the car\'s Sound settings</string>
 
     <!-- TTS: online voices (Wave N) -->
-    <string name="tts_online_failed_policy">The online voice is unavailable: the request was refused by the privacy settings of your OpenRouter account (openrouter.ai/settings/privacy).</string>
     <string name="tts_online_failed_other">The online voice did not answer.</string>
     <string name="tts_online_failed_spoken_local">Answering with the local voice.</string>
     <string name="tts_online_failed_silent">The local voice is unavailable, the answer is on screen only.</string>
 
     <!-- TTS: keys for online voices (Wave N) -->
-    <string name="settings_tts_keys_openrouter_hint">Online Gemini and Seed voices need an OpenRouter key. Set it on the Connection page.</string>
-    <string name="settings_minimax_price_hint">$0.06 per 1000 characters · official is the fastest to start</string>
+    <string name="settings_minimax_price_hint">Pay as you go; get a key on the MiniMax platform.</string>
 
     <!-- Voice tuning: speed/liveliness sliders + preview (local voices only) -->
     <string name="settings_tts_rate_label">Speech rate</string>
@@ -1458,9 +1455,8 @@
     <string name="dispatch_coords_missing">lat/lon not set</string>
     <string name="dispatch_url_missing">url not set</string>
     <string name="dispatch_query_missing">query not set</string>
-    <string name="dispatch_yandex_music_mode_unknown">Unknown Yandex Music mode: %1$s</string>
-    <string name="dispatch_youtube_not_installed">YouTube app is not installed</string>
-    <string name="dispatch_youtube_mode_unknown">Unknown YouTube mode: %1$s</string>
+    <string name="dispatch_yandex_music_mode_unknown">Unknown music playback mode: %1$s</string>
+    <string name="dispatch_music_not_installed">No music app installed (NetEase Cloud Music, QQ Music or KuGou Music)</string>
     <string name="dispatch_no_handler_app">No app to handle it: %1$s</string>
     <string name="dispatch_no_permission">No permission: %1$s</string>
     <string name="dispatch_navigate_start_failed">Failed to open Navigator, please try again</string>
@@ -1917,7 +1913,6 @@
     <string name="setup_voice_gender_word_male">male</string>
     <string name="setup_voice_gender_word_female">female</string>
     <string name="setup_voice_local_meta_lang">%1$s · %2$s · %3$d MB</string>
-    <string name="setup_voice_gemini_meta">OpenRouter key</string>
     <string name="setup_voice_minimax_meta">own MiniMax key</string>
     <string name="setup_voice_listen_cd">Listen</string>
     <string name="setup_voice_delete_cd">Delete voice</string>
@@ -1970,7 +1965,6 @@
     <string name="settings_assistant_lang_page_title">Assistant language</string>
     <string name="settings_lang_need_recognition">Speech recognition is needed for this language, %1$d MB</string>
     <string name="settings_lang_need_vad">Speech detector is needed, 2 MB</string>
-    <string name="settings_lang_need_openrouter">OpenRouter key is needed: speech in this language is recognized in the cloud</string>
     <string name="settings_lang_need_voice">Voice download is needed</string>
     <string name="settings_lang_action_download">Download</string>
     <string name="settings_lang_ready">Everything is ready for this language</string>

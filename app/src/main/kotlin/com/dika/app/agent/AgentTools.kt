@@ -525,7 +525,6 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                 // The voice session closes itself on this outcome (VoiceController); nothing to do here.
                 "end_conversation" -> """{"ok":true}"""
                 "play_music" -> playMusic(args)
-                "youtube" -> youtubeTool(args)
                 "launch_app" -> launchAppTool(args)
                 "close_app" -> closeAppTool(args)
                 "set_cluster_projection" -> setClusterProjection(args)
@@ -2236,23 +2235,10 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                 payload = payload.toString()), data = null)
         return if (result.success) JSONObject().put("ok", true)
             .put("playing", if (query.isEmpty()) {
-                if (zh) "音乐应用" else "Моя волна"
+                if (zh) "音乐应用" else "приложение музыки"
             } else query).toString()
         else JSONObject().put("error",
             result.reason ?: if (zh) "没能播放音乐" else "не получилось включить музыку").toString()
-    }
-
-    private suspend fun youtubeTool(args: JSONObject): String {
-        val query = args.optString("query").trim()
-        if (query.isEmpty()) return badArgsError()
-        val mode = args.optString("mode").takeIf { it == "search" } ?: "play"
-        val result = actionDispatcher.dispatch(
-            ActionDef(command = "", displayName = "YouTube", kind = "youtube",
-                payload = JSONObject().put("mode", mode).put("query", query).toString()), data = null)
-        return if (result.success) JSONObject().put("ok", true).put(
-            if (mode == "play") "playing" else "searching", query).toString()
-        else JSONObject().put("error",
-            result.reason ?: localized("не получилось открыть YouTube", "无法打开 YouTube")).toString()
     }
 
     /** Resolve a human app name to (label, packageName) via aliases + launcher labels. */
@@ -2600,7 +2586,6 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             }
         }
         val zh = isZh()
-        val actionKinds = if (zh) AUTOMATION_ACTION_KINDS.filterNot { it == "youtube" } else AUTOMATION_ACTION_KINDS
         val fields = if (zh) {
             "param: command_id(+value)；delay: ms(0..86400000)；media_volume: op；" +
                 "notification: title+text；call: phone；navigate: lat+lon+go；url: url；yandex_music: mode；" +
@@ -2609,7 +2594,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         } else {
             "param: command_id(+value); delay: ms(0..86400000); media_volume: op; " +
                 "notification: title+text; call: phone; navigate: lat+lon+go; url: url; yandex_music: mode; " +
-                "youtube: query+mode; sentry/hotspot/screen/cluster_projection: on; app_launch/app_close: app; " +
+                "sentry/hotspot/screen/cluster_projection: on; app_launch/app_close: app; " +
                 "media_key: key(play|pause); speak: text; agent_query: prompt; split_screen: narrow_app+wide_app+side"
         }
         val notes = if (zh) {
@@ -2620,7 +2605,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                 "place_enter/place_exit: place_name; voice: phrase; button_press: button(1..4)"
         }
         val actions = JSONObject()
-            .put("kinds", JSONArray(actionKinds))
+            .put("kinds", JSONArray(AUTOMATION_ACTION_KINDS))
             .put("command_ids", JSONArray(AgentCommandCatalog.ALL.map { it.id }))
             .put("fields", fields)
         return JSONObject()
@@ -2992,21 +2977,9 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             }
             "yandex_music" -> {
                 val mode = a.optString("mode").trim()
-                if (mode.isEmpty()) return Built.Error(localized("не указан режим Я.Музыки", "未指定 Yandex 音乐模式"))
-                Built.Value(ActionDef(command = "yandex_music", displayName = localized("Я.Музыка", "Yandex 音乐"),
+                if (mode.isEmpty()) return Built.Error(localized("не указан режим воспроизведения музыки", "未指定音乐播放模式"))
+                Built.Value(ActionDef(command = "yandex_music", displayName = localized("Музыка", "音乐"),
                     kind = "yandex_music", payload = JSONObject().put("mode", mode).toString()))
-            }
-            "youtube" -> {
-                val query = a.optString("query").trim()
-                if (query.isEmpty()) {
-                    return Built.Error(localized(
-                        "не указано, что включить на YouTube (поле query)",
-                        "未指定要在 YouTube 播放的内容（字段 query）",
-                    ))
-                }
-                val mode = a.optString("mode").trim().takeIf { it == "search" } ?: "play"
-                Built.Value(ActionDef(command = "", displayName = "YouTube: $query", kind = "youtube",
-                    payload = JSONObject().put("mode", mode).put("query", query).toString()))
             }
             "go_home" -> Built.Value(
                 ActionDef(command = "", displayName = localized("Домой", "回家"), kind = "go_home"))
@@ -3191,8 +3164,8 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                 "链接必须以协议开头，例如 https://（动作 ${err.index}）",
             )
             is ActionValidationError.YandexMusicModeMissing -> localized(
-                "не указан режим Я.Музыки (действие ${err.index})",
-                "未指定 Yandex 音乐模式（动作 ${err.index}）",
+                "не указан режим воспроизведения музыки (действие ${err.index})",
+                "未指定音乐播放模式（动作 ${err.index}）",
             )
             is ActionValidationError.MediaVolumeMissing -> localized(
                 "не указан уровень громкости (действие ${err.index})",
@@ -3405,13 +3378,11 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         // unreachable by label match. Values are candidate packages in priority order; an alias
         // fires only when one of them is actually installed on this car (fleet cars differ).
         // App store and fridge app are excluded deliberately (user decision, 2026-07-05).
-        // "music" resolves to the first of these that is actually installed, so a car with Yandex keeps
-        // the old behaviour while one with only NetEase / QQ Cloud now launches those (user request #16).
+        // "music" resolves to the first of these that is actually installed on this car.
         internal val MUSIC_APP_PACKAGES: List<String> =
-            listOf("ru.yandex.music", "com.netease.cloudmusic", "com.tencent.qqmusic")
+            listOf("com.netease.cloudmusic", "com.tencent.qqmusic", "com.kugou.android")
         internal val APP_ALIASES: Map<String, List<String>> = mapOf(
             "музыка" to MUSIC_APP_PACKAGES,
-            "яндекс музыка" to listOf("ru.yandex.music"),
             "音乐" to MUSIC_APP_PACKAGES,
             "网易云音乐" to listOf("com.netease.cloudmusic"),
             "网易云" to listOf("com.netease.cloudmusic"),
@@ -3427,7 +3398,6 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             "браузер" to listOf("com.android.chrome"),
             "хром" to listOf("com.android.chrome"),
             "浏览器" to listOf("com.android.chrome"),
-            "ютуб" to listOf("anddea.youtube", "com.google.android.youtube"),
             "настройки машины" to listOf("com.byd.carsettings"),
             "настройки автомобиля" to listOf("com.byd.carsettings"),
             "设置" to listOf("com.byd.carsettings", "com.android.settings"),

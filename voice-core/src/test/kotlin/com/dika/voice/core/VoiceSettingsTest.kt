@@ -57,14 +57,16 @@ class VoiceSettingsTest {
     }
 
     @Test
-    fun `legacy openai source is normalized and rewritten to offline`() {
-        val store = FakeStore().apply { putString(VoiceSettingsKeys.TTS_SOURCE, "openai") }
-        val settings = VoiceSettings(store)
+    fun `legacy openai, gemini and seed sources are normalized and rewritten to offline`() {
+        listOf("openai", "gemini", "seed").forEach { legacy ->
+            val store = FakeStore().apply { putString(VoiceSettingsKeys.TTS_SOURCE, legacy) }
+            val settings = VoiceSettings(store)
 
-        val config = settings.read()
+            val config = settings.read()
 
-        assertEquals("offline", config.onlineVoiceSource)
-        assertEquals("offline", store.getString(VoiceSettingsKeys.TTS_SOURCE, null))
+            assertEquals(legacy, "offline", config.onlineVoiceSource)
+            assertEquals(legacy, "offline", store.getString(VoiceSettingsKeys.TTS_SOURCE, null))
+        }
     }
 
     @Test
@@ -80,7 +82,7 @@ class VoiceSettingsTest {
         settings.setPersonaId("navigator")
         settings.setGender(VoiceGender.FEMALE)
         settings.setOfflineVoiceId("aishell3-f")
-        settings.setTtsSource("gemini")
+        settings.setTtsSource("minimax")
         settings.setSpeechRate(1.25f)
         settings.setLiveliness(80)
         settings.setVoiceKeycode(320)
@@ -88,7 +90,6 @@ class VoiceSettingsTest {
         settings.setWakeWordEnabled(true)
         settings.setWakeWordId("xiao_di")
         settings.setNativeAssistantDisabled(true)
-        settings.setOnlineVoiceId("tts_online_voice_gemini_f", "Kore")
 
         val config = settings.read()
         assertFalse(config.voiceEnabled)
@@ -99,7 +100,7 @@ class VoiceSettingsTest {
         assertEquals("navigator", config.personaId)
         assertEquals(VoiceGender.FEMALE, config.gender)
         assertEquals("aishell3-f", config.offlineVoiceId)
-        assertEquals("gemini", config.onlineVoiceSource)
+        assertEquals("minimax", config.onlineVoiceSource)
         assertEquals(1.25f, config.speechRate)
         assertEquals(80, config.liveliness)
         assertEquals(320, config.voiceKeycode)
@@ -107,7 +108,6 @@ class VoiceSettingsTest {
         assertTrue(config.wakeWordEnabled)
         assertEquals("xiao_di", config.wakeWordId)
         assertTrue(config.nativeAssistantDisabled)
-        assertEquals("Kore", settings.onlineVoiceId("tts_online_voice_gemini_f"))
     }
 
     @Test
@@ -116,8 +116,8 @@ class VoiceSettingsTest {
         val repo = VoiceSettingsRepository(store)
         assertTrue(repo.config.value.voiceEnabled)
 
-        repo.setTtsSource("gemini")
-        assertEquals("gemini", repo.config.value.onlineVoiceSource)
+        repo.setTtsSource("minimax")
+        assertEquals("minimax", repo.config.value.onlineVoiceSource)
 
         VoiceSettings(store).setLanguage("ru")
         assertEquals("ru", repo.config.value.language.value)

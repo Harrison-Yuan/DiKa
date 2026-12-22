@@ -92,7 +92,6 @@ import com.dika.voice.models.ModelGuardRecovery
 import com.dika.voice.models.ModelLoadGuard
 import com.dika.voice.asr.AsrModels
 import com.dika.voice.asr.ContinuousAsr
-import com.dika.voice.asr.OpenRouterSttClient
 import com.dika.voice.nlu.NluParser
 
 @AndroidEntryPoint
@@ -135,7 +134,6 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var asrLoadGuard: com.dika.voice.models.ModelLoadGuard
     @Inject lateinit var asrModels: com.dika.voice.asr.AsrModels
     @Inject lateinit var voiceModelDownloads: com.dika.app.voice.VoiceModelDownloads
-    @Inject lateinit var openRouterSttClient: com.dika.voice.asr.OpenRouterSttClient
     @Inject lateinit var voiceGate: com.dika.app.voice.VoiceGate
     @Inject lateinit var voiceSettings: com.dika.voice.core.VoiceSettingsRepository
     @Named("ttsLoadGuard") @Inject lateinit var ttsLoadGuard: com.dika.voice.models.ModelLoadGuard
@@ -847,15 +845,6 @@ class TrackingService : Service(), LocationListener {
             }
         }
 
-        serviceScope.launch(Dispatchers.IO) {
-            openRouterSttClient.follow(
-                kotlinx.coroutines.flow.combine(
-                    settingsRepository.observeString(com.dika.app.data.repository.SettingsRepository.KEY_OPENROUTER_API_KEY),
-                    settingsRepository.observeString(com.dika.app.data.repository.SettingsRepository.KEY_OPENROUTER_MODEL),
-                ) { a, b -> a to b },
-            )
-        }
-
         // Pre-warm the GigaAM recognizer (Task 5): building it now, off the main thread, means
         // the first PTT's transcribe() doesn't pay the ~1 s cold model-load cost before the mic
         // starts recording (historically ~1.3 s for v3; field defect: first words swallowed).
@@ -865,7 +854,7 @@ class TrackingService : Service(), LocationListener {
             runCatching {
                 val voiceLang = com.dika.voice.core.VoiceLanguage.fromCode(voiceSettings.current().language.value)
                 val spec = asrModels.runnableSpec(voiceLang)
-                val selectedManager = spec?.let { asrModels.manager(it) }
+                val selectedManager = asrModels.manager(spec)
                 val vadManager = asrModels.vadManager()
                 // The assistant is on from the first launch, so the files that make it able to hear
                 // have to arrive without the owner asking for them. Gated on Wi-Fi: 74 MB is not a

@@ -4,11 +4,11 @@ package com.dika.voice.tts.online
 import com.dika.voice.core.AudioChunk
 import com.dika.voice.core.VoiceGender
 
-/** A cloud TTS provider (Gemini / Seed / MiniMax). [TtsRouter] synthesizes through this; on any
+/** A cloud TTS provider (MiniMax). [TtsRouter] synthesizes through this; on any
  *  failure or timeout the rest of the reply is spoken by the offline engine (when its model is
  *  downloaded) and the failure is reported once. */
 interface OnlineTtsBackend {
-    /** Stable id matched against the `tts_source` preference ("gemini" | "seed" | "minimax"). */
+    /** Stable id matched against the `tts_source` preference ("minimax"). */
     val id: String
 
     /** Synthesizes [text] respecting [gender]. Throws on any failure (network, API error, etc). */

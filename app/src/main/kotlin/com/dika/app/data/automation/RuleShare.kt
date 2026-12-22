@@ -83,7 +83,7 @@ object RuleShare {
     internal val PLACE_KINDS = setOf("place_enter", "place_exit")
 
     /** Action kinds this build dropped on purpose ([TelegramRuleMigration] cleans the saved ones). */
-    internal val REMOVED_ACTION_KINDS = setOf(TelegramRuleMigration.ACTION_KIND)
+    internal val REMOVED_ACTION_KINDS = setOf(TelegramRuleMigration.ACTION_KIND, "youtube")
 
     /** Trigger kinds AutomationEngine evaluates or fires in this build. */
     internal val KNOWN_TRIGGER_KINDS = setOf(
@@ -96,7 +96,7 @@ object RuleShare {
     /** Action kinds ActionDispatcher.dispatch routes in this build. */
     internal val KNOWN_ACTION_KINDS = setOf(
         "param", "notification", "notification_silent", "notification_sound", "app_launch", "call",
-        "navigate", "url", "yandex_music", "youtube", "go_home", "delay", "media_volume", "sentry",
+        "navigate", "url", "yandex_music", "go_home", "delay", "media_volume", "sentry",
         "hotspot", "cluster_projection", "toggle", "speak", "agent_query", "split_screen",
         "split_screen_close", "split_screen_toggle", "app_close",
         "media_key", "screen", "go_back",
@@ -124,7 +124,7 @@ object RuleShare {
      * - action `url`: what [RuleShareUrl.strip] removes, and the display name is rebuilt from the
      *   stripped address (the voice agent stores the original address there).
      * - every other kind (`param`, `notification*`, `app_launch`, `navigate`, `yandex_music`,
-     *   `youtube`, `go_home`, `go_back`, `delay`, `media_volume`, `sentry`, `hotspot`, `screen`, `cluster_projection`,
+     *   `go_home`, `go_back`, `delay`, `media_volume`, `sentry`, `hotspot`, `screen`, `cluster_projection`,
      *   `toggle`, `speak`, `agent_query`, `split_screen*`): copied as is. Free texts (notification
      *   and speak texts, agent prompts, navigation points, voice phrases, the rule name) stay: the
      *   user shares their own rule and the share note asks them to check those.

@@ -36,7 +36,6 @@ import com.dika.voice.tts.TtsModelManager
 import com.dika.voice.tts.TtsVoice
 import com.dika.voice.tts.TtsVoiceCatalog
 import com.dika.voice.core.VoiceLanguage
-import com.dika.voice.tts.online.OnlineVoiceCatalog
 import com.dika.voice.tts.online.TtsRouter
 import com.dika.voice.tts.online.effectiveTtsSource
 import kotlinx.coroutines.CoroutineDispatcher
@@ -78,11 +77,7 @@ class AndroidSetupPresetRuntime(
     private val blindSpotRawPrefs: SharedPreferences
         get() = appContext.getSharedPreferences(BlindSpotPreferences.PREFS_NAME, Context.MODE_PRIVATE)
 
-    // Populated during readSnapshot() so non-suspend readEnvironment() reflects Room accurately.
-    @Volatile private var cachedHasOpenRouterKey: Boolean = false
-
     override suspend fun readSnapshot(): Map<SetupField, SetupValue> {
-        cachedHasOpenRouterKey = settingsRepository.getString(SettingsRepository.KEY_OPENROUTER_API_KEY, "").isNotBlank()
         return buildMap {
             readAppAndBatterySnapshot(this)
             readWidgetSnapshot(this)
@@ -94,7 +89,6 @@ class AndroidSetupPresetRuntime(
 
     override fun readEnvironment(): SetupEnvironment {
         val config = voiceSettings.read()
-        val hasOpenRouterKey = cachedHasOpenRouterKey
         val currentLang = VoiceLanguage.fromCode(config.language.value)
         val gender = if (config.gender == com.dika.voice.core.VoiceGender.FEMALE) {
             VoiceGender.FEMALE
@@ -125,7 +119,6 @@ class AndroidSetupPresetRuntime(
                     currentVoiceId = currentVoiceId,
                     currentSource = currentSource,
                     readyVoices = readyVoices,
-                    hasOpenRouterKey = hasOpenRouterKey,
                 )
             },
         )
@@ -467,7 +460,6 @@ class AndroidSetupPresetRuntime(
         currentVoiceId: String,
         currentSource: String,
         readyVoices: Set<String>,
-        hasOpenRouterKey: Boolean,
     ): Boolean {
         val currentVoice = TtsVoiceCatalog.byId(currentVoiceId)
         val (nextVoice, nextSource) = resolveVoiceForLanguage(
@@ -476,7 +468,6 @@ class AndroidSetupPresetRuntime(
             currentVoice = currentVoice,
             currentSource = currentSource,
             readyVoices = readyVoices,
-            hasOpenRouterKey = hasOpenRouterKey,
         )
         return nextVoice.id != currentVoice.id || nextSource != currentSource
     }
@@ -502,7 +493,6 @@ class AndroidSetupPresetRuntime(
             currentVoice: TtsVoice,
             currentSource: String,
             readyVoices: Set<String>,
-            hasOpenRouterKey: Boolean,
         ): Pair<TtsVoice, String> {
             val nextVoice = if (currentVoice.speaks(target)) {
                 currentVoice
@@ -510,13 +500,7 @@ class AndroidSetupPresetRuntime(
                 val speaking = TtsVoiceCatalog.byGender(gender, target)
                 speaking.firstOrNull { it.id in readyVoices } ?: speaking.firstOrNull() ?: currentVoice
             }
-            val effectiveSource = effectiveTtsSource(currentSource, gender, target)
-            val nextSource = if (effectiveSource != TtsRouter.OFFLINE) {
-                effectiveSource
-            } else {
-                val offlineUsable = nextVoice.speaks(target) && nextVoice.id in readyVoices
-                if (!offlineUsable && hasOpenRouterKey) OnlineVoiceCatalog.GEMINI else effectiveSource
-            }
+            val nextSource = effectiveTtsSource(currentSource, gender, target)
             return nextVoice to nextSource
         }
     }

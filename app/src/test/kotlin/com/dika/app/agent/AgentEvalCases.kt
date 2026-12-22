@@ -98,8 +98,6 @@ internal object AgentEvalCases {
         EvalCase("проложи маршрут до Орши", EvalKind.ACT, "navigate_to", listOf("\"go\":false"),
             note = "same split for a free-text destination, no auto-start"),
         EvalCase("найди зарядку поблизости", EvalKind.ACT, "find_chargers", note = "charger search"),
-        EvalCase("включи на ютубе подкаст про машины", EvalKind.ACT, "youtube", listOf("подкаст"),
-            note = "media tool, query passed through"),
         EvalCase("выведи навигатор на приборку", EvalKind.ACT, "headunit_control", listOf("cluster_projection"),
             note = "cluster projection, consolidated into headunit_control in v5.0"),
 

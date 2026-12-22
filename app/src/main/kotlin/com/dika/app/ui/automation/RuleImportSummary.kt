@@ -40,7 +40,6 @@ internal object RuleImportSummary {
         "navigate" to R.string.automation_action_navigate,
         "url" to R.string.automation_action_url,
         "yandex_music" to R.string.automation_action_yandex_music,
-        "youtube" to R.string.widget_button_icon_youtube,
         "go_home" to R.string.widget_button_icon_home,
         "go_back" to R.string.automation_action_go_back,
         "delay" to R.string.automation_action_delay,
@@ -60,11 +59,10 @@ internal object RuleImportSummary {
         "url" to "url",
         "speak" to "text",
         "agent_query" to "prompt",
-        "youtube" to "query",
     )
 
     /** Kinds whose `minimize` flag sends the app to the background after the launch. */
-    private val MINIMIZE_KINDS = setOf("app_launch", "url", "yandex_music", "youtube")
+    private val MINIMIZE_KINDS = setOf("app_launch", "url", "yandex_music")
 
     private val TRIGGER_TYPE_LABELS = mapOf(
         "place_enter" to R.string.automation_trigger_type_place,
@@ -203,10 +201,10 @@ internal object RuleImportSummary {
         runCatching { JSONObject(payload ?: "{}") }.getOrDefault(JSONObject())
 }
 
-/** Yandex Music modes that search for the `query` of the payload. */
+/** Music modes that search for the `query` of the payload. */
 private val MUSIC_QUERY_MODES = setOf("play", "search")
 
-/** What navigate, Yandex Music and the split really run; null for the other kinds. */
+/** What navigate, music and the split really run; null for the other kinds. */
 private fun launchDetail(kind: String, json: JSONObject, lc: Context, autoGo: (JSONObject) -> Boolean): String? = when (kind) {
     "navigate" -> navigateDetail(json, lc, autoGo)
     "yandex_music" -> musicDetail(json)

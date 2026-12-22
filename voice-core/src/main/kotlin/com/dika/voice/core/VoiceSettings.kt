@@ -24,11 +24,14 @@ object VoiceSettingsKeys {
     const val WAKE_WORD_ENABLED = "wake_word_enabled"
     const val WAKE_WORD_ID = "wake_word_id"
     const val DISABLE_NATIVE_ASSISTANT = "disable_native_assistant"
-    const val ONLINE_VOICE_PREFIX = "tts_online_voice_"
 
     const val DEFAULT_LANGUAGE = "zh"
     const val DEFAULT_TTS_SOURCE = "offline"
     const val LEGACY_TTS_SOURCE = "openai"
+    /** Online voice sources that went with OpenRouter and must be rewritten on read. */
+    const val LEGACY_GEMINI_TTS_SOURCE = "gemini"
+    const val LEGACY_SEED_TTS_SOURCE = "seed"
+    val LEGACY_TTS_SOURCES = setOf(LEGACY_TTS_SOURCE, LEGACY_GEMINI_TTS_SOURCE, LEGACY_SEED_TTS_SOURCE)
     const val DEFAULT_SPEECH_RATE = 1.0f
     const val DEFAULT_LIVELINESS = 33
     const val DEFAULT_WAKE_WORD_ENABLED = false
@@ -89,8 +92,8 @@ class VoiceSettings(private val store: VoiceKeyValueStore) {
 
     private fun normalizeSource(): String {
         val raw = store.getString(VoiceSettingsKeys.TTS_SOURCE, null)
-        if (raw == VoiceSettingsKeys.LEGACY_TTS_SOURCE) {
-            // 已移除的旧后端：读到时顺手重写，保证后续读取和备份都是新值。
+        if (raw in VoiceSettingsKeys.LEGACY_TTS_SOURCES) {
+            // 已移除的旧后端（openai / OpenRouter 的 gemini、seed）：读到时顺手重写，保证后续读取和备份都是新值。
             store.putString(VoiceSettingsKeys.TTS_SOURCE, VoiceSettingsKeys.DEFAULT_TTS_SOURCE)
             return VoiceSettingsKeys.DEFAULT_TTS_SOURCE
         }
@@ -117,9 +120,6 @@ class VoiceSettings(private val store: VoiceKeyValueStore) {
     fun setWakeWordId(id: String) = store.putString(VoiceSettingsKeys.WAKE_WORD_ID, id)
     fun setNativeAssistantDisabled(disabled: Boolean) =
         store.putBoolean(VoiceSettingsKeys.DISABLE_NATIVE_ASSISTANT, disabled)
-
-    fun onlineVoiceId(prefKey: String): String? = store.getString(prefKey, null)
-    fun setOnlineVoiceId(prefKey: String, voiceId: String) = store.putString(prefKey, voiceId)
 
     /** 供设置预设/恢复流程透传非 VoiceConfig 的键（如季节性解锁标记）。 */
     fun putRaw(key: String, value: Any) = store.putRaw(key, value)
@@ -167,9 +167,6 @@ class VoiceSettingsRepository(
     fun setWakeWordId(id: String) = update { settings.setWakeWordId(id) }
     fun setNativeAssistantDisabled(disabled: Boolean) =
         update { settings.setNativeAssistantDisabled(disabled) }
-    fun setOnlineVoiceId(prefKey: String, voiceId: String) =
-        update { settings.setOnlineVoiceId(prefKey, voiceId) }
-    fun onlineVoiceId(prefKey: String): String? = settings.onlineVoiceId(prefKey)
     fun putRaw(key: String, value: Any) = update { settings.putRaw(key, value) }
 
     private inline fun update(write: () -> Unit) {

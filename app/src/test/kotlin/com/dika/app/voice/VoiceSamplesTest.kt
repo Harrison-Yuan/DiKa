@@ -2,14 +2,12 @@ package com.dika.app.voice
 
 import android.content.res.AssetFileDescriptor
 import android.content.res.AssetManager
-import com.dika.voice.tts.online.OnlineVoiceCatalog
 import com.dika.voice.tts.online.TtsRouter
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -44,39 +42,14 @@ class VoiceSamplesTest {
         }
     }
 
-    // Missing online voice sample leaves the Gemini or Seed «Прослушать» button silent.
     @Test
-    fun `every Gemini and Seed catalog voice has a non-empty sample asset`() {
-        for (source in listOf(OnlineVoiceCatalog.GEMINI, OnlineVoiceCatalog.SEED)) {
-            for (voice in OnlineVoiceCatalog.voices(source)) {
-                val path = VoiceSamples.assetPath(source, voice.id, VoiceLanguage.RU)
-                assertNotNull("Missing assetPath for $source/${voice.id}", path)
-                val file = File("src/main/assets", path!!)
-                assertTrue("Sample missing or empty for $source/${voice.id}: ${file.path}", file.isFile && file.length() > 0)
-            }
-        }
-    }
-
-    // Wrong assetPath mapping would play the wrong file or try to load a non-existent MiniMax asset.
-    @Test
-    fun `assetPath maps known sources to ogg paths and returns null for minimax or unknown`() {
+    fun `assetPath returns null for retired online sources, minimax and unknown sources`() {
         assertNull(VoiceSamples.assetPath("minimax", "x", VoiceLanguage.RU))
+        assertNull(VoiceSamples.assetPath("gemini", "Kore", VoiceLanguage.RU))
+        assertNull(VoiceSamples.assetPath("seed", "multi_male_pavel_v3_uranus_bigtts", VoiceLanguage.RU))
         assertNull(VoiceSamples.assetPath("garbage", "x", VoiceLanguage.RU))
         assertNull(VoiceSamples.assetPath("offline", "mark", VoiceLanguage.RU))
         assertNull(VoiceSamples.assetPath("offline", "aishell3-m", VoiceLanguage.RU))
-        assertEquals(
-            "voice_samples/seed/multi_male_pavel_v3_uranus_bigtts.ogg",
-            VoiceSamples.assetPath("seed", "multi_male_pavel_v3_uranus_bigtts", VoiceLanguage.RU),
-        )
-    }
-
-    @Test
-    fun `Russian assetPath stays unchanged for online sources`() {
-        assertEquals("voice_samples/gemini/Kore.ogg", VoiceSamples.assetPath("gemini", "Kore", VoiceLanguage.RU))
-        assertEquals(
-            "voice_samples/seed/multi_male_pavel_v3_uranus_bigtts.ogg",
-            VoiceSamples.assetPath("seed", "multi_male_pavel_v3_uranus_bigtts", VoiceLanguage.RU),
-        )
     }
 
     @Test
@@ -93,13 +66,13 @@ class VoiceSamplesTest {
     fun `stop before executor runs decode prevents playPcm`() {
         val afd = mockk<AssetFileDescriptor>(relaxed = true)
         val assets = mockk<AssetManager> {
-            every { openFd("voice_samples/gemini/Kore.ogg") } returns afd
+            every { openFd("voice_samples/zh/offline/aishell3-m.ogg") } returns afd
         }
         val ttsEngine = mockk<TtsEngine>(relaxed = true)
         val executor = QueuedExecutor()
         val samples = AssetVoiceSamples(assets, ttsEngine, executor)
 
-        assertTrue(samples.play(OnlineVoiceCatalog.GEMINI, "Kore", VoiceLanguage.RU))
+        assertTrue(samples.play(TtsRouter.OFFLINE, "aishell3-m", VoiceLanguage.ZH))
         assertEquals(1, executor.tasks.size)
 
         samples.stop()

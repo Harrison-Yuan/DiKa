@@ -958,10 +958,10 @@ class SettingsViewModelConnectionsTest {
         coVerify(exactly = 0) { tts.download(any(), any()) }
     }
 
-    @Test fun `chooseOfflineVoice switches source from gemini to OFFLINE when chosen voice is ready`() = runTest {
+    @Test fun `chooseOfflineVoice switches source from minimax to OFFLINE when chosen voice is ready`() = runTest {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val voicePrefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
-        voicePrefs.edit().putString("tts_voice", "aishell3-m").putString("tts_source", "gemini").apply()
+        voicePrefs.edit().putString("tts_voice", "aishell3-m").putString("tts_source", "minimax").apply()
 
         val tts = mockk<TtsModelManager>(relaxed = true)
         every { tts.isReady(any()) } returns true

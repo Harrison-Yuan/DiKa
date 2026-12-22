@@ -76,23 +76,11 @@ class SherpaAsrStreamingTest {
         assertEquals(listOf("открой окно"), events.filterIsInstance<ContinuousAsrEvent.Utterance>().map { it.text })
     }
 
-    @Test fun `partials are disabled by default and in cloud mode`() = runTest {
+    @Test fun `partials are disabled by default`() = runTest {
         val offlineRecognizer = ScriptedRecognizer(listOf("привет"))
         val offline = SherpaAsrEngine(manager(), { offlineRecognizer }, { FakeVad() })
         val offlineEvents = offline.transcribe(List(6) { ShortArray(1600) }.asFlow()).toList()
         assertTrue(offlineEvents.none { it is ContinuousAsrEvent.PartialTranscript })
         assertEquals(1, offlineRecognizer.decodedSamples.size)
-
-        var cloudCalls = 0
-        val cloud = SherpaAsrEngine(
-            modelManager = mockk<AsrModelManager>(relaxed = true) { every { isVadReady() } returns true },
-            recognizerFactory = { error("cloud mode must not build a recognizer") },
-            vadFactory = { FakeVad() },
-            cloudDecode = { cloudCalls++; Result.success("привет") },
-            partialDecodeMs = 200,
-        )
-        val cloudEvents = cloud.transcribe(List(6) { ShortArray(1600) }.asFlow()).toList()
-        assertTrue(cloudEvents.none { it is ContinuousAsrEvent.PartialTranscript })
-        assertEquals(1, cloudCalls)
     }
 }

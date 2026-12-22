@@ -1012,13 +1012,11 @@ class VoiceControllerSessionTest {
 
     // #87: the resource string the else-branch of onPttPressed announces.
     private val modelMissingMsg = "Голосовая модель не загружена. Скачайте её в Настройках, раздел Голос-агент."
-    private val cloudSttMissingMsg = "Для этого языка нужен ключ OpenRouter в Настройках, раздел Агент."
 
     private fun stubbedContext(): Context = mockk<Context>(relaxed = true).also {
         every { it.getString(R.string.voice_listening) } returns "Слушаю"
         every { it.getString(R.string.voice_thinking) } returns "Думаю"
         every { it.getString(R.string.voice_error_model_missing) } returns modelMissingMsg
-        every { it.getString(R.string.voice_error_cloud_stt_missing) } returns cloudSttMissingMsg
     }
 
     @Test fun `starting a continuous session shows the listening overlay`() {
@@ -2277,7 +2275,7 @@ class VoiceControllerSessionTest {
         assertTrue(controller.listening.value)
     }
 
-    @Test fun `ptt when not ready on DE shows cloud stt missing string and speaks DE failed`() {
+    @Test fun `ptt when not ready on DE shows model missing string and speaks DE failed`() {
         val fakeAsr = FakeContinuousAsr(ready = false)
         val dispatcher = mockk<ActionDispatcher>(relaxed = true)
         val journal = VoiceJournal()
@@ -2300,7 +2298,7 @@ class VoiceControllerSessionTest {
         assertEquals(1, journal.entries.value.size)
         assertEquals(VoiceJournalEntry.Outcome.ERROR, journal.entries.value.first().outcome)
         assertFalse(controller.listening.value)
-        awaitTrue { answers.contains(cloudSttMissingMsg) }
+        awaitTrue { answers.contains(modelMissingMsg) }
         awaitVerify { verify(exactly = 1) { ttsEngine.speak(VoiceLanguage.DE.failed) } }
     }
 

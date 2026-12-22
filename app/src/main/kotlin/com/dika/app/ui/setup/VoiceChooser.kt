@@ -45,40 +45,27 @@ import com.dika.voice.tts.online.OnlineVoiceCatalog
 import com.dika.voice.tts.online.TtsRouter
 import com.dika.voice.core.VoiceGender
 
-private const val MINIMAX_SOURCE = "minimax"
-
 /** TTS source tiles available for [language] and [gender], in VoiceChooser display order. */
 fun ttsSourcesFor(language: VoiceLanguage, gender: VoiceGender): List<String> = buildList {
     if (TtsVoiceCatalog.byGender(gender, language).isNotEmpty()) {
         add(TtsRouter.OFFLINE)
     }
-    if (OnlineVoiceCatalog.voices(OnlineVoiceCatalog.GEMINI, gender, language).isNotEmpty()) {
-        add(OnlineVoiceCatalog.GEMINI)
-    }
-    if (OnlineVoiceCatalog.voices(OnlineVoiceCatalog.SEED, gender, language).isNotEmpty()) {
-        add(OnlineVoiceCatalog.SEED)
-    }
-    if (OnlineVoiceCatalog.supports(MINIMAX_SOURCE, language)) {
-        add(MINIMAX_SOURCE)
+    if (OnlineVoiceCatalog.supports(OnlineVoiceCatalog.MINIMAX, language)) {
+        add(OnlineVoiceCatalog.MINIMAX)
     }
 }
 
 /**
  * Whether the preview listen button for an online TTS [source] can play audio right now:
- * Gemini and Seed have packaged Russian samples (no key needed); other languages synthesize live
- * through OpenRouter. MiniMax always synthesizes live and requires the MiniMax key.
+ * MiniMax synthesizes live and requires the MiniMax key.
  */
 fun onlinePreviewAvailable(
     source: String,
     language: VoiceLanguage,
-    openRouterKeySet: Boolean,
     minimaxKeySet: Boolean,
-): Boolean = when (source) {
-    OnlineVoiceCatalog.GEMINI, OnlineVoiceCatalog.SEED ->
-        language == VoiceLanguage.RU || openRouterKeySet
-    MINIMAX_SOURCE -> minimaxKeySet
-    else -> false
-}
+): Boolean = source == OnlineVoiceCatalog.MINIMAX &&
+    OnlineVoiceCatalog.supports(source, language) &&
+    minimaxKeySet
 
 /**
  * Reusable voice picker shared between the setup wizard's VOICE step and the manual Voice settings
@@ -92,7 +79,6 @@ fun VoiceChooser(
     readyVoices: Set<String>,
     downloadProgress: Map<String, Int>,
     downloadFailed: Set<String>,
-    openRouterKeySet: Boolean,
     minimaxKeySet: Boolean,
     onSelectGender: (String) -> Unit,
     onSelectOffline: (String) -> Unit,
@@ -105,11 +91,6 @@ fun VoiceChooser(
     onDeleteOffline: ((String) -> Unit)? = null,
     // Wizard in OFFLINE mode hides the online column so the user stays on local voices.
     showOnline: Boolean = true,
-    // Settings pass true so Gemini / Seed open their per-gender voice list below the selected tile.
-    showOnlineVoicePicker: Boolean = false,
-    onlineVoiceSelection: Map<String, String> = emptyMap(),
-    onSelectOnlineVoice: (source: String, voiceId: String) -> Unit = { _, _ -> },
-    onListenOnlineVoice: (source: String, voiceId: String) -> Unit = { _, _ -> },
 ) {
     val colors = BydTheme.colors
     val isFemale = agentGender == "f"
@@ -122,10 +103,8 @@ fun VoiceChooser(
     val remoteVoices = TtsVoiceCatalog.ALL.filter { it.id !in readyVoices }
     val offlineVoices = localVoices + remoteVoices
     val showOfflineCol = offlineVoices.isNotEmpty()
-    val showGemini = OnlineVoiceCatalog.GEMINI in availableSources
-    val showSeed = OnlineVoiceCatalog.SEED in availableSources
-    val showMinimax = MINIMAX_SOURCE in availableSources
-    val showOnlineCol = showOnline && (showGemini || showSeed || showMinimax)
+    val showMinimax = OnlineVoiceCatalog.MINIMAX in availableSources
+    val showOnlineCol = showOnline && showMinimax
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -233,110 +212,31 @@ fun VoiceChooser(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SetupSectionCaption(stringResource(R.string.setup_voice_online_heading))
-                    if (showGemini) {
-                        val geminiPreview = onlinePreviewAvailable(
-                            OnlineVoiceCatalog.GEMINI,
-                            voiceLanguage,
-                            openRouterKeySet = openRouterKeySet,
-                            minimaxKeySet = minimaxKeySet,
-                        )
-                        SetupOptionCard(
-                            title = "Gemini",
-                            description = stringResource(R.string.setup_voice_gemini_meta),
-                            selected = selectedSource == OnlineVoiceCatalog.GEMINI,
-                            centerVertically = true,
-                            onClick = {
-                                Trace.event(TraceArea.USER, "setup_voice_select", "id" to OnlineVoiceCatalog.GEMINI)
-                                onSelectOnline(OnlineVoiceCatalog.GEMINI)
-                            },
-                            trailing = {
-                                VoicePlayButton(
-                                    enabled = geminiPreview,
-                                    onClick = {
-                                        Trace.event(TraceArea.USER, "setup_voice_listen", "id" to OnlineVoiceCatalog.GEMINI)
-                                        onListenOnline(OnlineVoiceCatalog.GEMINI)
-                                    },
-                                )
-                            },
-                        )
-                        if (showOnlineVoicePicker && selectedSource == OnlineVoiceCatalog.GEMINI) {
-                            OnlineVoiceList(
-                                source = OnlineVoiceCatalog.GEMINI,
-                                gender = currentGender,
-                                language = voiceLanguage,
-                                onlineVoiceSelection = onlineVoiceSelection,
-                                previewEnabled = geminiPreview,
-                                onSelect = onSelectOnlineVoice,
-                                onListen = onListenOnlineVoice,
+                    val minimaxPreview = onlinePreviewAvailable(
+                        OnlineVoiceCatalog.MINIMAX,
+                        voiceLanguage,
+                        minimaxKeySet = minimaxKeySet,
+                    )
+                    SetupOptionCard(
+                        title = "MiniMax",
+                        description = stringResource(R.string.setup_voice_minimax_meta),
+                        selected = selectedSource == OnlineVoiceCatalog.MINIMAX,
+                        enabled = minimaxKeySet,
+                        centerVertically = true,
+                        onClick = {
+                            Trace.event(TraceArea.USER, "setup_voice_select", "id" to OnlineVoiceCatalog.MINIMAX)
+                            onSelectOnline(OnlineVoiceCatalog.MINIMAX)
+                        },
+                        trailing = {
+                            VoicePlayButton(
+                                enabled = minimaxPreview,
+                                onClick = {
+                                    Trace.event(TraceArea.USER, "setup_voice_listen", "id" to OnlineVoiceCatalog.MINIMAX)
+                                    onListenOnline(OnlineVoiceCatalog.MINIMAX)
+                                },
                             )
-                        }
-                    }
-                    if (showSeed) {
-                        val seedPreview = onlinePreviewAvailable(
-                            OnlineVoiceCatalog.SEED,
-                            voiceLanguage,
-                            openRouterKeySet = openRouterKeySet,
-                            minimaxKeySet = minimaxKeySet,
-                        )
-                        SetupOptionCard(
-                            title = "Seed",
-                            description = stringResource(R.string.setup_voice_gemini_meta),
-                            selected = selectedSource == OnlineVoiceCatalog.SEED,
-                            centerVertically = true,
-                            onClick = {
-                                Trace.event(TraceArea.USER, "setup_voice_select", "id" to OnlineVoiceCatalog.SEED)
-                                onSelectOnline(OnlineVoiceCatalog.SEED)
-                            },
-                            trailing = {
-                                VoicePlayButton(
-                                    enabled = seedPreview,
-                                    onClick = {
-                                        Trace.event(TraceArea.USER, "setup_voice_listen", "id" to OnlineVoiceCatalog.SEED)
-                                        onListenOnline(OnlineVoiceCatalog.SEED)
-                                    },
-                                )
-                            },
-                        )
-                        if (showOnlineVoicePicker && selectedSource == OnlineVoiceCatalog.SEED) {
-                            OnlineVoiceList(
-                                source = OnlineVoiceCatalog.SEED,
-                                gender = currentGender,
-                                language = voiceLanguage,
-                                onlineVoiceSelection = onlineVoiceSelection,
-                                previewEnabled = seedPreview,
-                                onSelect = onSelectOnlineVoice,
-                                onListen = onListenOnlineVoice,
-                            )
-                        }
-                    }
-                    if (showMinimax) {
-                        val minimaxPreview = onlinePreviewAvailable(
-                            MINIMAX_SOURCE,
-                            voiceLanguage,
-                            openRouterKeySet = openRouterKeySet,
-                            minimaxKeySet = minimaxKeySet,
-                        )
-                        SetupOptionCard(
-                            title = "MiniMax",
-                            description = stringResource(R.string.setup_voice_minimax_meta),
-                            selected = selectedSource == MINIMAX_SOURCE,
-                            enabled = minimaxKeySet,
-                            centerVertically = true,
-                            onClick = {
-                                Trace.event(TraceArea.USER, "setup_voice_select", "id" to MINIMAX_SOURCE)
-                                onSelectOnline(MINIMAX_SOURCE)
-                            },
-                            trailing = {
-                                VoicePlayButton(
-                                    enabled = minimaxPreview,
-                                    onClick = {
-                                        Trace.event(TraceArea.USER, "setup_voice_listen", "id" to MINIMAX_SOURCE)
-                                        onListenOnline(MINIMAX_SOURCE)
-                                    },
-                                )
-                            },
-                        )
-                    }
+                        },
+                    )
                     if (showOfflineCol) {
                         Text(
                             text = stringResource(R.string.setup_voice_offline_fallback),
@@ -348,53 +248,6 @@ fun VoiceChooser(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun OnlineVoiceList(
-    source: String,
-    gender: VoiceGender,
-    language: VoiceLanguage,
-    onlineVoiceSelection: Map<String, String>,
-    previewEnabled: Boolean,
-    onSelect: (source: String, voiceId: String) -> Unit,
-    onListen: (source: String, voiceId: String) -> Unit,
-) {
-    val voices = OnlineVoiceCatalog.voices(source, gender, language)
-    val selectedId = OnlineVoiceCatalog.resolve(
-        source,
-        gender,
-        onlineVoiceSelection[OnlineVoiceCatalog.prefKey(source, gender)],
-        language,
-    )?.id
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        voices.forEach { voice ->
-            val label = voice.labelRes?.let { stringResource(it) } ?: voice.id
-            SetupOptionCard(
-                title = label,
-                selected = voice.id == selectedId,
-                centerVertically = true,
-                onClick = {
-                    Trace.event(TraceArea.USER, "settings_online_voice_select", "src" to source, "id" to voice.id)
-                    onSelect(source, voice.id)
-                },
-                trailing = {
-                    VoicePlayButton(
-                        enabled = previewEnabled,
-                        onClick = {
-                            Trace.event(TraceArea.USER, "settings_online_voice_listen", "src" to source, "id" to voice.id)
-                            onListen(source, voice.id)
-                        },
-                    )
-                },
-            )
         }
     }
 }

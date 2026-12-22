@@ -113,29 +113,37 @@ class MiniMaxTtsBackendTest {
     }
 
     @Test
-    fun `official transport boosts Russian for Cyrillic text and leaves other text as before`() = runTest {
+    fun `official transport sends language_boost for the active assistant language`() = runTest {
         stubSettings()
+        var language = com.dika.voice.core.VoiceLanguage.RU
+        val b = MiniMaxTtsBackend(
+            http = OkHttpClient(),
+            apiKey = { apiKeyValue },
+            language = { language },
+            officialBaseUrl = official.url("/").toString().trimEnd('/'),
+        )
+        official.enqueue(MockResponse().setBody(officialSuccessBody()))
         official.enqueue(MockResponse().setBody(officialSuccessBody()))
         official.enqueue(MockResponse().setBody(officialSuccessBody()))
 
-        backend.synthesize("Заряд 80 процентов", VoiceGender.MALE)
-        backend.synthesize("Battery at 80 percent", VoiceGender.MALE)
+        b.synthesize("Заряд 80 процентов", VoiceGender.MALE)
+        language = com.dika.voice.core.VoiceLanguage.DE
+        b.synthesize("Akku bei 80 Prozent", VoiceGender.MALE)
+        language = com.dika.voice.core.VoiceLanguage.KK
+        b.synthesize("Батарея заряды", VoiceGender.MALE)
 
         assertEquals("Russian", JSONObject(official.takeRequest().body.readUtf8()).getString("language_boost"))
+        assertEquals("German", JSONObject(official.takeRequest().body.readUtf8()).getString("language_boost"))
         assertFalse(JSONObject(official.takeRequest().body.readUtf8()).has("language_boost"))
     }
 
     @Test
-    fun `official transport sends no language_boost for Belarusian or Ukrainian Cyrillic`() = runTest {
-        stubSettings()
-        official.enqueue(MockResponse().setBody(officialSuccessBody()))
-        official.enqueue(MockResponse().setBody(officialSuccessBody()))
-
-        backend.synthesize("Зарад восемдзесят працэнтаў", VoiceGender.MALE)
-        backend.synthesize("Заряд вісімдесят відсотків", VoiceGender.MALE)
-
-        assertFalse(JSONObject(official.takeRequest().body.readUtf8()).has("language_boost"))
-        assertFalse(JSONObject(official.takeRequest().body.readUtf8()).has("language_boost"))
+    fun `languageBoost maps every assistant language`() {
+        assertEquals("Chinese", MiniMaxTtsBackend.languageBoost(com.dika.voice.core.VoiceLanguage.ZH))
+        assertEquals("English", MiniMaxTtsBackend.languageBoost(com.dika.voice.core.VoiceLanguage.EN))
+        assertEquals("Ukrainian", MiniMaxTtsBackend.languageBoost(com.dika.voice.core.VoiceLanguage.UK))
+        assertEquals("Arabic", MiniMaxTtsBackend.languageBoost(com.dika.voice.core.VoiceLanguage.AR))
+        assertEquals(null, MiniMaxTtsBackend.languageBoost(com.dika.voice.core.VoiceLanguage.UZ))
     }
 
     @Test

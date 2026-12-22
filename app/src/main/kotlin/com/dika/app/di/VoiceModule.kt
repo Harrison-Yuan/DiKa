@@ -7,7 +7,6 @@ import android.os.Looper
 import android.util.Log
 import android.widget.Toast
 import com.dika.app.R
-import com.dika.app.agent.LlmConnectionResolver
 import com.dika.app.data.remote.DiParsData
 import com.dika.app.data.remote.HttpPrewarm
 import com.dika.app.data.repository.SettingsRepository
@@ -27,8 +26,6 @@ import com.dika.app.voice.VoiceModelDownloads
 import com.dika.app.voice.VoiceGate
 import com.dika.app.voice.VoiceSamples
 import com.dika.app.voice.outcomePhrases
-import com.dika.voice.core.RemoteConnection
-import com.dika.voice.core.RemoteConnectionProvider
 import com.dika.voice.core.VoiceConfigSource
 import com.dika.voice.core.VoiceSettingsRepository
 import com.dika.voice.asr.AsrTelemetry
@@ -49,11 +46,7 @@ import com.dika.voice.tts.TtsVoice
 import com.dika.voice.tts.TtsVoiceCatalog
 import com.dika.voice.tts.online.MiniMaxTtsBackend
 import com.dika.voice.tts.online.OnlineTtsBackend
-import com.dika.voice.tts.online.OnlineTtsFailureKind
 import com.dika.voice.tts.online.OnlineTtsFailureNotifier
-import com.dika.voice.tts.online.OnlineVoiceCatalog
-import com.dika.voice.asr.OpenRouterSttClient
-import com.dika.voice.tts.online.OpenRouterTtsBackend
 import com.dika.voice.tts.online.TtsRouter
 import com.dika.voice.tts.online.effectiveTtsSource
 import com.dika.app.agent.AgentTools
@@ -100,13 +93,14 @@ import com.dika.voice.asr.SherpaAsrEngine
 import com.dika.voice.core.VoiceGender
 
 /**
- * Returns the resolved TTS source, migrating legacy "openai" to "offline" at the runtime read
- * seam so that a user who speaks before ever opening Settings still gets the correct source.
+ * Returns the resolved TTS source, migrating retired backends (legacy "openai" and the removed
+ * OpenRouter "gemini"/"seed") to "offline" at the runtime read seam so that a user who speaks
+ * before ever opening Settings still gets the correct source.
  * Calls [persist] with the new value when a migration is needed (idempotent: next read will
  * see the already-written "offline" and skip this branch entirely).
  */
 internal fun migrateLegacyTtsSource(stored: String, persist: (String) -> Unit): String {
-    if (stored == "openai") {
+    if (stored in com.dika.voice.core.VoiceSettingsKeys.LEGACY_TTS_SOURCES) {
         persist(TtsRouter.OFFLINE)
         return TtsRouter.OFFLINE
     }
@@ -134,14 +128,6 @@ object VoiceModule {
     @Provides @Singleton
     fun provideAsrModelManager(models: AsrModels): AsrModelManager =
         models.vadManager()
-
-    private fun openRouterConnections(connections: LlmConnectionResolver) = RemoteConnectionProvider {
-        connections.get(LlmConnectionResolver.ID_OPENROUTER)?.let { RemoteConnection(it.baseUrl, it.apiKey) }
-    }
-
-    @Provides @Singleton
-    fun provideOpenRouterSttClient(http: OkHttpClient, connections: LlmConnectionResolver): OpenRouterSttClient =
-        OpenRouterSttClient(http, openRouterConnections(connections))
 
     @Provides @Singleton
     fun provideAsrGuard(@ApplicationContext ctx: Context) = ModelLoadGuard(ctx)
@@ -189,7 +175,11 @@ object VoiceModule {
     }
 
     /** Direct offline-engine builder, kept as a non-Hilt entry point for the Android 10 head-unit tests. */
-    fun provideContinuousAsr(mm: AsrModelManager, guard: ModelLoadGuard): ContinuousAsr =
+    fun provideContinuousAsr(
+        mm: AsrModelManager,
+        guard: ModelLoadGuard,
+        language: () -> String = { "zh" },
+    ): ContinuousAsr =
         SherpaAsrEngine(
             mm,
             loadGuard = guard,
@@ -197,13 +187,13 @@ object VoiceModule {
             preRollMs = SPEECH_PRE_ROLL_MS,
             partialDecodeMs = PARTIAL_DECODE_MS,
             telemetry = voiceTelemetry(),
+            language = language,
         )
 
     @Provides @Singleton
     fun provideContinuousAsr(
         models: AsrModels,
         guard: ModelLoadGuard,
-        stt: OpenRouterSttClient,
         voiceSettings: VoiceSettingsRepository,
     ): ContinuousAsr {
         val language = { VoiceLanguage.fromCode(voiceSettings.config.value.language.value) }
@@ -211,19 +201,7 @@ object VoiceModule {
             language = language,
             runnable = models::runnableSpec,
             engineFor = { spec ->
-                if (spec != null) {
-                    provideContinuousAsr(models.manager(spec), guard)
-                } else {
-                    SherpaAsrEngine(
-                        modelManager = models.vadManager(),
-                        loadGuard = guard,
-                        warmVad = LegacyHeadUnit.isAndroid10,
-                        preRollMs = SPEECH_PRE_ROLL_MS,
-                        cloudDecode = { samples -> stt.transcribe(samples, SherpaAsrEngine.SAMPLE_RATE, language()) },
-                        cloudReady = { stt.lastKnownConfigured },
-                        telemetry = voiceTelemetry(),
-                    )  // cloud one-shot STT has no partial results; PARTIAL_DECODE_MS is offline-only
-                }
+                provideContinuousAsr(models.manager(spec), guard, language = { language().code })
             },
         )
     }
@@ -246,7 +224,6 @@ object VoiceModule {
         mm: TtsModelManager,
         @ApplicationContext ctx: Context,
         http: OkHttpClient,
-        connections: LlmConnectionResolver,
         settings: SettingsRepository,
         selectedTtsVoice: () -> TtsVoice,
         @Named("ttsLoadGuard") ttsGuard: ModelLoadGuard,
@@ -262,15 +239,12 @@ object VoiceModule {
             legacyHeadUnit = { LegacyHeadUnit.isAndroid10 },
             telemetry = speechWatchdog(ctx),
         )
-        // Tells the driver why the online voice went quiet, once per voice and reason.
-        val failureNotifier = OnlineTtsFailureNotifier { kind, spokenOffline ->
+        // Tells the driver why the online voice went quiet, once per voice.
+        val failureNotifier = OnlineTtsFailureNotifier { spokenOffline ->
             Handler(Looper.getMainLooper()).post {
                 runCatching {
                     val localized = ctx.appLocalizedContext()
-                    val reason = localized.getString(
-                        if (kind == OnlineTtsFailureKind.DATA_POLICY) R.string.tts_online_failed_policy
-                        else R.string.tts_online_failed_other,
-                    )
+                    val reason = localized.getString(R.string.tts_online_failed_other)
                     val outcome = localized.getString(
                         if (spokenOffline) R.string.tts_online_failed_spoken_local else R.string.tts_online_failed_silent,
                     )
@@ -280,7 +254,7 @@ object VoiceModule {
         }
         return TtsRouter(
             delegate = offline,
-            backends = buildOnlineBackends(voiceSettings, http, connections, settings),
+            backends = buildOnlineBackends(voiceSettings, http, settings),
             selectedSource = {
                 val config = voiceSettings.config.value
                 val migrated = migrateLegacyTtsSource(config.onlineVoiceSource) { newVal ->
@@ -306,40 +280,14 @@ object VoiceModule {
     private fun buildOnlineBackends(
         voiceSettings: VoiceSettingsRepository,
         http: OkHttpClient,
-        connections: LlmConnectionResolver,
         settings: SettingsRepository,
     ): List<OnlineTtsBackend> {
-        val onlineVoiceFor: (String) -> (VoiceGender) -> String = { source ->
-            { gender ->
-                val config = voiceSettings.config.value
-                val stored = voiceSettings.onlineVoiceId(OnlineVoiceCatalog.prefKey(source, gender))
-                val lang = VoiceLanguage.fromCode(config.language.value)
-                (OnlineVoiceCatalog.resolve(source, gender, stored, lang)
-                    ?: OnlineVoiceCatalog.defaultVoice(source, gender)).id
-            }
-        }
-        val openRouter = openRouterConnections(connections)
         val prewarmHost = { url: String -> HttpPrewarm.fire(http, url) }
         return listOf(
-            OpenRouterTtsBackend(
-                id = OnlineVoiceCatalog.GEMINI,
-                model = OpenRouterTtsBackend.GEMINI_MODEL,
-                voiceFor = onlineVoiceFor(OnlineVoiceCatalog.GEMINI),
-                http = http,
-                connections = openRouter,
-                prewarmHost = prewarmHost,
-            ),
-            OpenRouterTtsBackend(
-                id = OnlineVoiceCatalog.SEED,
-                model = OnlineVoiceCatalog.SEED_MODEL,
-                voiceFor = onlineVoiceFor(OnlineVoiceCatalog.SEED),
-                http = http,
-                connections = openRouter,
-                prewarmHost = prewarmHost,
-            ),
             MiniMaxTtsBackend(
                 http = http,
                 apiKey = { settings.getString(SettingsRepository.KEY_MINIMAX_TTS_KEY, "") },
+                language = { VoiceLanguage.fromCode(voiceSettings.config.value.language.value) },
                 prewarmHost = prewarmHost,
             ),
         )

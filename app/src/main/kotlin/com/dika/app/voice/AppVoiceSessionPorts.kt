@@ -72,7 +72,6 @@ class AppSessionTtsPolicy(private val voiceSettings: VoiceSettingsRepository) : 
 class AppSessionStrings(private val strings: AppStrings) : SessionStrings {
     override fun get(text: SessionText): String = when (text) {
         SessionText.MODEL_MISSING -> strings.get(R.string.voice_error_model_missing)
-        SessionText.CLOUD_STT_MISSING -> strings.get(R.string.voice_error_cloud_stt_missing)
         SessionText.THINKING -> strings.get(R.string.voice_thinking)
         SessionText.LISTENING -> strings.get(R.string.voice_listening)
         SessionText.JOURNAL_NO_SEGMENT -> strings.get(R.string.voice_journal_reason_no_segment)

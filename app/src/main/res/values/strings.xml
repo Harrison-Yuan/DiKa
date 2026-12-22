@@ -444,7 +444,7 @@
     <string name="automation_action_media_pause">Медиа: пауза</string>
     <string name="automation_action_media_key_hint">Сработает, если плеер уже запущен: чтобы его запустить, поставьте перед этим шагом «Запуск приложения».</string>
     <string name="automation_action_hazard_on_hint">Выключается только действием «Аварийка: выключить». Добавьте его после паузы. Для заднего хода нужны два правила: «Передача = R» и «Передача не R».</string>
-    <string name="automation_action_yandex_music">Яндекс.Музыка</string>
+    <string name="automation_action_yandex_music">Музыка</string>
     <string name="automation_action_call">Звонок</string>
     <string name="automation_action_navigate">Маршрут в Amap</string>
     <string name="automation_action_url">Открыть URL</string>
@@ -525,9 +525,9 @@
     <string name="automation_url_minimize_label">Свернуть после запуска (через 3 сек)</string>
 
     <!-- Yandex Music edit dialog -->
-    <string name="automation_music_dialog_title">Яндекс.Музыка</string>
+    <string name="automation_music_dialog_title">Музыка</string>
     <string name="automation_music_what_to_play">Что запустить:</string>
-    <string name="automation_music_my_wave">Моя Волна</string>
+    <string name="automation_music_my_wave">Открыть приложение музыки</string>
     <string name="automation_music_minimize_label">Свернуть после запуска (через 3 сек)</string>
 
     <!-- Journal dialog -->
@@ -1099,8 +1099,8 @@
     <string name="auto_msg_phone_invalid">Действие #%1$d: номер телефона некорректен</string>
     <string name="auto_msg_nav_dest_missing">Действие #%1$d: место для маршрута не выбрано</string>
     <string name="auto_msg_url_empty">Действие #%1$d: URL пустой</string>
-    <string name="auto_msg_url_no_scheme">Действие #%1$d: URL должен содержать схему (http://, yandexmusic://, tel:, ...)</string>
-    <string name="auto_msg_ymusic_mode_missing">Действие #%1$d: режим Я.Музыки не выбран</string>
+    <string name="auto_msg_url_no_scheme">Действие #%1$d: URL должен содержать схему (http://, intent://, tel:, ...)</string>
+    <string name="auto_msg_ymusic_mode_missing">Действие #%1$d: режим воспроизведения музыки не выбран</string>
     <string name="auto_msg_sentry_invalid">Действие #%1$d: некорректное состояние охранного режима</string>
     <string name="auto_msg_media_key_invalid">Действие #%1$d: выберите «играть» или «пауза»</string>
     <string name="auto_msg_hotspot_invalid">Действие #%1$d: некорректное состояние точки доступа</string>
@@ -1115,7 +1115,7 @@
     <string name="auto_act_call">Звонок</string>
     <string name="auto_act_navigate">Маршрут в Amap</string>
     <string name="auto_act_open_url">Открыть URL</string>
-    <string name="auto_act_yandex_music">Яндекс.Музыка</string>
+    <string name="auto_act_yandex_music">Музыка</string>
     <string name="auto_msg_media_volume_missing">Действие #%1$d: уровень громкости не задан</string>
     <!-- automation special triggers/actions -->
     <string name="auto_trig_place_enter">Въезд в «%1$s»</string>
@@ -1169,7 +1169,6 @@
     <string name="voice_listening">Слушаю</string>
     <string name="voice_thinking">Думаю</string>
     <string name="voice_error_model_missing">Голосовая модель не загружена. Скачайте её в Настройках, раздел Помощник.</string>
-    <string name="voice_error_cloud_stt_missing">Для распознавания речи на этом языке нужны ключ OpenRouter и детектор речи. Откройте страницу «Язык» в Настройках, раздел Помощник.</string>
     <string name="voice_block_park_required">Требуется паркинг</string>
 
     <!-- Offline speech recognition: SenseVoice (upgrade) over Paraformer (default) -->
@@ -1203,14 +1202,12 @@
     <string name="settings_voice_volume_hint">Громкость ответов регулируется системным каналом Voice: кнопки громкости на руле или Настройки звука машины</string>
 
     <!-- TTS: online voices (Wave N) -->
-    <string name="tts_online_failed_policy">Онлайн-голос недоступен: запрос отклонён настройками приватности в аккаунте OpenRouter (openrouter.ai/settings/privacy).</string>
     <string name="tts_online_failed_other">Онлайн-голос не ответил.</string>
     <string name="tts_online_failed_spoken_local">Отвечаю локальным голосом.</string>
     <string name="tts_online_failed_silent">Локальный голос недоступен, ответ только на экране.</string>
 
     <!-- TTS: keys for online voices (Wave N) -->
-    <string name="settings_tts_keys_openrouter_hint">Для онлайн-голосов Gemini и Seed нужен ключ OpenRouter. Задайте его на странице «Подключение».</string>
-    <string name="settings_minimax_price_hint">$0.06 за 1000 знаков · официальный - самый быстрый старт</string>
+    <string name="settings_minimax_price_hint">Оплата по факту; ключ — на платформе MiniMax.</string>
 
     <!-- Voice tuning: speed/liveliness sliders + preview (local voices only) -->
     <string name="settings_tts_rate_label">Скорость речи</string>
@@ -1613,9 +1610,8 @@
     <string name="dispatch_coords_missing">lat/lon не заданы</string>
     <string name="dispatch_url_missing">url не задан</string>
     <string name="dispatch_query_missing">query не задан</string>
-    <string name="dispatch_yandex_music_mode_unknown">Неизвестный режим Я.Музыки: %1$s</string>
-    <string name="dispatch_youtube_not_installed">Приложение YouTube не установлено</string>
-    <string name="dispatch_youtube_mode_unknown">Неизвестный режим YouTube: %1$s</string>
+    <string name="dispatch_yandex_music_mode_unknown">Неизвестный режим воспроизведения музыки: %1$s</string>
+    <string name="dispatch_music_not_installed">Не установлено приложение музыки (NetEase Cloud Music, QQ Music или KuGou Music)</string>
     <string name="dispatch_no_handler_app">Нет приложения для обработки: %1$s</string>
     <string name="dispatch_no_permission">Нет разрешения: %1$s</string>
     <string name="dispatch_navigate_start_failed">Не удалось открыть Навигатор, попробуйте ещё раз</string>
@@ -2080,7 +2076,6 @@
     <string name="setup_voice_gender_word_male">мужской</string>
     <string name="setup_voice_gender_word_female">женский</string>
     <string name="setup_voice_local_meta_lang">%1$s · %2$s · %3$d МБ</string>
-    <string name="setup_voice_gemini_meta">ключ OpenRouter</string>
     <string name="setup_voice_minimax_meta">свой ключ MiniMax</string>
     <string name="setup_voice_listen_cd">Прослушать</string>
     <string name="setup_voice_delete_cd">Удалить голос</string>
@@ -2133,7 +2128,6 @@
     <string name="settings_assistant_lang_page_title">Язык помощника</string>
     <string name="settings_lang_need_recognition">Нужно распознавание речи для этого языка, %1$d МБ</string>
     <string name="settings_lang_need_vad">Нужен детектор речи, 2 МБ</string>
-    <string name="settings_lang_need_openrouter">Нужен ключ OpenRouter: речь на этом языке распознаётся в облаке</string>
     <string name="settings_lang_need_voice">Нужно скачать голос</string>
     <string name="settings_lang_action_download">Скачать</string>
     <string name="settings_lang_ready">Всё готово для этого языка</string>

@@ -51,10 +51,30 @@ class AsrModelSpecTest {
     }
 
     @Test
-    fun `ALL holds the two Chinese archives only and byId resolves them`() {
-        assertEquals(listOf(AsrModelSpec.SENSEVOICE_ZH, AsrModelSpec.PARAFORMER_ZH_SMALL), AsrModelSpec.ALL)
+    fun `whisper archive serves every language outside Chinese and English`() {
+        val whisper = AsrModelSpec.WHISPER_MULTILINGUAL
+        assertEquals("whisper-tiny", whisper.id)
+        assertEquals("whisper-tiny", whisper.dirName)
+        assertEquals(
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" +
+                "sherpa-onnx-whisper-tiny.tar.bz2",
+            whisper.url,
+        )
+        assertNull(whisper.archiveSha256)
+        assertEquals(111, whisper.sizeMb)
+        assertTrue(whisper.requiredFreeBytes > whisper.archiveBytes * 2)
+        assertEquals(AsrModelKind.WHISPER, whisper.kind)
+    }
+
+    @Test
+    fun `ALL holds the two Chinese archives and Whisper, and byId resolves them`() {
+        assertEquals(
+            listOf(AsrModelSpec.SENSEVOICE_ZH, AsrModelSpec.PARAFORMER_ZH_SMALL, AsrModelSpec.WHISPER_MULTILINGUAL),
+            AsrModelSpec.ALL,
+        )
         assertEquals(AsrModelSpec.SENSEVOICE_ZH, AsrModelSpec.byId(AsrModelSpec.SENSEVOICE_ZH.id))
         assertEquals(AsrModelSpec.PARAFORMER_ZH_SMALL, AsrModelSpec.byId(AsrModelSpec.PARAFORMER_ZH_SMALL.id))
+        assertEquals(AsrModelSpec.WHISPER_MULTILINGUAL, AsrModelSpec.byId(AsrModelSpec.WHISPER_MULTILINGUAL.id))
         assertNull(AsrModelSpec.byId("gigaam-v3-ru"))
         assertNull(AsrModelSpec.byId("gigaam-v4-ru-en"))
         assertNull(AsrModelSpec.byId("canary-es"))
@@ -85,7 +105,9 @@ class AsrModelSpecTest {
                 } === AsrModelSpec.SENSEVOICE_ZH,
             )
         }
-        assertNull(AsrModelSpec.runnableForLanguage(VoiceLanguage.RU) { true })
+        assertTrue(
+            AsrModelSpec.runnableForLanguage(VoiceLanguage.RU) { true } === AsrModelSpec.WHISPER_MULTILINGUAL,
+        )
     }
 
     @Test
@@ -105,7 +127,7 @@ class AsrModelSpecTest {
     }
 
     @Test
-    fun `forLanguage maps ZH and EN to the bilingual paraformer and every other language to null`() {
+    fun `forLanguage maps ZH and EN to the bilingual paraformer and every other language to Whisper`() {
         assertEquals(AsrModelSpec.PARAFORMER_ZH_SMALL, AsrModelSpec.forLanguage(VoiceLanguage.ZH))
         assertEquals(AsrModelSpec.PARAFORMER_ZH_SMALL, AsrModelSpec.forLanguage(VoiceLanguage.EN))
         listOf(
@@ -120,7 +142,7 @@ class AsrModelSpecTest {
             VoiceLanguage.DE,
             VoiceLanguage.TR,
         ).forEach { lang ->
-            assertNull(lang.name, AsrModelSpec.forLanguage(lang))
+            assertEquals(lang.name, AsrModelSpec.WHISPER_MULTILINGUAL, AsrModelSpec.forLanguage(lang))
         }
     }
 }

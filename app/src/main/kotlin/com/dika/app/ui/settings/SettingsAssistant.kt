@@ -227,7 +227,6 @@ internal fun VoiceSettingsContent(
             state = state,
             viewModel = viewModel,
             onBack = { openPage(AssistantPage.MAIN) },
-            onOpenConnection = { openPage(AssistantPage.CONNECTION) },
         )
         AssistantPage.CONNECTION -> AssistantConnectionPage(
             state = state,
@@ -238,7 +237,6 @@ internal fun VoiceSettingsContent(
             state = state,
             viewModel = viewModel,
             onBack = { openPage(AssistantPage.MAIN) },
-            onOpenConnection = { openPage(AssistantPage.CONNECTION) },
         )
         AssistantPage.BUTTON -> AssistantButtonPage(
             state = state,
@@ -511,26 +509,11 @@ private fun AssistantSummaryTiles(
         else R.string.settings_assistant_lang_online_only,
     )
 
-    val currentGender = if (state.agentGender == "f") VoiceGender.FEMALE else VoiceGender.MALE
     val (voiceValue, voiceSecondLine) = if (!state.ttsEnabled) {
         stringResource(R.string.settings_assistant_voice_off) to null
     } else {
         when (state.ttsSource) {
-            OnlineVoiceCatalog.GEMINI -> {
-                val stored = state.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, currentGender)]
-                val voice = OnlineVoiceCatalog.resolve(OnlineVoiceCatalog.GEMINI, currentGender, stored, voiceLanguage)
-                    ?: OnlineVoiceCatalog.resolve(OnlineVoiceCatalog.GEMINI, currentGender, stored)
-                val voiceName = voice.labelRes?.let { stringResource(it) } ?: voice.id
-                "Gemini · $voiceName" to stringResource(R.string.settings_assistant_voice_online_sub)
-            }
-            OnlineVoiceCatalog.SEED -> {
-                val stored = state.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, currentGender)]
-                val voice = OnlineVoiceCatalog.resolve(OnlineVoiceCatalog.SEED, currentGender, stored, voiceLanguage)
-                    ?: OnlineVoiceCatalog.resolve(OnlineVoiceCatalog.SEED, currentGender, stored)
-                val voiceName = voice.labelRes?.let { stringResource(it) } ?: voice.id
-                "Seed · $voiceName" to stringResource(R.string.settings_assistant_voice_online_sub)
-            }
-            "minimax" -> "MiniMax" to stringResource(R.string.settings_assistant_voice_online_sub)
+            OnlineVoiceCatalog.MINIMAX -> "MiniMax" to stringResource(R.string.settings_assistant_voice_online_sub)
             else -> stringResource(TtsVoiceCatalog.byId(state.ttsVoice).labelRes) to
                 stringResource(R.string.settings_assistant_voice_offline_sub)
         }

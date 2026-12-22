@@ -91,7 +91,6 @@ object AgentToolErrorCode {
         "失败" to "failed",
         "未执行" to "failed",
         "没能" to "failed",
-        "无法打开 YouTube" to "failed",
         "无法启动" to "failed",
         "无法从仪表盘" to "failed",
         "无法读取" to "failed",

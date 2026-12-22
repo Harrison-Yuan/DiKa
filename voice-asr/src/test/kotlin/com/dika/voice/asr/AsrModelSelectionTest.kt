@@ -66,24 +66,19 @@ class AsrModelSelectionTest {
     }
 
     @Test
-    fun `cloud-only language checks vad readiness and downloads vad only`() = runTest {
-        val sense = mockk<AsrModelManager>(relaxed = true)
-        val vad = mockk<AsrModelManager>(relaxed = true)
-        every { vad.isVadReady() } returnsMany listOf(false, true)
-        coEvery { vad.downloadVad(any()) } returns Result.success(Unit)
-        // The VAD owner is the manager of the default archive.
-        val models = AsrModels { spec -> if (spec == AsrModelSpec.SENSEVOICE_ZH) sense else vad }
+    fun `other languages use the whisper archive for readiness and download`() = runTest {
+        val whisper = mockk<AsrModelManager>(relaxed = true)
+        every { whisper.isReady() } returnsMany listOf(false, true)
+        coEvery { whisper.download(any()) } returns Result.success(Unit)
+        val models = AsrModels { whisper }
 
         assertFalse(recognitionReadyFor(VoiceLanguage.PL, models))
         assertTrue(recognitionReadyFor(VoiceLanguage.PL, models))
-        verify(exactly = 0) { sense.isReady() }
-        verify(exactly = 0) { vad.isReady() }
+        verify(exactly = 2) { whisper.isReady() }
 
         val result = downloadRecognitionFor(VoiceLanguage.PL, models) { _: AsrModelManager.Phase, _: Int -> }
 
         assertTrue(result.isSuccess)
-        coVerify(exactly = 1) { vad.downloadVad(any()) }
-        coVerify(exactly = 0) { vad.download(any()) }
-        coVerify(exactly = 0) { sense.download(any()) }
+        coVerify(exactly = 1) { whisper.download(any()) }
     }
 }

@@ -845,23 +845,21 @@ class SettingsViewModelTest {
     }
 
     // «Прослушать» on MiniMax without its own key: MiniMax cannot be selected, so the source stays
-    // and nothing plays (no live line, no recorded sample). The other rows: the listen tests below.
+    // offline and nothing plays.
     @Test fun `listening to minimax without its key neither selects it nor plays anything`() = runTest {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
-        prefs.edit().clear().putString("tts_source", OnlineVoiceCatalog.GEMINI).commit()
+        prefs.edit().clear().putString("tts_source", TtsRouter.OFFLINE).commit()
         val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
-        val voiceSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
-        val vm = buildViewModel(ttsEngine = ttsEngine, voiceSamples = voiceSamples)
+        val vm = buildViewModel(ttsEngine = ttsEngine)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.listenOnlineVoice("minimax")
+        vm.listenOnlineVoice(OnlineVoiceCatalog.MINIMAX)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
-        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
         verify(exactly = 0) { ttsEngine.speak(any()) }
-        verify(exactly = 0) { voiceSamples.play(any(), any(), any()) }
     }
 
     /**
@@ -1134,22 +1132,7 @@ class SettingsViewModelTest {
         verify(exactly = 0) { ttsEngine.reload() }
     }
 
-    // --- Wave N: online TTS source (Gemini/OpenAI via OpenRouter, MiniMax) ---
-
-    @Test fun `setTtsSource persists an online id to voice prefs`() = runTest {
-        val vm = buildViewModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.setTtsSource("gemini")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals("gemini", vm.uiState.value.ttsSource)
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        assertEquals(
-            "gemini",
-            ctx.getSharedPreferences("voice", Context.MODE_PRIVATE).getString("tts_source", null)
-        )
-    }
+    // --- Online TTS source (MiniMax) ---
 
     @Test fun `setTtsSource minimax is rejected while no key is saved`() = runTest {
         val vm = buildViewModel()
@@ -1228,21 +1211,21 @@ class SettingsViewModelTest {
         )
     }
 
-    @Test fun `setMinimaxKey with a blank value leaves a non-minimax source untouched`() = runTest {
+    @Test fun `setMinimaxKey with a blank value leaves an offline source untouched`() = runTest {
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
         vm.setMinimaxKey("mm-key")
         testDispatcher.scheduler.advanceUntilIdle()
-        vm.setTtsSource("gemini")
+        vm.setTtsSource(TtsRouter.OFFLINE)
         testDispatcher.scheduler.advanceUntilIdle()
 
         vm.setMinimaxKey("")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals("gemini", vm.uiState.value.ttsSource)
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
         val ctx: Context = ApplicationProvider.getApplicationContext()
         assertEquals(
-            "gemini",
+            TtsRouter.OFFLINE,
             ctx.getSharedPreferences("voice", Context.MODE_PRIVATE).getString("tts_source", null)
         )
     }
@@ -2072,82 +2055,6 @@ class SettingsViewModelTest {
         assertEquals(SettingsRepository.Currency("RUB", "₽"), settingsRepo.getCurrency())
     }
 
-    // A fresh install with empty voice prefs must show default Gemini and Seed voices in settings UI.
-    @Test
-    fun `onlineVoiceSelection loads defaults for Gemini and Seed when nothing is stored`() = runTest {
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        ctx.getSharedPreferences("voice", Context.MODE_PRIVATE).edit().clear().commit()
-
-        val vm = buildViewModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        val selection = vm.uiState.value.onlineVoiceSelection
-        assertEquals("Charon", selection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, VoiceGender.MALE)])
-        assertEquals("Kore", selection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, VoiceGender.FEMALE)])
-        assertEquals(
-            "multi_male_pavel_v3_uranus_bigtts",
-            selection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, VoiceGender.MALE)],
-        )
-        assertEquals(
-            "multi_female_audiobookolen_v3_uranus_bigtts",
-            selection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, VoiceGender.FEMALE)],
-        )
-    }
-
-    // Picking a Seed male voice must persist it, activate Seed, update UI state, and leave the female voice untouched.
-    @Test
-    fun `selectOnlineVoice persists voice and source and leaves other gender at default`() = runTest {
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
-        prefs.edit().clear().commit()
-
-        val vm = buildViewModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        val vladId = "multi_male_vlad_v3_uranus_bigtts"
-        vm.selectOnlineVoice(OnlineVoiceCatalog.SEED, vladId)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(vladId, prefs.getString("tts_online_voice_seed_m", null))
-        assertEquals(OnlineVoiceCatalog.SEED, prefs.getString("tts_source", null))
-        assertEquals(OnlineVoiceCatalog.SEED, vm.uiState.value.ttsSource)
-        assertEquals(
-            vladId,
-            vm.uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, VoiceGender.MALE)],
-        )
-        assertEquals(
-            "multi_female_audiobookolen_v3_uranus_bigtts",
-            vm.uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, VoiceGender.FEMALE)],
-        )
-        assertNull(prefs.getString("tts_online_voice_seed_f", null))
-    }
-
-    // Tapping preview on an online voice row must save that voice and source and play the recorded sample without live TTS.
-    @Test
-    fun `listenOnlineVoice with voiceId selects the voice and source and plays the recorded sample`() = runTest {
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
-        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
-        val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
-        val voiceSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
-
-        val vm = buildViewModel(ttsEngine = ttsEngine, voiceSamples = voiceSamples)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.listenOnlineVoice(OnlineVoiceCatalog.GEMINI, "Puck")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals("Puck", prefs.getString("tts_online_voice_gemini_m", null))
-        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
-        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
-        assertEquals(
-            "Puck",
-            vm.uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, VoiceGender.MALE)],
-        )
-        verify(exactly = 1) { voiceSamples.play(OnlineVoiceCatalog.GEMINI, "Puck", VoiceLanguage.RU) }
-        verify(exactly = 0) { ttsEngine.speak(any()) }
-    }
-
     // Tapping «Прослушать» on a downloaded offline voice must select it and play the sample instead of live TTS.
     @Test
     fun `listenOfflineVoice on a downloaded voice selects it and plays the recorded sample`() = runTest {
@@ -2185,7 +2092,7 @@ class SettingsViewModelTest {
         prefs.edit().clear()
             .putString(VoiceLanguage.PREF_KEY, "ru")
             .putString("tts_voice", "aishell3-m")
-            .putString("tts_source", OnlineVoiceCatalog.GEMINI)
+            .putString("tts_source", OnlineVoiceCatalog.MINIMAX)
             .commit()
         val ttsModelManager = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
         val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
@@ -2203,46 +2110,11 @@ class SettingsViewModelTest {
 
         verify(exactly = 1) { voiceSamples.play(TtsRouter.OFFLINE, "aishell3-f", VoiceLanguage.ZH) }
         assertEquals("aishell3-m", prefs.getString("tts_voice", null))
-        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+        assertEquals(OnlineVoiceCatalog.MINIMAX, prefs.getString("tts_source", null))
         assertEquals("aishell3-m", vm.uiState.value.ttsVoice)
-        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.MINIMAX, vm.uiState.value.ttsSource)
         coVerify(exactly = 0) { ttsModelManager.download(any(), any()) }
         verify(exactly = 0) { ttsEngine.speakOffline(any()) }
-    }
-
-    // Tapping «Прослушать» on an online source without a specific voiceId must play the selected voice for the active agent gender.
-    @Test
-    fun `listenOnlineVoice without voiceId selects source and plays default voice for agent gender`() = runTest {
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
-        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
-        val maleVoiceSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
-
-        val maleVm = buildViewModel(voiceSamples = maleVoiceSamples)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        maleVm.listenOnlineVoice(OnlineVoiceCatalog.SEED)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(OnlineVoiceCatalog.SEED, prefs.getString("tts_source", null))
-        assertEquals(OnlineVoiceCatalog.SEED, maleVm.uiState.value.ttsSource)
-        verify(exactly = 1) { maleVoiceSamples.play(OnlineVoiceCatalog.SEED, "multi_male_pavel_v3_uranus_bigtts", VoiceLanguage.RU) }
-
-        prefs.edit().clear()
-            .putString(VoiceLanguage.PREF_KEY, "ru")
-            .putString("agent_gender", "f")
-            .commit()
-        val femaleVoiceSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
-
-        val femaleVm = buildViewModel(voiceSamples = femaleVoiceSamples)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        femaleVm.listenOnlineVoice(OnlineVoiceCatalog.SEED)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(OnlineVoiceCatalog.SEED, prefs.getString("tts_source", null))
-        assertEquals(OnlineVoiceCatalog.SEED, femaleVm.uiState.value.ttsSource)
-        verify(exactly = 1) { femaleVoiceSamples.play(OnlineVoiceCatalog.SEED, "multi_female_audiobookolen_v3_uranus_bigtts", VoiceLanguage.RU) }
     }
 
     // MiniMax has no recorded samples, so tapping «Прослушать» on MiniMax with a saved key must still synthesize live via ttsEngine.
@@ -2265,6 +2137,21 @@ class SettingsViewModelTest {
         assertEquals("minimax", vm.uiState.value.ttsSource)
         verify(exactly = 1) { ttsEngine.speak(any()) }
         verify(exactly = 0) { voiceSamples.play(any(), any(), any()) }
+    }
+
+    @Test
+    fun `retired gemini and seed sources are rejected by setTtsSource`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear().putString("tts_source", TtsRouter.OFFLINE).commit()
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setTtsSource("gemini")
+        vm.setTtsSource("seed")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
     }
 
     // --- Round B: voice language selection, voice/source switching, gender & previews ---
@@ -2307,104 +2194,30 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `setVoiceLanguage RU to EN keeps the Chinese voice and switches source to gemini when no offline voice speaks EN`() = runTest {
+    fun `setVoiceLanguage to a language with no offline voice keeps the Chinese voice and offline source`() = runTest {
         val prefs = voicePrefs()
         prefs.edit().clear()
             .putString(VoiceLanguage.PREF_KEY, "ru")
             .putString("agent_gender", "m")
-            .putString("tts_voice", "dmitri")
+            .putString("tts_voice", "aishell3-m")
             .putString("tts_source", TtsRouter.OFFLINE)
             .commit()
         val ttsModelManager = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
-        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("dmitri")) } returns true
-
-        val vm = buildViewModel(ttsModelManager = ttsModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.setVoiceLanguage("en")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals("aishell3-m", vm.uiState.value.ttsVoice)
-        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
-        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
-    }
-
-    @Test
-    fun `setVoiceLanguage RU to EN with a female agent keeps the Chinese voice and switches source to gemini`() = runTest {
-        val prefs = voicePrefs()
-        prefs.edit().clear()
-            .putString(VoiceLanguage.PREF_KEY, "ru")
-            .putString("agent_gender", "f")
-            .putString("tts_voice", "irina")
-            .putString("tts_source", TtsRouter.OFFLINE)
-            .commit()
-        val ttsModelManager = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
-        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("irina")) } returns true
-
-        val vm = buildViewModel(ttsModelManager = ttsModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.setVoiceLanguage("en")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals("aishell3-m", vm.uiState.value.ttsVoice)
-        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
-        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
-    }
-
-    @Test
-    fun `setVoiceLanguage RU to EN switches to gemini with an OpenRouter key as well`() = runTest {
-        val prefs = voicePrefs()
-        prefs.edit().clear()
-            .putString(VoiceLanguage.PREF_KEY, "ru")
-            .putString("agent_gender", "m")
-            .putString("tts_voice", "dmitri")
-            .putString("tts_source", TtsRouter.OFFLINE)
-            .commit()
-        val ttsModelManager = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
-        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("dmitri")) } returns true
-
-        val vm = buildViewModel(ttsModelManager = ttsModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-        vm.saveOpenRouterApiKey("sk-test")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.setVoiceLanguage("en")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals("aishell3-m", vm.uiState.value.ttsVoice)
-        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
-        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
-    }
-
-    @Test
-    fun `setVoiceLanguage RU to EN switches to gemini even when the Chinese voice is ready and OpenRouter key is set`() = runTest {
-        val prefs = voicePrefs()
-        prefs.edit().clear()
-            .putString(VoiceLanguage.PREF_KEY, "ru")
-            .putString("agent_gender", "m")
-            .putString("tts_voice", "dmitri")
-            .putString("tts_source", TtsRouter.OFFLINE)
-            .commit()
-        val ttsModelManager = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
-        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("dmitri")) } returns true
         every { ttsModelManager.isReady(TtsVoiceCatalog.byId("aishell3-m")) } returns true
 
         val vm = buildViewModel(ttsModelManager = ttsModelManager)
         testDispatcher.scheduler.advanceUntilIdle()
-        vm.saveOpenRouterApiKey("sk-test")
-        testDispatcher.scheduler.advanceUntilIdle()
 
         vm.setVoiceLanguage("en")
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals("aishell3-m", vm.uiState.value.ttsVoice)
-        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
-        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
     }
 
     @Test
-    fun `setVoiceLanguage RU to DE switches minimax to gemini when MiniMax and OpenRouter keys are set`() = runTest {
+    fun `setVoiceLanguage keeps minimax when switching to another language`() = runTest {
         val prefs = voicePrefs()
         prefs.edit().clear()
             .putString(VoiceLanguage.PREF_KEY, "ru")
@@ -2414,97 +2227,13 @@ class SettingsViewModelTest {
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
         vm.setMinimaxKey("mm-key")
-        vm.saveOpenRouterApiKey("sk-test")
         testDispatcher.scheduler.advanceUntilIdle()
 
         vm.setVoiceLanguage("de")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
-        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
-    }
-
-    @Test
-    fun `setVoiceLanguage keeps seed for DE and switches seed to gemini for KK`() = runTest {
-        val prefs = voicePrefs()
-
-        prefs.edit().clear()
-            .putString(VoiceLanguage.PREF_KEY, "ru")
-            .putString("agent_gender", "m")
-            .putString("tts_source", OnlineVoiceCatalog.SEED)
-            .commit()
-        val deVm = buildViewModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-        deVm.saveOpenRouterApiKey("sk-test")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        deVm.setVoiceLanguage("de")
-        testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals(OnlineVoiceCatalog.SEED, deVm.uiState.value.ttsSource)
-        assertEquals(OnlineVoiceCatalog.SEED, prefs.getString("tts_source", null))
-
-        prefs.edit().clear()
-            .putString(VoiceLanguage.PREF_KEY, "ru")
-            .putString("agent_gender", "m")
-            .putString("tts_source", OnlineVoiceCatalog.SEED)
-            .commit()
-        val kkVm = buildViewModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-        kkVm.saveOpenRouterApiKey("sk-test")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        kkVm.setVoiceLanguage("kk")
-        testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals(OnlineVoiceCatalog.GEMINI, kkVm.uiState.value.ttsSource)
-        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
-    }
-
-    @Test
-    fun `setVoiceLanguage EN to KK falls back to the Chinese voice and switches offline to gemini`() = runTest {
-        val prefs = voicePrefs()
-        prefs.edit().clear()
-            .putString(VoiceLanguage.PREF_KEY, "en")
-            .putString("agent_gender", "m")
-            .putString("tts_voice", "mark")
-            .putString("tts_source", TtsRouter.OFFLINE)
-            .commit()
-        val ttsModelManager = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
-        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("mark")) } returns true
-
-        val vm = buildViewModel(ttsModelManager = ttsModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-        vm.saveOpenRouterApiKey("sk-test")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.setVoiceLanguage("kk")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals("aishell3-m", vm.uiState.value.ttsVoice)
-        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
-        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
-    }
-
-    @Test
-    fun `setVoiceLanguage EN to RU falls back to the Chinese voice and switches offline to gemini`() = runTest {
-        val prefs = voicePrefs()
-        prefs.edit().clear()
-            .putString(VoiceLanguage.PREF_KEY, "en")
-            .putString("agent_gender", "m")
-            .putString("tts_voice", "mark")
-            .putString("tts_source", TtsRouter.OFFLINE)
-            .commit()
-        val ttsModelManager = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
-        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("mark")) } returns true
-
-        val vm = buildViewModel(ttsModelManager = ttsModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.setVoiceLanguage("ru")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals("aishell3-m", vm.uiState.value.ttsVoice)
-        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
-        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+        assertEquals(OnlineVoiceCatalog.MINIMAX, vm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.MINIMAX, prefs.getString("tts_source", null))
     }
 
     @Test
@@ -2573,97 +2302,45 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `listenOnlineVoice gemini Kore while language is DE with OpenRouter key selects Kore and speaks DE preview live`() = runTest {
+    fun `listenOnlineVoice minimax while language is DE with key selects minimax and speaks DE preview live`() = runTest {
         val prefs = voicePrefs()
         prefs.edit().clear()
             .putString(VoiceLanguage.PREF_KEY, "de")
             .putString("tts_source", TtsRouter.OFFLINE)
             .commit()
         val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
-        val voiceSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
 
-        val vm = buildViewModel(ttsEngine = ttsEngine, voiceSamples = voiceSamples)
+        val vm = buildViewModel(ttsEngine = ttsEngine)
         testDispatcher.scheduler.advanceUntilIdle()
-        vm.saveOpenRouterApiKey("sk-test")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.listenOnlineVoice(OnlineVoiceCatalog.GEMINI, "Kore")
+        vm.setMinimaxKey("mm-key")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(
-            "Kore",
-            prefs.getString(OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, VoiceGender.FEMALE), null),
-        )
-        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
-        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+        vm.listenOnlineVoice(OnlineVoiceCatalog.MINIMAX)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(OnlineVoiceCatalog.MINIMAX, vm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.MINIMAX, prefs.getString("tts_source", null))
         verify(exactly = 1) { ttsEngine.speak(VoiceLanguage.DE.previewPhrase) }
-        verify(exactly = 0) { voiceSamples.play(any(), any(), any()) }
     }
 
     @Test
-    fun `listenOnlineVoice gemini Kore while language is DE without OpenRouter key is a no-op`() = runTest {
+    fun `listenOnlineVoice minimax while language is DE without key is a no-op`() = runTest {
         val prefs = voicePrefs()
         prefs.edit().clear()
             .putString(VoiceLanguage.PREF_KEY, "de")
             .putString("tts_source", TtsRouter.OFFLINE)
             .commit()
         val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
-        val voiceSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
 
-        val vm = buildViewModel(ttsEngine = ttsEngine, voiceSamples = voiceSamples)
+        val vm = buildViewModel(ttsEngine = ttsEngine)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.listenOnlineVoice(OnlineVoiceCatalog.GEMINI, "Kore")
+        vm.listenOnlineVoice(OnlineVoiceCatalog.MINIMAX)
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
         assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
-        assertNull(prefs.getString(OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, VoiceGender.FEMALE), null))
         verify(exactly = 0) { ttsEngine.speak(any()) }
-        verify(exactly = 0) { voiceSamples.play(any(), any(), any()) }
-    }
-
-    @Test
-    fun `listenOnlineVoice ignores sources unsupported for the active voice language`() = runTest {
-        val prefs = voicePrefs()
-
-        prefs.edit().clear()
-            .putString(VoiceLanguage.PREF_KEY, "kk")
-            .putString("tts_source", OnlineVoiceCatalog.GEMINI)
-            .commit()
-        val kkEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
-        val kkSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
-        val kkVm = buildViewModel(ttsEngine = kkEngine, voiceSamples = kkSamples)
-        testDispatcher.scheduler.advanceUntilIdle()
-        kkVm.saveOpenRouterApiKey("sk-test")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        kkVm.listenOnlineVoice(OnlineVoiceCatalog.SEED, null)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(OnlineVoiceCatalog.GEMINI, kkVm.uiState.value.ttsSource)
-        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
-        verify(exactly = 0) { kkEngine.speak(any()) }
-        verify(exactly = 0) { kkSamples.play(any(), any(), any()) }
-
-        prefs.edit().clear()
-            .putString(VoiceLanguage.PREF_KEY, "de")
-            .putString("tts_source", OnlineVoiceCatalog.GEMINI)
-            .commit()
-        val deEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
-        val deSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
-        val deVm = buildViewModel(ttsEngine = deEngine, voiceSamples = deSamples)
-        testDispatcher.scheduler.advanceUntilIdle()
-        deVm.setMinimaxKey("mm-key")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        deVm.listenOnlineVoice("minimax", null)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(OnlineVoiceCatalog.GEMINI, deVm.uiState.value.ttsSource)
-        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
-        verify(exactly = 0) { deEngine.speak(any()) }
-        verify(exactly = 0) { deSamples.play(any(), any(), any()) }
     }
 
     @Test
@@ -2712,12 +2389,12 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `setVoiceLanguage to language with no offline voice moves offline source to gemini even without key`() = runTest {
+    fun `setVoiceLanguage to language with no offline voice keeps the offline source`() = runTest {
         val prefs = voicePrefs()
         prefs.edit().clear()
             .putString(VoiceLanguage.PREF_KEY, "ru")
             .putString("agent_gender", "m")
-            .putString("tts_voice", "dmitri")
+            .putString("tts_voice", "aishell3-m")
             .putString("tts_source", TtsRouter.OFFLINE)
             .commit()
 
@@ -2727,8 +2404,8 @@ class SettingsViewModelTest {
         vm.setVoiceLanguage("kk")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
-        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
     }
 
     @Test
@@ -2765,14 +2442,13 @@ class SettingsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
         verify(exactly = 1) { zhDownloads.deleteAsr(com.dika.voice.asr.AsrModelSpec.PARAFORMER_ZH_SMALL) }
 
-        // PL (online-only) -> neither download nor delete
+        // PL -> the multilingual Whisper archive
         val (plVm, plDownloads) = buildWithSpy("pl")
         plVm.downloadLanguageAsrModel()
         plVm.deleteLanguageAsrModel()
         testDispatcher.scheduler.advanceUntilIdle()
-        verify(exactly = 0) { plDownloads.downloadAsr(any()) }
-        verify(exactly = 0) { plDownloads.deleteAsr(any()) }
-        verify(exactly = 0) { plDownloads.downloadVad() }
+        verify(exactly = 1) { plDownloads.downloadAsr(com.dika.voice.asr.AsrModelSpec.WHISPER_MULTILINGUAL) }
+        verify(exactly = 1) { plDownloads.deleteAsr(com.dika.voice.asr.AsrModelSpec.WHISPER_MULTILINGUAL) }
     }
 
     @Test

@@ -4,17 +4,18 @@ import com.dika.voice.core.VoiceLanguage
 
 /**
  * Which sherpa-onnx offline recognizer family a model feeds: the config block the recognizer is
- * built with, and which files inside the unpacked archive have to be present. Only the two families
- * this build ships archives for are listed.
+ * built with, and which files inside the unpacked archive have to be present.
  */
-enum class AsrModelKind { SENSE_VOICE, PARAFORMER }
+enum class AsrModelKind { SENSE_VOICE, PARAFORMER, WHISPER }
 
 /**
- * On-device speech-recognition model descriptor (sherpa-onnx SenseVoice or Paraformer archive).
- * Each spec unpacks into `filesDir/asr/<dirName>` and shares `filesDir/asr/silero_vad.onnx`.
+ * On-device speech-recognition model descriptor (sherpa-onnx SenseVoice, Paraformer or Whisper
+ * archive). Each spec unpacks into `filesDir/asr/<dirName>` and shares
+ * `filesDir/asr/silero_vad.onnx`.
  *
- * The catalog holds Chinese archives only: this build ships to Chinese head units, and a language
- * with no spec here is transcribed in the cloud (see [forLanguage]).
+ * The catalog holds Chinese/English archives plus one multilingual Whisper archive: the Chinese
+ * pair serves zh/en, and Whisper transcribes the other ten languages on the head unit with no
+ * cloud key and no network.
  */
 @Suppress("LongParameterList")
 data class AsrModelSpec(
@@ -66,21 +67,40 @@ data class AsrModelSpec(
             kind = AsrModelKind.PARAFORMER,
         )
 
+        /**
+         * Multilingual Whisper tiny (int8, ~103 MB of weights, 111 MB archive): the local
+         * recogniser for the ten languages that have no Chinese/English sherpa archive. It runs
+         * the encoder and decoder with the active assistant language code, so every language
+         * outside zh/en is transcribed on the head unit without a cloud key.
+         */
+        val WHISPER_MULTILINGUAL = AsrModelSpec(
+            id = "whisper-tiny",
+            dirName = "whisper-tiny",
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" +
+                "sherpa-onnx-whisper-tiny.tar.bz2",
+            archiveBytes = 116_204_861L,
+            archiveSha256 = null,
+            sizeMb = 111,
+            requiredFreeBytes = 350L * 1024 * 1024,
+            kind = AsrModelKind.WHISPER,
+        )
+
         val ALL: List<AsrModelSpec> = listOf(
             SENSEVOICE_ZH,
             PARAFORMER_ZH_SMALL,
+            WHISPER_MULTILINGUAL,
         )
 
         fun byId(id: String?): AsrModelSpec? = ALL.firstOrNull { it.id == id }
 
         /**
-         * Target recognition model for [language], or null when [language] uses cloud transcription.
-         * English gets the same bilingual Chinese + English archive as Chinese: one 74 MB model
-         * serves both interface languages, which beats shipping a second archive.
+         * Target recognition model for [language]. English gets the same bilingual Chinese + English
+         * archive as Chinese: one 74 MB model serves both interface languages, which beats shipping
+         * a second archive. Every other language uses the multilingual Whisper archive.
          */
-        fun forLanguage(language: VoiceLanguage): AsrModelSpec? = when (language) {
+        fun forLanguage(language: VoiceLanguage): AsrModelSpec = when (language) {
             VoiceLanguage.ZH, VoiceLanguage.EN -> PARAFORMER_ZH_SMALL
-            else -> null
+            else -> WHISPER_MULTILINGUAL
         }
 
         /**
@@ -96,14 +116,13 @@ data class AsrModelSpec(
 
         /**
          * Recognition model to run for [language] given what is ready on disk: the upgrade archive
-         * once it is on disk, the smaller target model until then. Null for the languages this build
-         * has no local model for, which transcribe in the cloud.
+         * once it is on disk, the smaller target model until then.
          */
         fun runnableForLanguage(
             language: VoiceLanguage,
             isReady: (AsrModelSpec) -> Boolean,
-        ): AsrModelSpec? {
-            val target = forLanguage(language) ?: return null
+        ): AsrModelSpec {
+            val target = forLanguage(language)
             // The upgrade is probed first because it beats the default outright. Readiness checks
             // hit the disk, and callers poll them per session, so nothing further is probed once
             // one of the two answers.

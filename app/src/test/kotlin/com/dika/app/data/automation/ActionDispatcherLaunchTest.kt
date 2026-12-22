@@ -87,28 +87,45 @@ class ActionDispatcherLaunchTest {
         verify(exactly = 1) { context.startActivity(any()) }
     }
 
-    // --- yandex_music ---
+    // --- music ---
 
-    @Test fun `yandex_music search launches MEDIA_PLAY_FROM_SEARCH`() {
+    @Test fun `music search launches MEDIA_PLAY_FROM_SEARCH on the installed music app`() {
+        every { packageManager.getLaunchIntentForPackage("com.netease.cloudmusic") } returns
+            mockk<Intent>(relaxed = true)
         val action = ActionDef(command = "", displayName = "music", kind = "yandex_music",
             payload = """{"mode":"search","query":"Кино"}""")
         val (result, intent) = dispatchAndCapture(action)
         assertTrue(result.success)
         assertEquals(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH, intent.action)
-        assertEquals("ru.yandex.music", intent.`package`)
+        assertEquals("com.netease.cloudmusic", intent.`package`)
         assertEquals("Кино", intent.getStringExtra(SearchManager.QUERY))
         assertEquals("vnd.android.cursor.item/*", intent.getStringExtra(MediaStore.EXTRA_MEDIA_FOCUS))
     }
 
-    @Test fun `yandex_music mybeat keeps radio deeplink`() {
+    @Test fun `music mybeat opens the first installed music app`() {
+        val netease = mockk<Intent>(relaxed = true)
+        every { netease.addFlags(any()) } returns netease
+        every { packageManager.getLaunchIntentForPackage("com.netease.cloudmusic") } returns netease
         val action = ActionDef(command = "", displayName = "music", kind = "yandex_music",
             payload = """{"mode":"mybeat"}""")
         val (result, intent) = dispatchAndCapture(action)
         assertTrue(result.success)
-        assertEquals("yandexmusic://radio/user/onyourwave?play=true", intent.dataString)
+        assertEquals(netease, intent)
     }
 
-    @Test fun `yandex_music search without query is rejected`() {
+    @Test fun `music mybeat fails when no music app is installed`() {
+        every { packageManager.getLaunchIntentForPackage(any()) } returns null
+        val action = ActionDef(command = "", displayName = "music", kind = "yandex_music",
+            payload = """{"mode":"mybeat"}""")
+        val result = runBlocking { dispatcher.dispatch(action, null) }
+        assertFalse(result.success)
+        assertEquals(
+            "Не установлено приложение музыки (NetEase Cloud Music, QQ Music или KuGou Music)",
+            result.reason,
+        )
+    }
+
+    @Test fun `music search without query is rejected`() {
         val action = ActionDef(command = "", displayName = "music", kind = "yandex_music",
             payload = """{"mode":"search"}""")
         val result = runBlocking { dispatcher.dispatch(action, null) }
@@ -118,18 +135,20 @@ class ActionDispatcherLaunchTest {
 
     // Media-session-available success path is covered in ActionDispatcherMusicPlayTest
     // (plain JUnit; mocking MediaController conflicts with Robolectric's shadow of it here).
-    @Test fun `yandex_music play without live session falls back to search intent`() {
+    @Test fun `music play without live session falls back to search intent`() {
         dispatcher.activeMediaControllers = { emptyList() }
+        every { packageManager.getLaunchIntentForPackage("com.netease.cloudmusic") } returns
+            mockk<Intent>(relaxed = true)
         val action = ActionDef(command = "", displayName = "music", kind = "yandex_music",
             payload = """{"mode":"play","query":"группа кино"}""")
         val (result, intent) = dispatchAndCapture(action)
         assertTrue(result.success)
         assertEquals(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH, intent.action)
-        assertEquals("ru.yandex.music", intent.`package`)
+        assertEquals("com.netease.cloudmusic", intent.`package`)
         assertEquals("группа кино", intent.getStringExtra(SearchManager.QUERY))
     }
 
-    @Test fun `yandex_music play without query is rejected`() {
+    @Test fun `music play without query is rejected`() {
         val action = ActionDef(command = "", displayName = "music", kind = "yandex_music",
             payload = """{"mode":"play"}""")
         val result = runBlocking { dispatcher.dispatch(action, null) }
@@ -137,28 +156,16 @@ class ActionDispatcherLaunchTest {
         assertEquals("query не задан", result.reason)
     }
 
-    @Test fun `yandex_music mybeat opens an installed Chinese music app when Yandex is absent`() {
-        val netease = mockk<Intent>(relaxed = true)
-        every { netease.addFlags(any()) } returns netease
-        every { packageManager.getLaunchIntentForPackage("ru.yandex.music") } returns null
-        every { packageManager.getLaunchIntentForPackage("com.netease.cloudmusic") } returns netease
-        val action = ActionDef(command = "", displayName = "music", kind = "yandex_music",
-            payload = """{"mode":"mybeat"}""")
-        val (result, intent) = dispatchAndCapture(action)
-        assertTrue(result.success)
-        assertEquals(netease, intent)
-    }
-
-    @Test fun `yandex_music search targets an installed Chinese music app when Yandex is absent`() {
-        every { packageManager.getLaunchIntentForPackage("ru.yandex.music") } returns null
-        every { packageManager.getLaunchIntentForPackage("com.netease.cloudmusic") } returns
-            mockk<Intent>(relaxed = true)
+    @Test fun `music search fails when no music app is installed`() {
+        every { packageManager.getLaunchIntentForPackage(any()) } returns null
         val action = ActionDef(command = "", displayName = "music", kind = "yandex_music",
             payload = """{"mode":"search","query":"周杰伦"}""")
-        val (result, intent) = dispatchAndCapture(action)
-        assertTrue(result.success)
-        assertEquals(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH, intent.action)
-        assertEquals("com.netease.cloudmusic", intent.`package`)
+        val result = runBlocking { dispatcher.dispatch(action, null) }
+        assertFalse(result.success)
+        assertEquals(
+            "Не установлено приложение музыки (NetEase Cloud Music, QQ Music или KuGou Music)",
+            result.reason,
+        )
     }
 
     // --- go_home ---

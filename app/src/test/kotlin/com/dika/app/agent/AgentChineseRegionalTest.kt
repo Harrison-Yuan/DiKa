@@ -18,7 +18,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,10 +46,10 @@ class AgentChineseRegionalTest {
         (0 until schemas.length()).map { schemas.getJSONObject(it).getJSONObject("function") }
             .firstOrNull { it.getString("name") == name }
 
-    @Test fun chinese_schemas_are_chinese_and_omit_youtube() = runTest {
+    @Test fun chinese_schemas_are_chinese() = runTest {
         val schemas = tools(chineseVoiceContext()).schemas()
 
-        assertNull("YouTube must not be offered to Chinese users", function(schemas, "youtube"))
+        assertNull("YouTube tool is removed", function(schemas, "youtube"))
         val vehicle = function(schemas, "get_vehicle_state")!!
         assertTrue(vehicle.getString("description").contains("车辆状态"))
         val music = function(schemas, "play_music")!!
@@ -61,9 +60,9 @@ class AgentChineseRegionalTest {
         assertTrue(chargers.getString("description").contains("OpenStreetMap"))
     }
 
-    @Test fun russian_schemas_still_carry_youtube() = runTest {
+    @Test fun russian_schemas_omit_youtube() = runTest {
         val schemas = tools(russianVoiceContext()).schemas()
-        assertNotNull(function(schemas, "youtube"))
+        assertNull(function(schemas, "youtube"))
         assertTrue(function(schemas, "get_vehicle_state")!!.getString("description").contains("Состояние"))
     }
 
