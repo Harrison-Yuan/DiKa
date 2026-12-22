@@ -8,6 +8,18 @@ Full releases with APK builds: <https://github.com/Harrison-Yuan/DiKa/releases>.
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-22
+
+### Changed
+- Settings high-confidence cleanup:
+  - Settings search index is fully localised: every result has a localised title and Chinese keywords, and the Russian fallback branch is gone; picking "voice assistant" opens the assistant page directly.
+  - The widget left-tap split entry is consolidated: the Widget page is the only owner of left-tap zoning and its action (open app / split screen), while the Split page shows read-only state and jumps to the Widget page; the old snapshot/restore logic and replace confirmation dialog are removed.
+  - Removed 4 unused strings (all locales) and 4 dead `SettingsUiState` fields (`homeTariff`/`dcTariff`/`logUploadUrl`/`loaded`).
+  - The method-level window channel status is now a localised hint (unavailable / off / waiting for probe / daemon unavailable / available); raw probe telemetry stays in the diagnostic dump and logs.
+  - Fixed stale copy: BYD cloud over Wi-Fi no longer mentions a Chinese VPN, the car-language note no longer only talks about Russian, TTS no longer claims offline operation, the web-search hint drops the Exa mention, the cluster music card no longer names Yandex/Spotify, and the accessibility hint no longer points at an old section; update-check errors and fallbacks are localised, and config restore shows "Restoring…".
+  - Presets stop reading/writing legacy `widget.home_only` and drop it from the field list (61→60); old preset files are still migrated to `visibility_mode` on load.
+- Dependency verification now also trusts the Google-repository `transform-api` artifacts (dual jar/pom hashes), fixing the v1.2.1 CI failure; detekt baseline updated.
+
 ## [1.2.1] - 2026-12-22
 
 ### Fixed
@@ -455,7 +467,8 @@ From this version DiKa ships under its own brand: the version number restarts at
 - Maneuver arrow on HUD and cluster: clears properly after passing a turn and no longer disappears while stopped when the navigator is quiet (#294, #301).
 - Floating widget on cars where the cluster and projection displays run as separate apps (Leopard 8, DiLink 5.1): their background windows are no longer treated as foreground app switches on the center screen (#303).
 
-[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/Harrison-Yuan/DiKa/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/Harrison-Yuan/DiKa/compare/v1.0.0...v1.1.0
