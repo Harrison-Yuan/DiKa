@@ -1,6 +1,10 @@
 import com.dika.docs.GenerateInAppDocsTask
 import org.gradle.api.file.ArchiveOperations
 import org.gradle.api.file.FileSystemOperations
+import org.gradle.api.provider.Property
+import org.gradle.api.provider.Provider
+import org.gradle.api.provider.ValueSource
+import org.gradle.api.provider.ValueSourceParameters
 import java.io.File
 import java.io.FileInputStream
 import java.net.URI
@@ -164,6 +168,30 @@ plugins {
     alias(libs.plugins.androidx.baselineprofile)
 }
 
+// versionCode 自动递增：取 git 提交数，不再每次发版手动改。
+// 基线 482：v1.3.0 是第 84 个提交，对应 versionCode 566；之后每多一个提交 +1。
+// ValueSource 让配置缓存感知提交数变化；读不到提交数（浅克隆/无 git）时用最低值 566 兜底。
+val VERSION_CODE_BASE = 482
+val VERSION_CODE_FLOOR = 566
+abstract class GitCommitCountValueSource : ValueSource<Int, GitCommitCountValueSource.Params> {
+    interface Params : ValueSourceParameters {
+        val projectDir: Property<String>
+    }
+
+    override fun obtain(): Int = runCatching {
+        val proc = ProcessBuilder("git", "rev-list", "--count", "HEAD")
+            .directory(File(parameters.projectDir.get()))
+            .redirectErrorStream(true)
+            .start()
+        val out = proc.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
+        if (proc.waitFor() == 0) out.toIntOrNull() ?: 0 else 0
+    }.getOrDefault(0)
+}
+val gitCommitCount: Provider<Int> = providers.of(GitCommitCountValueSource::class) {
+    parameters.projectDir.set(rootProject.projectDir.absolutePath)
+}
+val autoVersionCode: Int = maxOf(VERSION_CODE_FLOOR, VERSION_CODE_BASE + gitCommitCount.get())
+
 // Release signing is loaded from keystore.properties (gitignored, never in VCS).
 // When the file is absent (CI, fresh clone), the release build is left unsigned.
 val keystorePropsFile = rootProject.file("keystore.properties")
@@ -184,8 +212,8 @@ android {
         // self-granted by the helper daemon and requestable from Settings.
         targetSdk = 34
         // versionName 从 DiKa 独立品牌起重新计数（上游 BYDMate 沿用的 3.x–5.x 到此为止），
-        // versionCode 仍单调递增，保证已装 557 的车机能覆盖升级。
-        versionCode = 566
+        // versionCode 随 git 提交数自动递增，保证已装旧版的车机能覆盖升级。
+        versionCode = autoVersionCode
         versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

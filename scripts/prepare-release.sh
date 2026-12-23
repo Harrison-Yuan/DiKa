@@ -110,13 +110,18 @@ if [ "$prev_ru" != "$prev_en" ]; then
 fi
 prev="$prev_ru"
 
-# --- guard: app/build.gradle.kts versionCode must strictly exceed previous tag v$prev ---
+# --- guard: versionCode must strictly exceed previous tag v$prev ---
+# app/build.gradle.kts derives versionCode from the git commit count, so any commit since the
+# previous tag has already advanced it; a literal versionCode is still compared the old way.
 GRADLE_CODE="$(awk '/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*[0-9]+/ { sub(/.*=[[:space:]]*/, ""); sub(/[^0-9].*/, ""); if (!f) { print; f=1 } }' "$GRADLE_FILE")"
 if [ -z "$GRADLE_CODE" ]; then
-  echo "error: app/build.gradle.kts is missing versionCode" >&2
-  exit 1
+  AHEAD="$(cd "$ROOT" && git rev-list --count "v$prev..HEAD" 2>/dev/null || echo 0)"
+  if [ "$AHEAD" -le 0 ]; then
+    echo "error: versionCode is derived from git commits and there is no commit since v$prev" >&2
+    exit 1
+  fi
 fi
-if (cd "$ROOT" && git rev-parse -q --verify "refs/tags/v$prev") >/dev/null 2>&1; then
+if [ -n "$GRADLE_CODE" ] && (cd "$ROOT" && git rev-parse -q --verify "refs/tags/v$prev") >/dev/null 2>&1; then
   PREV_GRADLE="$(cd "$ROOT" && git show "v$prev:app/build.gradle.kts")"
   PREV_CODE="$(printf '%s\n' "$PREV_GRADLE" | awk '/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*[0-9]+/ { sub(/.*=[[:space:]]*/, ""); sub(/[^0-9].*/, ""); if (!f) { print; f=1 } }')"
   if [ -n "$PREV_CODE" ] && [ "$GRADLE_CODE" -le "$PREV_CODE" ]; then
