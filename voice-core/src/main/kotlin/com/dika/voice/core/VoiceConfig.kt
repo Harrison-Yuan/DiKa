@@ -25,7 +25,7 @@ data class VoiceConfig(
     val personaId: String? = null,
     val gender: VoiceGender = VoiceGender.MALE,
     val offlineVoiceId: String? = null,
-    val onlineVoiceSource: String = "offline",
+    val onlineVoiceSource: String = VoiceSettingsKeys.DEFAULT_TTS_SOURCE,
     val speechRate: Float = 1.0f,
     val liveliness: Int = 50,
     val voiceKeycode: Int = 0,

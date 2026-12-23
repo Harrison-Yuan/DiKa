@@ -512,7 +512,7 @@ private fun AssistantSummaryTiles(
     } else {
         val online = onlineSourceUi(state.ttsSource)
         if (online != null) {
-            online.title to stringResource(R.string.settings_assistant_voice_online_sub)
+            stringResource(online.titleRes) to stringResource(R.string.settings_assistant_voice_online_sub)
         } else {
             val offlineVoice = TtsVoiceCatalog.byId(state.ttsVoice)
             stringResource(offlineVoice.labelRes, offlineVoice.speakerId) to

@@ -112,11 +112,26 @@ class LanguageNeedsTest {
         )
     }
 
+    // 离线音色是 TtsRouter 断网/超时时唯一的回落，所以选在线源也仍然提醒下载它；一旦盘上有音色就不再提醒。
+    // 没有任何离线音色的语言（德语）无论选哪个源都不该出现语音行。
     @Test
-    fun `minimax source never asks for a voice download`() {
-        assertEquals(
-            emptyList<LanguageNeed>(),
-            needs(VoiceLanguage.ZH, setOf(small), ttsSource = OnlineVoiceCatalog.MINIMAX, ttsReady = emptySet()),
-        )
+    fun `an online source asks for the offline pack as its no-network fallback`() {
+        for (source in listOf(OnlineVoiceCatalog.MINIMAX, OnlineVoiceCatalog.EDGE, OnlineVoiceCatalog.SYSTEM)) {
+            assertEquals(
+                source,
+                listOf(LanguageNeed.VOICE),
+                needs(VoiceLanguage.ZH, setOf(small), ttsSource = source, ttsReady = emptySet()),
+            )
+            assertEquals(
+                source,
+                emptyList<LanguageNeed>(),
+                needs(VoiceLanguage.ZH, setOf(small), ttsSource = source, ttsReady = setOf("aishell3-1")),
+            )
+            assertEquals(
+                source,
+                emptyList<LanguageNeed>(),
+                needs(VoiceLanguage.DE, setOf(whisper), ttsSource = source, ttsReady = emptySet()),
+            )
+        }
     }
 }

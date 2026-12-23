@@ -45,9 +45,11 @@ import com.dika.voice.tts.TtsModelManager
 import com.dika.voice.tts.TtsTelemetry
 import com.dika.voice.tts.TtsVoice
 import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.tts.online.AndroidSystemTts
 import com.dika.voice.tts.online.EdgeTtsBackend
 import com.dika.voice.tts.online.MiniMaxTtsBackend
 import com.dika.voice.tts.online.OnlineTtsBackend
+import com.dika.voice.tts.online.SystemTtsBackend
 import com.dika.voice.tts.online.OnlineTtsFailureNotifier
 import com.dika.voice.tts.online.TtsRouter
 import com.dika.voice.tts.online.effectiveTtsSource
@@ -267,7 +269,7 @@ object VoiceModule {
         }
         return TtsRouter(
             delegate = offline,
-            backends = buildOnlineBackends(voiceSettings, http, settings),
+            backends = buildOnlineBackends(ctx, voiceSettings, http, settings),
             selectedSource = {
                 val config = voiceSettings.config.value
                 val migrated = migrateLegacyTtsSource(config.onlineVoiceSource) { newVal ->
@@ -291,6 +293,7 @@ object VoiceModule {
     }
 
     private fun buildOnlineBackends(
+        ctx: Context,
         voiceSettings: VoiceSettingsRepository,
         http: OkHttpClient,
         settings: SettingsRepository,
@@ -308,6 +311,11 @@ object VoiceModule {
                 http = http,
                 language = language,
                 prewarmHost = prewarmHost,
+            ),
+            SystemTtsBackend(
+                speaker = AndroidSystemTts(ctx),
+                language = language,
+                workDir = { File(ctx.cacheDir, "system_tts") },
             ),
         )
     }

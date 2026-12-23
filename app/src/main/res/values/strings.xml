@@ -2079,8 +2079,12 @@
     <string name="setup_voice_gender_word_male">мужской</string>
     <string name="setup_voice_gender_word_female">женский</string>
     <string name="setup_voice_local_meta_lang">%1$s · %2$s · %3$d МБ</string>
+    <string name="setup_voice_minimax_title">MiniMax</string>
     <string name="setup_voice_minimax_meta">свой ключ MiniMax</string>
+    <string name="setup_voice_edge_title">Microsoft Edge</string>
     <string name="setup_voice_edge_meta">голос Microsoft Edge, без ключа</string>
+    <string name="setup_voice_system_title">Системный голос</string>
+    <string name="setup_voice_system_meta">встроенный TTS-движок головного устройства, без ключа</string>
     <string name="setup_voice_listen_cd">Прослушать</string>
     <string name="setup_voice_delete_cd">Удалить голос</string>
     <string name="setup_voice_offline_fallback">Если интернета нет, ответ прозвучит голосом без интернета.</string>

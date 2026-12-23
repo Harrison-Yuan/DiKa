@@ -140,7 +140,8 @@ fun voiceReadiness(input: ReadinessInput): VoiceReadiness {
         },
     )
 
-    // No voice on disk only costs the spoken reply: the subtitle still appears.
+    // An offline voice on disk is the fallback of an online reply, not the reply itself: with the
+    // online source selected a missing pack costs the no-network case only, so it degrades, never blocks.
     add(
         ReadinessItem.SPEECH,
         if (input.ttsVoiceMissing) ReadinessStatus.DEGRADED else ReadinessStatus.READY,

@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_tts_voice_numbered">Голос %1$d</string>
-    <string name="settings_tts_voice_piper_xiaoya">Xiao Ya (Piper)</string>
-    <string name="settings_tts_voice_piper_chaowen">Chao Wen (Piper)</string>
 </resources>

@@ -33,6 +33,16 @@ class OnlinePreviewAvailableTest {
     }
 
     @Test
+    fun `system engine preview needs no key for every language`() {
+        for (lang in VoiceLanguage.entries) {
+            assertTrue(
+                lang.name,
+                onlinePreviewAvailable(OnlineVoiceCatalog.SYSTEM, lang, minimaxKeySet = false),
+            )
+        }
+    }
+
+    @Test
     fun `retired and unknown sources never allow preview`() {
         for (source in listOf("", "unknown", "offline", "gemini", "seed")) {
             assertFalse(onlinePreviewAvailable(source, VoiceLanguage.RU, minimaxKeySet = true))

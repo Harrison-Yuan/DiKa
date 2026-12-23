@@ -46,7 +46,8 @@ class VoiceSettingsTest {
         assertNull(config.personaId)
         assertEquals(VoiceGender.MALE, config.gender)
         assertNull(config.offlineVoiceId)
-        assertEquals("offline", config.onlineVoiceSource)
+        // 首装默认是微软 Edge（不需要密钥的 24 kHz 在线音色），不是 8 kHz 的离线音色。
+        assertEquals("edge", config.onlineVoiceSource)
         assertEquals(1.0f, config.speechRate)
         assertEquals(50, config.liveliness)
         assertEquals(0, config.voiceKeycode)
@@ -58,15 +59,15 @@ class VoiceSettingsTest {
     }
 
     @Test
-    fun `legacy openai, gemini and seed sources are normalized and rewritten to offline`() {
+    fun `legacy openai, gemini and seed sources are normalized and rewritten to the default source`() {
         listOf("openai", "gemini", "seed").forEach { legacy ->
             val store = FakeStore().apply { putString(VoiceSettingsKeys.TTS_SOURCE, legacy) }
             val settings = VoiceSettings(store)
 
             val config = settings.read()
 
-            assertEquals(legacy, "offline", config.onlineVoiceSource)
-            assertEquals(legacy, "offline", store.getString(VoiceSettingsKeys.TTS_SOURCE, null))
+            assertEquals(legacy, "edge", config.onlineVoiceSource)
+            assertEquals(legacy, "edge", store.getString(VoiceSettingsKeys.TTS_SOURCE, null))
         }
     }
 

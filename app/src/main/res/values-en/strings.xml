@@ -1916,8 +1916,12 @@
     <string name="setup_voice_gender_word_male">male</string>
     <string name="setup_voice_gender_word_female">female</string>
     <string name="setup_voice_local_meta_lang">%1$s · %2$s · %3$d MB</string>
+    <string name="setup_voice_minimax_title">MiniMax</string>
     <string name="setup_voice_minimax_meta">own MiniMax key</string>
+    <string name="setup_voice_edge_title">Microsoft Edge</string>
     <string name="setup_voice_edge_meta">Microsoft Edge online voice, no key</string>
+    <string name="setup_voice_system_title">System voice</string>
+    <string name="setup_voice_system_meta">head-unit built-in TTS engine, no key</string>
     <string name="setup_voice_listen_cd">Listen</string>
     <string name="setup_voice_delete_cd">Delete voice</string>
     <string name="setup_voice_offline_fallback">If there is no internet, replies use the offline voice.</string>

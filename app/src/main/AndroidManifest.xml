@@ -107,6 +107,10 @@
         <intent>
             <action android:name="android.settings.LOCALE_SETTINGS1" />
         </intent>
+        <!-- System TTS engine binding/probe (SystemTtsBackend) -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <!-- SOME/IP gateway capability probe (HudSomeIpBridge.isServicePresent) -->
         <package android:name="com.ts.car.someip.service" />
         <!-- AMap HUD adapters (HudAmapBroadcaster / HudAmapClusterLoop) -->

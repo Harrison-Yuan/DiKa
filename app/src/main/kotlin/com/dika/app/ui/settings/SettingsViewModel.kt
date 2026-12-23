@@ -244,8 +244,8 @@ data class SettingsUiState(
     val ttsDownloadFailed: Set<String> = emptySet(),
     val ttsRate: Float = 1.0f,
     val ttsLiveliness: Int = VoiceSettingsKeys.DEFAULT_LIVELINESS,
-    // Online TTS source: "offline" or "minimax"
-    val ttsSource: String = TtsRouter.OFFLINE,
+    // Online TTS source: "offline", "minimax", "edge" or "system"
+    val ttsSource: String = VoiceSettingsKeys.DEFAULT_TTS_SOURCE,
     /** Never expose the raw MiniMax key in state -- only whether one is saved. */
     val minimaxKeySet: Boolean = false,
     // GigaAM ASR and shared silero VAD download state

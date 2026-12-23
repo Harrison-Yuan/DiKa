@@ -41,6 +41,22 @@ class TtsSourcePolicyTest {
     }
 
     @Test
+    fun `the system engine stays selected for every language`() {
+        VoiceLanguage.entries.forEach { lang ->
+            assertEquals(
+                lang.name,
+                OnlineVoiceCatalog.SYSTEM,
+                effectiveTtsSource(OnlineVoiceCatalog.SYSTEM, VoiceGender.MALE, lang),
+            )
+            assertEquals(
+                lang.name,
+                OnlineVoiceCatalog.SYSTEM,
+                effectiveTtsSource(OnlineVoiceCatalog.SYSTEM, VoiceGender.FEMALE, lang),
+            )
+        }
+    }
+
+    @Test
     fun `offline stays offline for every language`() {
         VoiceLanguage.entries.forEach { lang ->
             assertEquals(

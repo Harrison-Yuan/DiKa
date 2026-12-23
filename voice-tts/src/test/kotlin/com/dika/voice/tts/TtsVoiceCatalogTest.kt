@@ -24,37 +24,22 @@ class TtsVoiceCatalogTest {
     }
 
     // Five speakers out of the archive's 174 survived a listening pass. They are numbered by their sid,
-    // which is how they were picked, and one 30 MB download serves all of them. The two Piper voices
-    // are single-speaker int8 archives, each with its own directory so they download in parallel.
-    @Test fun `catalog ships the five aishell speakers plus piper voices`() {
-        val aishell = TtsVoiceCatalog.ALL.filter { it.modelDirId == "vits-icefall-zh-aishell3" }
+    // which is how they were picked, and one 30 MB download serves all of them.
+    @Test fun `catalog ships the five speakers that passed the listening pass`() {
         assertEquals(
             listOf("aishell3-1", "aishell3-6", "aishell3-16", "aishell3-32", "aishell3-69"),
-            aishell.map { it.id },
+            TtsVoiceCatalog.ALL.map { it.id },
         )
-        assertEquals(listOf(1, 6, 16, 32, 69), aishell.map { it.speakerId })
-        aishell.forEach { v ->
+        assertEquals(listOf(1, 6, 16, 32, 69), TtsVoiceCatalog.ALL.map { it.speakerId })
+        TtsVoiceCatalog.ALL.forEach { v ->
+            assertEquals(v.id, "vits-icefall-zh-aishell3", v.modelDirId)
             assertEquals(v.id, 30, v.sizeMb)
             assertEquals(v.id, R.string.settings_tts_voice_numbered, v.labelRes)
             assertEquals(v.id, "aishell3-${v.speakerId}", v.id)
             assertEquals(v.id, TtsModelKind.VITS_LEXICON, v.kind)
         }
-        val piper = TtsVoiceCatalog.ALL.filter { it.id.startsWith("piper-") }
-        assertEquals(listOf("piper-xiaoya", "piper-chaowen"), piper.map { it.id })
-        piper.forEach { v ->
-            assertEquals(v.id, 13, v.sizeMb)
-            assertEquals(v.id, 0, v.speakerId)
-            assertEquals(v.id, TtsModelKind.VITS_LEXICON, v.kind)
-            assertTrue(v.id, v.languages == setOf("zh"))
-            assertEquals(v.id, "vits-piper-zh_CN-${v.id.substringAfter("piper-").let {
-                if (it == "xiaoya") "xiao_ya" else "chaowen"
-            }}-medium-int8", v.modelDirId)
-        }
         assertEquals(
-            "the aishell voices share one download", 1, aishell.map { it.modelDirId }.distinct().size,
-        )
-        assertEquals(
-            "each piper voice has its own archive", 2, piper.map { it.modelDirId }.distinct().size,
+            "one download for the whole list", 1, TtsVoiceCatalog.ALL.map { it.modelDirId }.distinct().size,
         )
     }
 
@@ -102,13 +87,13 @@ class TtsVoiceCatalogTest {
     // The gender of every kept speaker is the measured fundamental of the shipped phrase: 258 / 267 /
     // 258 Hz for sid 1, 6 and 16 against 148 and 136 Hz for sid 32 and 69. Neither list may be empty --
     // ttsSourcesFor() hides the offline source entirely for a gender with no voice.
-    @Test fun `byGender splits the five speakers plus piper and every gender keeps one`() {
+    @Test fun `byGender splits the five speakers and every gender keeps one`() {
         assertEquals(
-            listOf("aishell3-1", "aishell3-6", "aishell3-16", "piper-xiaoya"),
+            listOf("aishell3-1", "aishell3-6", "aishell3-16"),
             TtsVoiceCatalog.byGender(VoiceGender.FEMALE).map { it.id },
         )
         assertEquals(
-            listOf("aishell3-32", "aishell3-69", "piper-chaowen"),
+            listOf("aishell3-32", "aishell3-69"),
             TtsVoiceCatalog.byGender(VoiceGender.MALE).map { it.id },
         )
         assertEquals(
@@ -133,11 +118,6 @@ class TtsVoiceCatalogTest {
             TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("aishell3-1")),
             TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("aishell3-1"), VoiceLanguage.KK),
         )
-    }
-
-    @Test fun `piper ids resolve to their own voices`() {
-        assertEquals(VoiceGender.FEMALE, TtsVoiceCatalog.byId("piper-xiaoya").gender)
-        assertEquals(VoiceGender.MALE, TtsVoiceCatalog.byId("piper-chaowen").gender)
     }
 
     @Test fun `effective language and display name follow the chinese pack`() {

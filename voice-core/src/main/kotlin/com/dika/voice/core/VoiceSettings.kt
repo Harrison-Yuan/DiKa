@@ -27,7 +27,13 @@ object VoiceSettingsKeys {
     const val DISABLE_NATIVE_ASSISTANT = "disable_native_assistant"
 
     const val DEFAULT_LANGUAGE = "zh"
-    const val DEFAULT_TTS_SOURCE = "offline"
+    /**
+     * 首装/从未改过时的语音源：微软 Edge 在线语音（= 常量 `OnlineVoiceCatalog.EDGE`，voice-tts 模块，
+     * voice-core 不能反向依赖，所以这里只能是字面量）。选它而不是「离线」：离线中文模型只有 8 kHz，
+     * 而 Edge 是 24 kHz 且不需要任何密钥或付费账号；断网/超时由 TtsRouter 逐条回落离线音色，
+     * 所以语音页仍然会把那 30 MB 的离线音色作为兜底提示下载。
+     */
+    const val DEFAULT_TTS_SOURCE = "edge"
     const val LEGACY_TTS_SOURCE = "openai"
     /** Online voice sources that went with OpenRouter and must be rewritten on read. */
     const val LEGACY_GEMINI_TTS_SOURCE = "gemini"

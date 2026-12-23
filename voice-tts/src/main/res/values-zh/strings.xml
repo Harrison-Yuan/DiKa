@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_tts_voice_numbered">编号 %1$d</string>
-    <string name="settings_tts_voice_piper_xiaoya">小雅（Piper）</string>
-    <string name="settings_tts_voice_piper_chaowen">朝闻（Piper）</string>
 </resources>

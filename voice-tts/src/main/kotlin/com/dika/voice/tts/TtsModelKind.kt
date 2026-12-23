@@ -11,7 +11,7 @@ import java.io.File
 enum class TtsModelKind {
     /**
      * VITS with its own character-to-phoneme `lexicon.txt` and the number/date/phone rule FSTs.
-     * Used by the multi-speaker AISHELL-3 archive and the Piper zh_CN voices.
+     * Used by the multi-speaker AISHELL-3 archive.
      */
     VITS_LEXICON;
 

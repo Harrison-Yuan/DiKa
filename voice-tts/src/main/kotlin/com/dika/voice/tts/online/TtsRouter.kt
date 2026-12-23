@@ -27,7 +27,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import com.dika.voice.core.AudioChunk
 import com.dika.voice.core.VoiceGender
 
-/** Wraps an offline [TtsEngine] (the Sherpa/Piper voice) and, when an online source is selected,
+/** Wraps an offline [TtsEngine] (the sherpa-onnx voice) and, when an online source is selected,
  *  speaks through a cloud [OnlineTtsBackend]. If the online backend fails or times out, the rest of
  *  the reply is spoken by the offline engine (silent only when it is unavailable, e.g. its model
  *  is not downloaded; the text stays visible in the orb dialog) and [onOnlineFailure] hears about

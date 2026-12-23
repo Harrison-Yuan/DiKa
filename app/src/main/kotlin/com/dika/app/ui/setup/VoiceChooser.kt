@@ -1,16 +1,11 @@
 package com.dika.app.ui.setup
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -21,16 +16,12 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dika.app.R
@@ -46,9 +37,9 @@ import com.dika.voice.tts.online.OnlineVoiceCatalog
 import com.dika.voice.tts.online.TtsRouter
 import com.dika.voice.core.VoiceGender
 
-/** TTS source tiles available for [language] and [gender], in VoiceChooser display order. */
-fun ttsSourcesFor(language: VoiceLanguage, gender: VoiceGender): List<String> = buildList {
-    if (TtsVoiceCatalog.byGender(gender, language).isNotEmpty()) {
+/** TTS source tiles available for [language], in VoiceChooser display order. */
+fun ttsSourcesFor(language: VoiceLanguage): List<String> = buildList {
+    if (TtsVoiceCatalog.ALL.any { it.speaks(language) }) {
         add(TtsRouter.OFFLINE)
     }
     OnlineVoiceCatalog.ALL.filter { OnlineVoiceCatalog.supports(it, language) }.forEach { add(it) }
@@ -68,18 +59,17 @@ fun onlinePreviewAvailable(
 
 /**
  * Reusable voice picker shared between the setup wizard's VOICE step and the manual Voice settings
- * page. Filters local and online voices by [voiceLanguage] and the top «Мужской / Женский» switch.
+ * page. Lists every local voice pack and every online source the assistant language supports;
+ * the picked row itself decides the voice (local rows carry their own speaker gender).
  */
 @Composable
 fun VoiceChooser(
-    agentGender: String,
     selectedVoiceId: String,
     selectedSource: String,
     readyVoices: Set<String>,
     downloadProgress: Map<String, Int>,
     downloadFailed: Set<String>,
     minimaxKeySet: Boolean,
-    onSelectGender: (String) -> Unit,
     onSelectOffline: (String) -> Unit,
     onSelectOnline: (String) -> Unit,
     onListenOffline: (String) -> Unit,
@@ -92,9 +82,7 @@ fun VoiceChooser(
     showOnline: Boolean = true,
 ) {
     val colors = BydTheme.colors
-    val isFemale = agentGender == "f"
-    val currentGender = if (isFemale) VoiceGender.FEMALE else VoiceGender.MALE
-    val availableSources = ttsSourcesFor(voiceLanguage, currentGender)
+    val availableSources = ttsSourcesFor(voiceLanguage)
     // 556: the offline column is the full language-pack list — packs installed on the car first
     // (read from disk via readyVoices), then the rest of the catalog so a missing pack can still be
     // downloaded. Not filtered by the assistant language or speaker gender any more.
@@ -109,15 +97,6 @@ fun VoiceChooser(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        GenderSegmentedSwitch(
-            selectedFemale = isFemale,
-            onSelect = { female ->
-                val code = if (female) "f" else "m"
-                Trace.event(TraceArea.USER, "setup_voice_gender", "g" to code)
-                onSelectGender(code)
-            },
-        )
-
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -216,7 +195,7 @@ fun VoiceChooser(
                         val configured = !OnlineVoiceCatalog.requiresKey(source) || minimaxKeySet
                         val preview = onlinePreviewAvailable(source, voiceLanguage, minimaxKeySet)
                         SetupOptionCard(
-                            title = ui.title,
+                            title = stringResource(ui.titleRes),
                             description = stringResource(ui.descriptionRes),
                             selected = selectedSource == source,
                             enabled = configured,
@@ -248,62 +227,6 @@ fun VoiceChooser(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun GenderSegmentedSwitch(
-    selectedFemale: Boolean,
-    onSelect: (Boolean) -> Unit,
-) {
-    val colors = BydTheme.colors
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = colors.navyMid,
-        border = BorderStroke(1.dp, colors.cardBorder),
-    ) {
-        Row(
-            modifier = Modifier.padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            GenderSegment(
-                label = stringResource(R.string.settings_agent_gender_male),
-                selected = !selectedFemale,
-                onClick = { onSelect(false) },
-            )
-            GenderSegment(
-                label = stringResource(R.string.settings_agent_gender_female),
-                selected = selectedFemale,
-                onClick = { onSelect(true) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun GenderSegment(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = BydTheme.colors
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) colors.brandStrong else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-    ) {
-        Text(
-            text = label,
-            color = if (selected) colors.onBrand else colors.textSecondary,
-            fontSize = 15.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 

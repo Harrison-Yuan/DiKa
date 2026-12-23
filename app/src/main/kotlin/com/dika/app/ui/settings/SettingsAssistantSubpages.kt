@@ -326,14 +326,12 @@ internal fun AssistantVoicePage(
     val voiceLanguage = VoiceLanguage.fromCode(state.voiceLanguage)
 
     VoiceChooser(
-        agentGender = state.agentGender,
         selectedVoiceId = state.ttsVoice,
         selectedSource = state.ttsSource,
         readyVoices = state.ttsReadyVoices,
         downloadProgress = state.ttsDownloadProgress,
         downloadFailed = state.ttsDownloadFailed,
         minimaxKeySet = state.minimaxKeySet,
-        onSelectGender = viewModel::setAgentGender,
         onSelectOffline = viewModel::chooseOfflineVoice,
         onSelectOnline = viewModel::setTtsSource,
         onListenOffline = viewModel::listenOfflineVoice,
