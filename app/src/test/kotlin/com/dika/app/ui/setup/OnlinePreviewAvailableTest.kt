@@ -23,6 +23,16 @@ class OnlinePreviewAvailableTest {
     }
 
     @Test
+    fun `Edge preview needs no key for every language`() {
+        for (lang in VoiceLanguage.entries) {
+            assertTrue(
+                lang.name,
+                onlinePreviewAvailable(OnlineVoiceCatalog.EDGE, lang, minimaxKeySet = false),
+            )
+        }
+    }
+
+    @Test
     fun `retired and unknown sources never allow preview`() {
         for (source in listOf("", "unknown", "offline", "gemini", "seed")) {
             assertFalse(onlinePreviewAvailable(source, VoiceLanguage.RU, minimaxKeySet = true))

@@ -1524,8 +1524,9 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
      */
     fun listenOnlineVoice(source: String) {
         val state = _uiState.value
-        if (source != OnlineVoiceCatalog.MINIMAX || !state.minimaxKeySet) return
         val language = VoiceLanguage.fromCode(state.voiceLanguage)
+        if (!OnlineVoiceCatalog.supports(source, language)) return
+        if (OnlineVoiceCatalog.requiresKey(source) && !state.minimaxKeySet) return
         setTtsSource(source)
         if (_uiState.value.ttsSource != source) return
         ttsEngine.speak(language.previewPhrase)
@@ -1542,8 +1543,11 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
      * in the UI.
      */
     fun setTtsSource(source: String) {
-        if (source != TtsRouter.OFFLINE && source != OnlineVoiceCatalog.MINIMAX) return
-        if (source == OnlineVoiceCatalog.MINIMAX && !_uiState.value.minimaxKeySet) return
+        if (source != TtsRouter.OFFLINE) {
+            val language = VoiceLanguage.fromCode(_uiState.value.voiceLanguage)
+            if (!OnlineVoiceCatalog.supports(source, language)) return
+            if (OnlineVoiceCatalog.requiresKey(source) && !_uiState.value.minimaxKeySet) return
+        }
         _uiState.update { it.copy(ttsSource = source) }
         voiceSettings.setTtsSource(source)
     }

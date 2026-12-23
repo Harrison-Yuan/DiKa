@@ -11,17 +11,17 @@ import com.dika.voice.core.VoiceGender
 class VoiceSourcesTest {
 
     @Test
-    fun `non-Chinese languages offer only the MiniMax online source`() {
-        val minimaxOnly = listOf(OnlineVoiceCatalog.MINIMAX)
+    fun `non-Chinese languages offer the online sources`() {
+        val online = listOf(OnlineVoiceCatalog.MINIMAX, OnlineVoiceCatalog.EDGE)
         for (lang in listOf(VoiceLanguage.RU, VoiceLanguage.EN, VoiceLanguage.DE, VoiceLanguage.KK, VoiceLanguage.UZ)) {
-            assertEquals(lang.name, minimaxOnly, ttsSourcesFor(lang, VoiceGender.MALE))
-            assertEquals(lang.name, minimaxOnly, ttsSourcesFor(lang, VoiceGender.FEMALE))
+            assertEquals(lang.name, online, ttsSourcesFor(lang, VoiceGender.MALE))
+            assertEquals(lang.name, online, ttsSourcesFor(lang, VoiceGender.FEMALE))
         }
     }
 
     @Test
-    fun `Chinese offers the offline AISHELL3 voices beside MiniMax`() {
-        val expected = listOf(TtsRouter.OFFLINE, OnlineVoiceCatalog.MINIMAX)
+    fun `Chinese offers the offline voices beside both online sources`() {
+        val expected = listOf(TtsRouter.OFFLINE, OnlineVoiceCatalog.MINIMAX, OnlineVoiceCatalog.EDGE)
         assertEquals(expected, ttsSourcesFor(VoiceLanguage.ZH, VoiceGender.MALE))
         assertEquals(expected, ttsSourcesFor(VoiceLanguage.ZH, VoiceGender.FEMALE))
     }

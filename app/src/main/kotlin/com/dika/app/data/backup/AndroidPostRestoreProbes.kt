@@ -66,6 +66,6 @@ class AndroidPostRestoreProbes(
     private companion object {
         // Ids of the online backends wired into TtsRouter in VoiceModule; any other source value
         // (including a legacy one) speaks through the downloaded offline voice.
-        val ONLINE_TTS_SOURCES = setOf(OnlineVoiceCatalog.MINIMAX)
+        val ONLINE_TTS_SOURCES = OnlineVoiceCatalog.ALL.toSet()
     }
 }

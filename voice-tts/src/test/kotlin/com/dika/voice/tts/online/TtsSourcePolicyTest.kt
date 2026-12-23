@@ -25,6 +25,22 @@ class TtsSourcePolicyTest {
     }
 
     @Test
+    fun `edge stays edge for every language`() {
+        VoiceLanguage.entries.forEach { lang ->
+            assertEquals(
+                lang.name,
+                OnlineVoiceCatalog.EDGE,
+                effectiveTtsSource(OnlineVoiceCatalog.EDGE, VoiceGender.MALE, lang),
+            )
+            assertEquals(
+                lang.name,
+                OnlineVoiceCatalog.EDGE,
+                effectiveTtsSource(OnlineVoiceCatalog.EDGE, VoiceGender.FEMALE, lang),
+            )
+        }
+    }
+
+    @Test
     fun `offline stays offline for every language`() {
         VoiceLanguage.entries.forEach { lang ->
             assertEquals(

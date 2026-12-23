@@ -1214,6 +1214,21 @@ class SettingsViewModelTest {
         )
     }
 
+    @Test fun `setTtsSource edge is accepted without any key`() = runTest {
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setTtsSource(OnlineVoiceCatalog.EDGE)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(OnlineVoiceCatalog.EDGE, vm.uiState.value.ttsSource)
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        assertEquals(
+            OnlineVoiceCatalog.EDGE,
+            ctx.getSharedPreferences("voice", Context.MODE_PRIVATE).getString("tts_source", null)
+        )
+    }
+
     @Test fun `setMinimaxKey persists via SettingsRepository and flips minimaxKeySet`() = runTest {
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()

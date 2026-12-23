@@ -83,7 +83,7 @@ import com.dika.voice.agent.AgentPersona
 
 import com.dika.voice.tts.TtsVoiceCatalog
 import com.dika.voice.core.VoiceLanguage
-import com.dika.voice.tts.online.OnlineVoiceCatalog
+import com.dika.app.ui.onlineSourceUi
 import com.dika.voice.core.VoiceGender
 
 private enum class AssistantPage { MAIN, LANGUAGE, CONNECTION, VOICE, BUTTON, NATIVE }
@@ -510,13 +510,13 @@ private fun AssistantSummaryTiles(
     val (voiceValue, voiceSecondLine) = if (!state.ttsEnabled) {
         stringResource(R.string.settings_assistant_voice_off) to null
     } else {
-        when (state.ttsSource) {
-            OnlineVoiceCatalog.MINIMAX -> "MiniMax" to stringResource(R.string.settings_assistant_voice_online_sub)
-            else -> {
-                val offlineVoice = TtsVoiceCatalog.byId(state.ttsVoice)
-                stringResource(offlineVoice.labelRes, offlineVoice.speakerId) to
-                    stringResource(R.string.settings_assistant_voice_offline_sub)
-            }
+        val online = onlineSourceUi(state.ttsSource)
+        if (online != null) {
+            online.title to stringResource(R.string.settings_assistant_voice_online_sub)
+        } else {
+            val offlineVoice = TtsVoiceCatalog.byId(state.ttsVoice)
+            stringResource(offlineVoice.labelRes, offlineVoice.speakerId) to
+                stringResource(R.string.settings_assistant_voice_offline_sub)
         }
     }
 

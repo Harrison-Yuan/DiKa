@@ -45,6 +45,7 @@ import com.dika.voice.tts.TtsModelManager
 import com.dika.voice.tts.TtsTelemetry
 import com.dika.voice.tts.TtsVoice
 import com.dika.voice.tts.TtsVoiceCatalog
+import com.dika.voice.tts.online.EdgeTtsBackend
 import com.dika.voice.tts.online.MiniMaxTtsBackend
 import com.dika.voice.tts.online.OnlineTtsBackend
 import com.dika.voice.tts.online.OnlineTtsFailureNotifier
@@ -295,11 +296,17 @@ object VoiceModule {
         settings: SettingsRepository,
     ): List<OnlineTtsBackend> {
         val prewarmHost = { url: String -> HttpPrewarm.fire(http, url) }
+        val language = { VoiceLanguage.fromCode(voiceSettings.config.value.language.value) }
         return listOf(
             MiniMaxTtsBackend(
                 http = http,
                 apiKey = { settings.getString(SettingsRepository.KEY_MINIMAX_TTS_KEY, "") },
-                language = { VoiceLanguage.fromCode(voiceSettings.config.value.language.value) },
+                language = language,
+                prewarmHost = prewarmHost,
+            ),
+            EdgeTtsBackend(
+                http = http,
+                language = language,
                 prewarmHost = prewarmHost,
             ),
         )

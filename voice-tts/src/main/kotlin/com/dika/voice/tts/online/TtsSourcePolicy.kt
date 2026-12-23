@@ -14,6 +14,6 @@ fun effectiveTtsSource(
     gender: VoiceGender,
     language: VoiceLanguage,
 ): String = when {
-    stored == OnlineVoiceCatalog.MINIMAX && OnlineVoiceCatalog.supports(stored, language) -> stored
+    stored != TtsRouter.OFFLINE && OnlineVoiceCatalog.supports(stored, language) -> stored
     else -> TtsRouter.OFFLINE
 }

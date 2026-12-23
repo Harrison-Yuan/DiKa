@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.dika.app.R
 import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceArea
+import com.dika.app.ui.onlineSourceUi
 import com.dika.app.ui.theme.BydTheme
 
 import com.dika.voice.tts.TtsVoiceCatalog
@@ -50,22 +51,20 @@ fun ttsSourcesFor(language: VoiceLanguage, gender: VoiceGender): List<String> = 
     if (TtsVoiceCatalog.byGender(gender, language).isNotEmpty()) {
         add(TtsRouter.OFFLINE)
     }
-    if (OnlineVoiceCatalog.supports(OnlineVoiceCatalog.MINIMAX, language)) {
-        add(OnlineVoiceCatalog.MINIMAX)
-    }
+    OnlineVoiceCatalog.ALL.filter { OnlineVoiceCatalog.supports(it, language) }.forEach { add(it) }
 }
 
 /**
  * Whether the preview listen button for an online TTS [source] can play audio right now:
- * MiniMax synthesizes live and requires the MiniMax key.
+ * a key-backed source needs its key (MiniMax); keyless sources (Edge) only need support for
+ * the language.
  */
 fun onlinePreviewAvailable(
     source: String,
     language: VoiceLanguage,
     minimaxKeySet: Boolean,
-): Boolean = source == OnlineVoiceCatalog.MINIMAX &&
-    OnlineVoiceCatalog.supports(source, language) &&
-    minimaxKeySet
+): Boolean = OnlineVoiceCatalog.supports(source, language) &&
+    (!OnlineVoiceCatalog.requiresKey(source) || minimaxKeySet)
 
 /**
  * Reusable voice picker shared between the setup wizard's VOICE step and the manual Voice settings
@@ -103,8 +102,8 @@ fun VoiceChooser(
     val remoteVoices = TtsVoiceCatalog.ALL.filter { it.id !in readyVoices }
     val offlineVoices = localVoices + remoteVoices
     val showOfflineCol = offlineVoices.isNotEmpty()
-    val showMinimax = OnlineVoiceCatalog.MINIMAX in availableSources
-    val showOnlineCol = showOnline && showMinimax
+    val onlineSources = availableSources.filter { it != TtsRouter.OFFLINE }
+    val showOnlineCol = showOnline && onlineSources.isNotEmpty()
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -212,31 +211,31 @@ fun VoiceChooser(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SetupSectionCaption(stringResource(R.string.setup_voice_online_heading))
-                    val minimaxPreview = onlinePreviewAvailable(
-                        OnlineVoiceCatalog.MINIMAX,
-                        voiceLanguage,
-                        minimaxKeySet = minimaxKeySet,
-                    )
-                    SetupOptionCard(
-                        title = "MiniMax",
-                        description = stringResource(R.string.setup_voice_minimax_meta),
-                        selected = selectedSource == OnlineVoiceCatalog.MINIMAX,
-                        enabled = minimaxKeySet,
-                        centerVertically = true,
-                        onClick = {
-                            Trace.event(TraceArea.USER, "setup_voice_select", "id" to OnlineVoiceCatalog.MINIMAX)
-                            onSelectOnline(OnlineVoiceCatalog.MINIMAX)
-                        },
-                        trailing = {
-                            VoicePlayButton(
-                                enabled = minimaxPreview,
-                                onClick = {
-                                    Trace.event(TraceArea.USER, "setup_voice_listen", "id" to OnlineVoiceCatalog.MINIMAX)
-                                    onListenOnline(OnlineVoiceCatalog.MINIMAX)
-                                },
-                            )
-                        },
-                    )
+                    onlineSources.forEach { source ->
+                        val ui = onlineSourceUi(source) ?: return@forEach
+                        val configured = !OnlineVoiceCatalog.requiresKey(source) || minimaxKeySet
+                        val preview = onlinePreviewAvailable(source, voiceLanguage, minimaxKeySet)
+                        SetupOptionCard(
+                            title = ui.title,
+                            description = stringResource(ui.descriptionRes),
+                            selected = selectedSource == source,
+                            enabled = configured,
+                            centerVertically = true,
+                            onClick = {
+                                Trace.event(TraceArea.USER, "setup_voice_select", "id" to source)
+                                onSelectOnline(source)
+                            },
+                            trailing = {
+                                VoicePlayButton(
+                                    enabled = preview,
+                                    onClick = {
+                                        Trace.event(TraceArea.USER, "setup_voice_listen", "id" to source)
+                                        onListenOnline(source)
+                                    },
+                                )
+                            },
+                        )
+                    }
                     if (showOfflineCol) {
                         Text(
                             text = stringResource(R.string.setup_voice_offline_fallback),
