@@ -1,5 +1,7 @@
 package com.dika.app.ui.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -302,7 +304,16 @@ internal fun AssistantVoicePage(
     val colors = BydTheme.colors
     var minimaxKeyOpen by remember { mutableStateOf(false) }
     // Re-scan the car's local voice packs whenever the page opens.
-    LaunchedEffect(Unit) { viewModel.refreshVoiceModels() }
+    LaunchedEffect(Unit) {
+        viewModel.refreshVoiceModels()
+        viewModel.refreshVendorVoices()
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            Trace.event(TraceArea.USER, "settings_vendor_tts_import")
+            viewModel.importVendorPack(uri)
+        }
+    }
 
     AssistantBackRow(onBack = onBack)
     SectionHeader(text = stringResource(R.string.setup_step_voice))
@@ -338,7 +349,14 @@ internal fun AssistantVoicePage(
         onListenOnline = viewModel::listenOnlineVoice,
         voiceLanguage = voiceLanguage,
         onDeleteOffline = viewModel::deleteTtsVoice,
+        systemTtsAvailable = state.systemTtsAvailable,
+        vendorVoices = state.vendorVoices,
+        onSelectVendor = viewModel::chooseVendorVoice,
+        onListenVendor = viewModel::previewVendorVoice,
+        onDeleteVendor = viewModel::deleteVendorPack,
     )
+
+    VendorVoicePackCard(state = state, picker = picker)
 
     VoiceTuningCard(state = state, viewModel = viewModel)
     SettingHint(stringResource(R.string.settings_voice_volume_hint))
@@ -359,6 +377,73 @@ internal fun AssistantVoicePage(
         onStored = { viewModel.reloadConnections() },
         onCloseKeyPanel = { minimaxKeyOpen = false },
     )
+}
+
+@Composable
+private fun VendorVoicePackCard(
+    state: SettingsUiState,
+    picker: androidx.activity.result.ActivityResultLauncher<String>,
+) {
+    val colors = BydTheme.colors
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_vendor_tts_title),
+                color = colors.textPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = stringResource(R.string.settings_vendor_tts_desc),
+                color = colors.textSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+            )
+            SetupSecondaryButton(
+                text = stringResource(
+                    if (state.vendorImporting) R.string.settings_vendor_tts_importing
+                    else R.string.settings_vendor_tts_import,
+                ),
+                enabled = !state.vendorImporting,
+                onClick = { picker.launch("*/*") },
+            )
+            state.vendorImportError?.let { error ->
+                Text(
+                    text = stringResource(R.string.settings_vendor_tts_import_error, error),
+                    color = colors.socRed,
+                    fontSize = 13.sp,
+                )
+            }
+            if (state.vendorVoices.isEmpty() && !state.vendorImporting) {
+                Text(
+                    text = stringResource(R.string.settings_vendor_tts_none),
+                    color = colors.textMuted,
+                    fontSize = 13.sp,
+                )
+            } else if (state.vendorVoices.isNotEmpty()) {
+                // 音色本身列在上方的离线语音里（那里才能选为回复语音），这里只管导入与报错。
+                Text(
+                    text = stringResource(R.string.settings_vendor_tts_added, state.vendorVoices.size),
+                    color = colors.textSecondary,
+                    fontSize = 13.sp,
+                )
+            }
+            state.vendorPreviewError?.let { error ->
+                Text(
+                    text = stringResource(R.string.settings_vendor_tts_preview_error, error),
+                    color = colors.socRed,
+                    fontSize = 13.sp,
+                )
+            }
+        }
+    }
 }
 
 @Composable

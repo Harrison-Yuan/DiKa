@@ -1197,9 +1197,21 @@
     <string name="settings_tts_subtitle">Агент озвучивает ответы вслух.</string>
     <string name="settings_tts_download_failed">Не удалось скачать голос</string>
     <string name="settings_voice_volume_hint">Громкость ответов регулируется системным каналом Voice: кнопки громкости на руле или Настройки звука машины</string>
+    <string name="settings_vendor_tts_title">Голосовые пакеты MultiTTS</string>
+    <string name="settings_vendor_tts_desc">Импорт голосовых пакетов сообщества (движок vcstts, например Xiaotuantuan)</string>
+    <string name="settings_vendor_tts_import">Импорт ZIP</string>
+    <string name="settings_vendor_tts_importing">Импорт…</string>
+    <string name="settings_vendor_tts_preview">Прослушать</string>
+    <string name="settings_vendor_tts_stop">Стоп</string>
+    <string name="settings_vendor_tts_none">Пакеты ещё не импортированы</string>
+    <string name="settings_vendor_tts_added">Импортировано голосов: %1$d — выберите в блоке «Внешние пакеты» выше</string>
+    <string name="settings_vendor_tts_import_error">Ошибка импорта: %1$s</string>
+    <string name="settings_vendor_tts_preview_error">Ошибка воспроизведения: %1$s</string>
+    <string name="settings_vendor_tts_sample">Привет, это локальный голосовой пакет. Воспроизведение работает.</string>
 
     <!-- TTS: online voices (Wave N) -->
     <string name="tts_online_failed_other">Онлайн-голос не ответил.</string>
+    <string name="tts_vendor_failed">Импортированный голосовой пакет не дал звука.</string>
     <string name="tts_online_failed_spoken_local">Отвечаю локальным голосом.</string>
     <string name="tts_online_failed_silent">Локальный голос недоступен, ответ только на экране.</string>
 
@@ -2085,6 +2097,9 @@
     <string name="setup_voice_edge_meta">голос Microsoft Edge, без ключа</string>
     <string name="setup_voice_system_title">Системный голос</string>
     <string name="setup_voice_system_meta">встроенный TTS-движок головного устройства, без ключа</string>
+    <string name="setup_voice_system_unavailable">Системный TTS-движок на этом устройстве не установлен</string>
+    <string name="setup_voice_vendor_heading">Внешние голосовые пакеты</string>
+    <string name="setup_voice_vendor_meta">движок %1$s · %2$d кГц</string>
     <string name="setup_voice_listen_cd">Прослушать</string>
     <string name="setup_voice_delete_cd">Удалить голос</string>
     <string name="setup_voice_offline_fallback">Если интернета нет, ответ прозвучит голосом без интернета.</string>

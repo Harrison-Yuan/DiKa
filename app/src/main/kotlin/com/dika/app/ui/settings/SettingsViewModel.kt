@@ -33,6 +33,8 @@ import com.dika.app.data.setup.SetupPreview
 import com.dika.app.data.local.HistoryImporter
 import com.dika.app.data.local.LocalePreferences
 import com.dika.app.diagnostics.LogRecorder
+import com.dika.app.diagnostics.Trace
+import com.dika.app.diagnostics.TraceArea
 import com.dika.app.diagnostics.LogUploadResult
 import com.dika.app.diagnostics.LogUploader
 import com.dika.app.diagnostics.UsbStorageExporter
@@ -108,6 +110,7 @@ import com.dika.voice.input.WakeLexicon
 import com.dika.voice.input.WakePhraseCompiler
 import com.dika.voice.input.WakePhraseError
 import com.dika.voice.input.WakeWords
+import com.dika.voice.tts.online.AndroidSystemTts
 import com.dika.voice.tts.online.OnlineVoiceCatalog
 import com.dika.voice.tts.online.TtsRouter
 import java.io.File
@@ -242,10 +245,18 @@ data class SettingsUiState(
     /** voiceId -> 0..100 while downloading; absent = idle. Independent per voice. */
     val ttsDownloadProgress: Map<String, Int> = emptyMap(),
     val ttsDownloadFailed: Set<String> = emptySet(),
+    /** 导入的 MultiTTS 厂商引擎音色（vcstts 等）。 */
+    val vendorVoices: List<com.dika.voice.tts.pack.VendorVoicePack> = emptyList(),
+    val vendorImporting: Boolean = false,
+    val vendorImportError: String? = null,
+    val vendorPreviewingId: String? = null,
+    val vendorPreviewError: String? = null,
     val ttsRate: Float = 1.0f,
     val ttsLiveliness: Int = VoiceSettingsKeys.DEFAULT_LIVELINESS,
     // Online TTS source: "offline", "minimax", "edge" or "system"
     val ttsSource: String = VoiceSettingsKeys.DEFAULT_TTS_SOURCE,
+    /** True when the head unit has an Android TTS engine the "system voice" source can bind. */
+    val systemTtsAvailable: Boolean = true,
     /** Never expose the raw MiniMax key in state -- only whether one is saved. */
     val minimaxKeySet: Boolean = false,
     // GigaAM ASR and shared silero VAD download state
@@ -380,6 +391,8 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     private val voiceSettings: VoiceSettingsRepository,
     /** The generated name → token tables, so this page can show what a typed name wakes on. */
     private val wakeLexicon: WakeLexicon,
+    /** MultiTTS 厂商引擎语音包（导入/试听）；测试构造时可省略。 */
+    private val vendorVoiceManager: com.dika.app.tts.vendor.VendorVoiceManager? = null,
 ) : ViewModel() {
 
     /** Per-vehicle opt-in for the method-level side window channel; the hint line reports the probe. */
@@ -491,6 +504,32 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         observeLogUploader()
         refreshFidRecorder()
         observeWindowMethodProfile()
+        observeVendorVoices()
+    }
+
+    private fun observeVendorVoices() {
+        val manager = vendorVoiceManager ?: return
+        viewModelScope.launch {
+            manager.state.collect { vendor ->
+                _uiState.update {
+                    it.copy(
+                        vendorVoices = vendor.voices,
+                        vendorImporting = vendor.importing,
+                        vendorImportError = vendor.importError,
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            manager.preview.collect { preview ->
+                _uiState.update {
+                    it.copy(
+                        vendorPreviewingId = preview.previewingId,
+                        vendorPreviewError = preview.previewError,
+                    )
+                }
+            }
+        }
     }
 
     /**
@@ -677,6 +716,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             val ttsRate = config.speechRate
             val ttsLiveliness = config.liveliness
             val ttsSource = config.onlineVoiceSource
+            val systemTtsAvailable = AndroidSystemTts.isEngineAvailable(appContext)
             val agentName = config.agentName
             val agentPersona = config.personaId ?: AgentPersona.NAVIGATOR.id
             val seasonalPersonasUnlocked = com.dika.app.voice.SeasonalPersonaUnlock.isUnlocked(appContext)
@@ -719,6 +759,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                     ttsRate = ttsRate,
                     ttsLiveliness = ttsLiveliness,
                     ttsSource = ttsSource,
+                    systemTtsAvailable = systemTtsAvailable,
                     agentName = agentName,
                     agentPersona = agentPersona,
                     seasonalPersonasUnlocked = seasonalPersonasUnlocked,
@@ -1463,11 +1504,51 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
      *  opens so packs copied/restored onto the car appear without restarting the app. */
     fun refreshVoiceModels() = voiceModelDownloads.refresh()
 
+    /** Re-scans imported MultiTTS vendor packs (filesDir/tts/multitts). */
+    fun refreshVendorVoices() = vendorVoiceManager?.refresh()
+
     fun downloadTtsVoice(voiceId: String) = voiceModelDownloads.downloadTts(voiceId)
 
     /** Deletes the on-disk model for [voiceId]. Clears readiness for every voice sharing
      *  its modelDirId (the aishell3 pair), since the delete removes their shared download. */
     fun deleteTtsVoice(voiceId: String) = voiceModelDownloads.deleteTts(voiceId)
+
+    fun importVendorPack(uri: android.net.Uri) = vendorVoiceManager?.importZip(uri)
+
+    /**
+     * Picks an imported pack voice as the reply voice: the id goes into the same "tts_voice"
+     * preference the local voices use, and [TtsRouter] hears it because the vendor registry owns it.
+     * The source must be offline too — an online provider would otherwise keep answering.
+     */
+    fun chooseVendorVoice(voiceId: String) {
+        if (vendorVoiceManager == null) return
+        if (voiceId !in _uiState.value.vendorVoices.map { it.id }) return
+        setTtsVoice(voiceId)
+        setTtsSource(TtsRouter.OFFLINE)
+        Trace.event(TraceArea.USER, "settings_vendor_tts_select", "id" to voiceId)
+    }
+
+    /** 同一行再点一次即停止试听（外部包音色列在离线语音里，没有单独的停止按钮）。 */
+    fun previewVendorVoice(voiceId: String) {
+        if (_uiState.value.vendorPreviewingId == voiceId) {
+            stopVendorPreview()
+            return
+        }
+        vendorVoiceManager?.preview(voiceId, appStrings.get(R.string.settings_vendor_tts_sample))
+    }
+
+    /** 删除导入：连同该包的目录一起删掉；被删的正是当前回复语音时回落到默认离线音色。 */
+    fun deleteVendorPack(voiceId: String) {
+        val manager = vendorVoiceManager ?: return
+        manager.deletePack(voiceId)
+        if (_uiState.value.ttsVoice == voiceId) {
+            setTtsVoice(TtsModelManager.DEFAULT_VOICE_ID)
+            setTtsSource(TtsRouter.OFFLINE)
+        }
+        Trace.event(TraceArea.USER, "settings_vendor_tts_delete", "id" to voiceId)
+    }
+
+    fun stopVendorPreview() = vendorVoiceManager?.stopPreview()
 
     /** Speed slider (0.7-1.4). Reloads the engine so the new rate takes effect immediately. */
     fun setTtsRate(rate: Float) {
@@ -1547,6 +1628,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             val language = VoiceLanguage.fromCode(_uiState.value.voiceLanguage)
             if (!OnlineVoiceCatalog.supports(source, language)) return
             if (OnlineVoiceCatalog.requiresKey(source) && !_uiState.value.minimaxKeySet) return
+            if (source == OnlineVoiceCatalog.SYSTEM && !_uiState.value.systemTtsAvailable) return
         }
         _uiState.update { it.copy(ttsSource = source) }
         voiceSettings.setTtsSource(source)

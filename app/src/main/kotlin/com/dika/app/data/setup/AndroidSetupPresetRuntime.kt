@@ -475,7 +475,7 @@ class AndroidSetupPresetRuntime(
     /** Same on-disk layout check as TtsModelManager.isReady without requiring an OkHttpClient. */
     private fun scanReadyTtsVoices(context: Context): Set<String> = TtsVoiceCatalog.ALL
         .filter { voice ->
-            TtsModelManager.hasVoiceLayout(File(context.filesDir, "tts/${voice.modelDirId}"), voice.kind)
+            TtsModelManager.hasVoiceLayout(File(context.filesDir, "tts/${voice.modelDirId}"), voice)
         }
         .map { it.id }
         .toSet()

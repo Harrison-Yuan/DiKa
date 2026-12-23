@@ -69,3 +69,7 @@ CONTEXT.md
 /debug-page/build-push.sh
 
 .kws-cache/
+
+# Vendor vcstts runtime (libbl_vcs.so + libopenssl/libc++_shared, ~11MB, vendor-licensed).
+# Ships in the APK from a local copy under app/src/main/jniLibs; kept out of git history.
+/app/src/main/jniLibs/**/*.so

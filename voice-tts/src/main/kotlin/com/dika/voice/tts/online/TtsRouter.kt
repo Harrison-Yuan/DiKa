@@ -2,6 +2,7 @@ package com.dika.voice.tts.online
 
 import android.util.Log
 import com.dika.voice.tts.TtsEngine
+import com.dika.voice.tts.VendorVoiceSource
 
 import com.dika.voice.tts.TtsTelemetry
 import kotlinx.coroutines.CancellationException
@@ -49,6 +50,12 @@ class TtsRouter @Suppress("LongParameterList") constructor( // DI-provided lambd
     private val onOnlineFailure: (OnlineTtsFailure) -> Unit = {},
     /** Diagnostics hook: synthesis failures and slow first-audio streams. */
     private val telemetry: TtsTelemetry = TtsTelemetry.NONE,
+    /** 已导入的外部语音包音色；选中它时由它代替 sherpa 离线内核出声，失败回落离线内核。 */
+    private val vendorVoice: () -> VendorVoiceSource? = { null },
+    /** 当前选中的离线音色 id（外部包音色不在 [com.dika.voice.tts.TtsVoiceCatalog] 里，只能按 id 判定）。 */
+    private val selectedVoiceId: () -> String = { "" },
+    /** Called once per reply the imported pack voice failed, with whether the local voice covered it. */
+    private val onVendorFailure: (Boolean) -> Unit = {},
 ) : TtsEngine {
 
     override val speaking: StateFlow<Boolean> = delegate.speaking
@@ -84,14 +91,33 @@ class TtsRouter @Suppress("LongParameterList") constructor( // DI-provided lambd
 
     /** Online source is ready when its backend is configured. The local model only backs up a
      *  failed online reply, so its presence does not decide readiness; source "offline" still
-     *  follows the delegate. */
+     *  follows the delegate. An imported vendor voice is ready by definition: its files are on disk. */
     override fun isReady(): Boolean {
+        if (vendorBackend() != null) return true
         val backend = onlineBackend() ?: return delegate.isReady()
         return runCatching { runBlocking { backend.configured() } }.getOrDefault(false)
     }
 
+    /** The selected voice is an imported pack voice: the vendor kernel, not sherpa, must speak. */
+    private fun vendorBackend(): VendorVoiceSource? {
+        if (onlineBackend() != null) return null
+        val id = selectedVoiceId()
+        if (id.isEmpty()) return null
+        return vendorVoice()?.takeIf { it.owns(id) }
+    }
+
     override fun speak(text: String): Boolean {
         if (text.isBlank()) return false
+        val vendor = vendorBackend()
+        if (vendor != null) {
+            Log.i(TAG, "route: source=vendor voice=${selectedVoiceId()}")
+            val job = scope.launch(start = CoroutineStart.LAZY) { speakVendor(vendor, text) }
+            val entry = InFlight(isQueue = false) { job.cancel() }
+            replaceInFlight(entry) { it.isQueue }
+            job.invokeOnCompletion { synchronized(inFlightLock) { inFlight.remove(entry) } }
+            job.start()
+            return true
+        }
         val backend = onlineBackend()
         Log.i(TAG, "route: source=${backend?.id ?: OFFLINE}")
         if (backend == null) return delegate.speak(text)
@@ -110,6 +136,34 @@ class TtsRouter @Suppress("LongParameterList") constructor( // DI-provided lambd
     /** Preview of a LOCAL voice row must bypass the online source and always speak through
      *  the offline delegate, regardless of which source is currently selected. */
     override fun speakOffline(text: String): Boolean = delegate.speak(text)
+
+    /**
+     * Speaks one sentence through an imported pack voice. The vendor kernel is a blocking native
+     * call, so a cancelled job must also be heard by it — [VendorVoiceSource.cancel] is wired from
+     * [stop]; here the only extra guard is not playing audio the driver already interrupted.
+     * A failed or empty synthesis falls back to the offline (sherpa) voice of the same reply.
+     */
+    private suspend fun speakVendor(vendor: VendorVoiceSource, text: String) {
+        val startNs = System.nanoTime()
+        val pcm = runCatching { vendor.synthesize(selectedVoiceId(), text) }
+        val tookMs = elapsedMs(startNs)
+        currentCoroutineContext().ensureActive()
+        val samples = pcm.getOrNull()?.takeIf { it.isNotEmpty() }
+        if (samples == null) {
+            val cause = pcm.exceptionOrNull()
+            Log.w(TAG, "vendor tts failed voice=${selectedVoiceId()} ms=$tookMs cause=$cause")
+            telemetry.event("tts", listOf("src" to "vendor", "mode" to "speak", "ok" to false, "ms" to tookMs))
+            val spokenOffline = delegate.isReady() && delegate.speak(text)
+            runCatching { onVendorFailure(spokenOffline) }
+                .onFailure { Log.w(TAG, "vendor failure callback failed", it) }
+            return
+        }
+        val rate = vendor.sampleRate(selectedVoiceId())
+        val played = delegate.playPcm(samples, rate)
+        Log.i(TAG, "vendor pcm: voice=${selectedVoiceId()} samples=${samples.size} rate=$rate ms=$tookMs played=$played")
+        telemetry.event("tts", listOf("src" to "vendor", "mode" to "speak", "ok" to played, "ms" to tookMs))
+        if (!played) Log.w(TAG, "vendor playback failed; reply stays silent")
+    }
 
     private suspend fun speakOnline(backend: OnlineTtsBackend, text: String) {
         val result = synthesizeOnline(backend, text)
@@ -135,6 +189,8 @@ class TtsRouter @Suppress("LongParameterList") constructor( // DI-provided lambd
 
     override fun stop() {
         replaceInFlight(add = null) { true }
+        if (vendorBackend() != null) runCatching { vendorVoice()?.cancel() }
+            .onFailure { Log.w(TAG, "vendor cancel failed", it) }
         delegate.stop()
     }
 
@@ -142,7 +198,8 @@ class TtsRouter @Suppress("LongParameterList") constructor( // DI-provided lambd
 
     /** Loads the offline model ahead of time only when it is the engine that will speak;
      *  with an online source selected the sherpa model would sit in memory unused, and the
-     *  persona's short phrases are synthesized into the cache instead. */
+     *  persona's short phrases are synthesized into the cache instead. An imported pack voice
+     *  still warms it: the sherpa voice is what answers when the vendor kernel gives nothing. */
     override fun warmUp() {
         val backend = onlineBackend()
         if (backend == null) delegate.warmUp() else scope.launch { precache(backend) }
@@ -190,6 +247,13 @@ class TtsRouter @Suppress("LongParameterList") constructor( // DI-provided lambd
      *  audible inter-sentence pauses. Playback order stays strict. A failed sentence and the rest
      *  of the reply go to the offline voice. */
     override fun startQueue(): TtsEngine.SpeechQueue? {
+        val vendor = vendorBackend()
+        if (vendor != null) {
+            Log.i(TAG, "route: source=vendor voice=${selectedVoiceId()}")
+            val queue = VendorSpeechQueue(vendor)
+            replaceInFlight(InFlight(isQueue = true) { queue.cancel() }) { true }
+            return queue
+        }
         val backend = onlineBackend()
         Log.i(TAG, "route: source=${backend?.id ?: OFFLINE}")
         if (backend == null) return delegate.startQueue()
@@ -534,6 +598,87 @@ class TtsRouter @Suppress("LongParameterList") constructor( // DI-provided lambd
 
     /** Why a sentence did not come out online; [heard] = part of it already played. */
     private class SentenceFailure(val cause: Throwable?, val heard: Boolean)
+
+    /**
+     * 外部语音包音色的整段回复队列。厂商内核只有整句阻塞接口（没有流式 PCM），所以这里逐句
+     * 合成、逐句播放；第一句合成不出声音时，本句与其后所有句子一并交给离线内核队列 ——
+     * 一个已经出过一次空的 SDK 不会在同一句回答里自己恢复，让司机逐句等它更糟。
+     */
+    private inner class VendorSpeechQueue(private val vendor: VendorVoiceSource) : TtsEngine.SpeechQueue {
+        private val pending = Channel<String>(Channel.UNLIMITED)
+        // Guarded by this queue's monitor together with every hand-off to the offline queue, so
+        // after cancel() returns no sentence reaches the offline voice.
+        @Volatile private var superseded = false
+        @Volatile private var degraded = false
+        @Volatile private var silenced = false
+        private var offline: TtsEngine.SpeechQueue? = null
+
+        private val playJob: Job = scope.launch {
+            try {
+                for (text in pending) {
+                    if (silenced) continue
+                    if (degraded) {
+                        speakOffline(text)
+                        continue
+                    }
+                    val pcm = runCatching { vendor.synthesize(selectedVoiceId(), text) }
+                    currentCoroutineContext().ensureActive()
+                    val samples = pcm.getOrNull()?.takeIf { it.isNotEmpty() }
+                    if (samples == null) {
+                        degrade(pcm.exceptionOrNull())
+                        speakOffline(text)
+                        continue
+                    }
+                    if (!delegate.playPcm(samples, vendor.sampleRate(selectedVoiceId()))) {
+                        silenced = true
+                        Log.w(TAG, "vendor playback failed; the rest of the reply stays silent")
+                    }
+                }
+            } finally {
+                offline?.finish()
+            }
+        }
+
+        private fun degrade(cause: Throwable?) {
+            degraded = true
+            telemetry.event("tts", listOf("src" to "vendor", "mode" to "queue", "ok" to false))
+            Log.w(TAG, "vendor tts failed voice=${selectedVoiceId()} cause=$cause")
+            val queue = synchronized(this) {
+                (if (superseded || !delegate.isReady()) null else delegate.startQueue()).also { offline = it }
+            }
+            runCatching { onVendorFailure(queue != null) }
+                .onFailure { Log.w(TAG, "vendor failure callback failed", it) }
+        }
+
+        private fun speakOffline(text: String) {
+            synchronized(this) { if (!superseded) offline?.enqueue(text) }
+        }
+
+        override fun enqueue(text: String): Boolean {
+            if (text.isBlank() || superseded) return false
+            return pending.trySend(text).isSuccess
+        }
+
+        override fun finish() { pending.close() }
+
+        override suspend fun awaitPlayed() {
+            playJob.join()
+            offline?.awaitPlayed()
+        }
+
+        /** stop() or a newer reply: the blocking native call is cancelled too, or its audio would
+         *  play after the driver already considers the answer finished. */
+        fun cancel() {
+            val handedOff = synchronized(this) {
+                superseded = true
+                offline != null
+            }
+            playJob.cancel()
+            pending.close()
+            runCatching { vendor.cancel() }.onFailure { Log.w(TAG, "vendor cancel failed", it) }
+            if (handedOff) delegate.stop()
+        }
+    }
 
     /** One reply sentence in playback order: whole PCM, chunks streamed in by
      *  [StreamedSentence.job], or (after an online failure) text for the offline voice. */

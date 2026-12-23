@@ -10,9 +10,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.dika.voice.tts.online.TtsRouter
 import com.k2fsa.sherpa.onnx.OfflineTts
-import com.k2fsa.sherpa.onnx.OfflineTtsConfig
-import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
-import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -62,6 +60,8 @@ class SherpaTtsEngine(
      *  uncaught handler, CrashLog and the young-death watchdog all see nothing at all. The app
      *  bridges these two events into its on-disk boot report. */
     private val telemetry: TtsTelemetry = TtsTelemetry.NONE,
+    /** Model-family plugin table; the engine itself only knows [VoicePack]. */
+    private val families: TtsFamilyRegistry = TtsFamilyRegistry.Default,
 ) : TtsEngine {
 
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "tts-worker") }
@@ -739,14 +739,14 @@ class SherpaTtsEngine(
     private fun createTts(): OfflineTts? = runCatching {
         val voice = selectedVoice()
         val dir = modelManager.modelDirPath(voice.modelDirId)
-        val onnx = modelManager.onnxFile(voice.modelDirId)?.absolutePath ?: return null
-        val modelConfig = offlineModelConfig(voice, dir, onnx, liveliness())
+        val onnx = modelManager.onnxFile(voice.modelDirId) ?: return null
+        // The family owns the whole sherpa-onnx config (frontend files + rule FSTs), so a new
+        // model family plugs in through TtsFamilyRegistry without touching this engine.
+        val config = families.familyFor(voice.kind)
+            .buildConfig(voice, File(dir), onnx, liveliness())
         loadGuard?.noteLoadBegin(ModelLoadGuard.ARTIFACT_TTS)
-        // ruleFsts is what reads "22 度" as 二十二度 instead of two-two 度.
         val ttsInstance = try {
-            OfflineTts(
-                config = OfflineTtsConfig(model = modelConfig, ruleFsts = modelManager.ruleFsts(voice)),
-            )
+            OfflineTts(config = config)
         } catch (t: Throwable) {
             // A Java-side failure is not a corrupt-file death: take back the in-flight mark.
             loadGuard?.withdrawInFlight()
@@ -756,35 +756,6 @@ class SherpaTtsEngine(
         recordIntegrityIfMissing(voice)
         ttsInstance
     }.onFailure { Log.w(TAG, "tts init failed", it) }.getOrNull()
-
-    /** Per-kind sherpa-onnx model config. A new [TtsModelKind] plugs in by adding its branch here;
-     *  the synthesis, playback and queue paths above are model-family agnostic. */
-    private fun offlineModelConfig(
-        voice: TtsVoice,
-        dir: String,
-        onnx: String,
-        livelinessValue: Int,
-    ): OfflineTtsModelConfig = when (voice.kind) {
-        TtsModelKind.VITS_LEXICON -> OfflineTtsModelConfig(
-            vits = OfflineTtsVitsModelConfig(
-                model = onnx,
-                lexicon = modelManager.lexiconPath(voice),
-                tokens = "$dir/${TtsModelKind.TOKENS_FILE}",
-                // No espeak-ng-data: VITS_LEXICON archives phonemize through their own lexicon.txt,
-                // and pointing sherpa-onnx at a directory it does not ship is an error.
-                dataDir = "",
-                // jieba's word dictionary, when the archive ships one: without it the frontend has no
-                // segmentation, so no tone sandhi and no pause placement — a sentence read as separate
-                // characters, which is what "发音不标准、囫囵" sounds like from the driver's seat.
-                dictDir = modelManager.dictDir(voice),
-                noiseScale = TtsTuning.noiseScale(livelinessValue),
-                noiseScaleW = TtsTuning.noiseScaleW(livelinessValue),
-            ),
-            numThreads = 2,
-            // NEVER "nnapi" — crashes on non-standard firmwares (sherpa-onnx#3611)
-            provider = "cpu",
-        )
-    }
 
     private val integrityQueued = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 

@@ -581,6 +581,9 @@ class LogRecorder internal constructor(
             // address pick, the z.ai -> custom migration and the app-wide model downloads.
             "AssistantSetupVM:*", "KeyEntryVM:*", "KeyPageServer:*", "KeyIntake:*",
             "CarLanAddressSource:*", "LlmConnectionMigration:*", "VoiceModelDownloads:*",
+            // MultiTTS vendor voice packs (vcstts): import failures and native preview errors.
+            "VendorVoiceManager:*",
+            "AndroidSystemTts:*", "SystemTtsBackend:*",
             // Drive mode switch: one line per attempt (flag, target before/after, speed, verdict).
             "DriveModeChannel:*",
             // Power-off listener in the helper daemon: registration, power off/on.

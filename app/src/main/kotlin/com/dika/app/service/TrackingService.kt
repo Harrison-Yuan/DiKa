@@ -173,6 +173,7 @@ class TrackingService : Service(), LocationListener {
     // Location callbacks run on their own thread, never the main looper: a vendor LocationManager
     // that throws or stalls must not take the UI thread (or the process) with it.
     private var gpsThread: HandlerThread? = null
+    private var droppedGpsFixLogged = false
     private val bluetoothTracker = com.dika.app.data.automation.BluetoothConnectionTracker()
 
     // Widget session (ignition-on → ignition-off) — decoupled from TripTracker GPS state.
@@ -1671,16 +1672,32 @@ class TrackingService : Service(), LocationListener {
 
     override fun onLocationChanged(location: Location) {
         if (!isUsableGpsFix(location)) {
-            // AC-06: counts/quality only, never the coordinates.
-            Log.d(TAG, "GPS fix dropped (stale, imprecise or invalid)")
+            // AC-06: counts/quality only, never the coordinates. Logged once so a field log can
+            // say whether the unit delivered nothing or delivered fixes this gate rejected.
+            if (!droppedGpsFixLogged) {
+                droppedGpsFixLogged = true
+                val ageMs = if (location.elapsedRealtimeNanos > 0L) {
+                    (SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1_000_000L
+                } else {
+                    -1L
+                }
+                Log.w(TAG, "GPS fix dropped: zero=${location.latitude == 0.0 && location.longitude == 0.0} " +
+                    "accuracy=${if (location.hasAccuracy()) location.accuracy else -1f} ageMs=$ageMs")
+            }
             return
         }
+        val firstLive = lastLocationFix?.isLive != true
         lastLocationFix = LocationFix(location, isLive = true)
         _lastLocation.value = location
         val speedKmh = if (location.hasSpeed()) location.speed * 3.6 else null
         recentTrack.add(TrackPoint(android.os.SystemClock.elapsedRealtime(), location.latitude, location.longitude,
             speedKmh))
         disarmColdBootIfMoving(speedKmh, "gps")
+        if (firstLive) {
+            val acc = if (location.hasAccuracy()) "%.1f".format(location.accuracy) + "m" else "-"
+            Log.i(TAG, "GPS first live fix: provider=${location.provider} acc=$acc " +
+                "speed=${"%.1f".format(speedKmh ?: 0.0)}km/h")
+        }
         // AC-06: never log raw coordinates in release — logcat is readable on DiLink
         // and ends up in user-shared diagnostic dumps.
         if (BuildConfig.DEBUG) {
@@ -1693,8 +1710,16 @@ class TrackingService : Service(), LocationListener {
     // Declared explicitly: default interface methods on compileSdk 34, but ABSTRACT on API 29 -
     // without them Android 10 (DiLink 3.0/4.0) throws AbstractMethodError from LocationManager's
     // ListenerTransport whenever the GPS provider toggles (ignition off/on), killing the process.
-    override fun onProviderEnabled(provider: String) { /* no-op */ }
-    override fun onProviderDisabled(provider: String) { /* no-op */ }
+    // The toggles are logged: on a car whose GNSS follows the ignition they are the only proof of
+    // why a parked session produced no fix at all.
+    override fun onProviderEnabled(provider: String) {
+        Log.i(TAG, "GPS provider enabled: $provider")
+    }
+
+    override fun onProviderDisabled(provider: String) {
+        Log.w(TAG, "GPS provider disabled: $provider")
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) { /* no-op */ }
 
@@ -2261,29 +2286,53 @@ class TrackingService : Service(), LocationListener {
         gpsThread = thread
         registerGpsUpdates(lm, this, thread.looper)
 
-        // Immediate fix from GPS last-known only (like TripInfo).
-        try {
-            val lastKnown = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                ?.takeIf { isUsableGpsFix(it) }
-            // A seed is never live; with no fresh seed (GPS off, no fix yet), any snapshot kept
-            // from a previous run of this service is demoted too, so a restart never keeps
-            // serving a stale point as if the listener just delivered it.
-            lastLocationFix = nextSnapshotOnRestart(lastLocationFix, lastKnown)
-            if (lastKnown != null) {
-                _lastLocation.value = lastKnown
-                Log.i(TAG, "lastKnownLocation: provider=${lastKnown.provider} " +
-                    "age=${(System.currentTimeMillis() - lastKnown.time) / 1000}s")
-            } else {
-                Log.w(TAG, "lastKnownLocation is null")
-            }
+        // A live fix has to be fresh, but a *seed* is the platform's stored last-known position:
+        // a car parked in a garage since the last drive still knows where it was left, and that is
+        // what answers «where am I» until the chip gets a sky view again. Any enabled provider may
+        // hold it — the stock navigator feeds passive/network while our own GPS listener stays quiet.
+        val seed = try {
+            pickSeedLocation(
+                providers = runCatching { lm.allProviders?.toList() ?: emptyList() }.getOrDefault(emptyList()),
+                lastKnown = { provider -> runCatching { lm.getLastKnownLocation(provider) }.getOrNull() },
+            )
         } catch (e: SecurityException) {
             Log.w(TAG, "getLastKnownLocation permission denied: ${e.message}")
+            null
         } catch (e: Exception) {
-            Log.w(TAG, "getLastKnownLocation failed: ${e.message}")
+            Log.w(TAG, "location seed probe failed: ${e.message}")
+            null
         }
+        lastLocationFix = nextSnapshotOnRestart(lastLocationFix, seed)
+        if (seed != null) {
+            val seedAgeMs = System.currentTimeMillis() - seed.time
+            Log.i(TAG, "location seed: provider=${seed.provider} age=${seedAgeMs / 1000}s")
+            // The trip recorder reads [_lastLocation] for its start point: it may only take that
+            // point from a position the platform is still confident about, so an old garage seed
+            // answers «where am I» without ever becoming the first vertex of a route.
+            if (seedAgeMs in 0L..GPS_SEED_TRACK_MAX_AGE_MS) _lastLocation.value = seed
+        } else {
+            Log.w(TAG, "lastKnownLocation is null")
+        }
+        watchGpsSilence(lm)
 
         if (!gpsEnabled) {
             Log.e(TAG, "GPS provider not enabled! Listener registered, waiting for the provider.")
+        }
+    }
+
+    /**
+     * One line when the registration produced nothing: «agent 查不到定位» on a unit whose own map
+     * routes normally is either an unbuilt vendor provider (no callback ever) or a car that simply
+     * has no sky view (callbacks with a bad fix, which [onLocationChanged] logs). This distinguishes
+     * the two without a coordinate in the log (AC-06).
+     */
+    private fun watchGpsSilence(lm: LocationManager) {
+        serviceScope.launch {
+            kotlinx.coroutines.delay(GPS_SILENCE_WARN_MS)
+            if (lastLocationFix?.isLive == true) return@launch
+            Log.w(TAG, "GPS silence: no live fix ${GPS_SILENCE_WARN_MS / 1000}s after register " +
+                "enabled=${runCatching { lm.getProviders(true).toList() }.getOrDefault(emptyList())} " +
+                "seed=${lastLocationFix?.location?.provider ?: "none"}")
         }
     }
 
@@ -2650,6 +2699,73 @@ internal fun nextSnapshotOnRestart(
 
 /** A live GNSS fix older than this no longer describes the car's current position. */
 internal const val GPS_MAX_AGE_MS = 30_000L
+
+/**
+ * A platform last-known position (the seed) may be this old and still answer «where am I»: a car
+ * parked in a garage since the last drive keeps the fix it took on the way in, while its GNSS chip
+ * delivers nothing until it sees sky.
+ */
+internal const val GPS_SEED_MAX_AGE_MS = 30 * 60_000L
+
+/** A seed this coarse is a district, not a position; the agent is told the age either way. */
+internal const val GPS_SEED_MAX_ACCURACY_M = 500f
+
+/** Only a seed fresher than this may become the trip recorder's start point. */
+internal const val GPS_SEED_TRACK_MAX_AGE_MS = 5 * 60_000L
+
+/** Warn once when the GPS listener was registered but the vendor provider never called back. */
+internal const val GPS_SILENCE_WARN_MS = 60_000L
+
+/**
+ * Age of a platform last-known position: the monotonic stamp when it belongs to this boot, the
+ * wall clock when it came from before a reboot (LocationManager persists fixes across boots, and a
+ * pre-reboot monotonic value would look like a fix from the future).
+ */
+internal fun seedFixAgeMs(
+    location: Location,
+    nowElapsedNanos: Long = SystemClock.elapsedRealtimeNanos(),
+    nowWallMs: Long = System.currentTimeMillis(),
+): Long {
+    val stamp = location.elapsedRealtimeNanos
+    return if (stamp in 1L..nowElapsedNanos) (nowElapsedNanos - stamp) / 1_000_000L
+    else (nowWallMs - location.time).coerceAtLeast(0L)
+}
+
+/**
+ * Gate for a *seed* position — deliberately looser than [isUsableGpsFix]: age up to
+ * [GPS_SEED_MAX_AGE_MS] and accuracy up to [GPS_SEED_MAX_ACCURACY_M]. Still rejects the (0,0)
+ * Null Island, out-of-range and non-finite coordinates.
+ */
+internal fun isUsableSeedFix(
+    location: Location,
+    maxAgeMs: Long = GPS_SEED_MAX_AGE_MS,
+    nowElapsedNanos: Long = SystemClock.elapsedRealtimeNanos(),
+    nowWallMs: Long = System.currentTimeMillis(),
+): Boolean {
+    val lat = location.latitude
+    val lon = location.longitude
+    if (!lat.isFinite() || !lon.isFinite()) return false
+    if (lat == 0.0 && lon == 0.0) return false
+    if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return false
+    if (location.hasAccuracy() && location.accuracy > GPS_SEED_MAX_ACCURACY_M) return false
+    return seedFixAgeMs(location, nowElapsedNanos, nowWallMs) <= maxAgeMs
+}
+
+/**
+ * The freshest usable last-known position across [providers]: the GPS provider is often empty on a
+ * parked DiLink while passive or network still hold the fix the stock navigator took, and that is
+ * the position the driver means when he asks where the car is.
+ */
+internal fun pickSeedLocation(
+    providers: List<String>,
+    lastKnown: (String) -> Location?,
+    maxAgeMs: Long = GPS_SEED_MAX_AGE_MS,
+    nowElapsedNanos: Long = SystemClock.elapsedRealtimeNanos(),
+    nowWallMs: Long = System.currentTimeMillis(),
+): Location? = providers.asSequence()
+    .mapNotNull { provider -> runCatching { lastKnown(provider) }.getOrNull() }
+    .filter { isUsableSeedFix(it, maxAgeMs, nowElapsedNanos, nowWallMs) }
+    .minByOrNull { seedFixAgeMs(it, nowElapsedNanos, nowWallMs) }
 
 /** Fixes claiming worse accuracy than this are noise (urban canyon, cold start, bad sky view). */
 internal const val GPS_MAX_ACCURACY_M = 100.0f

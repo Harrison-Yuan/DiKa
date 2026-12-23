@@ -23,8 +23,11 @@ import com.dika.voice.models.ModelGuardRecovery
 class TtsModelManager(
     private val context: Context,
     private val http: OkHttpClient,
+    private val families: TtsFamilyRegistry = TtsFamilyRegistry.Default,
 ) {
     private val installer = ModelInstaller(http, context.cacheDir)
+
+    private fun family(voice: TtsVoice): TtsModelFamily = families.familyFor(voice.kind)
 
     private fun baseDir(modelDirId: String) = File(context.filesDir, "tts/$modelDirId")
 
@@ -47,13 +50,11 @@ class TtsModelManager(
      * `exit(-1)` — the process dies with no Java throwable (see [SherpaTtsEngine.createTts]).
      */
     fun ruleFsts(voice: TtsVoice): String =
-        voice.kind.ruleFstFiles().map { File(baseDir(voice.modelDirId), it) }
-            .filter { it.isFile }
-            .joinToString(",") { it.absolutePath }
+        family(voice).ruleFsts(voice, baseDir(voice.modelDirId))
 
-    /** The character-to-pinyin lexicon the engine phonemizes with ("" if the kind needs none). */
+    /** The character-to-pinyin lexicon the engine phonemizes with ("" if the family needs none). */
     fun lexiconPath(voice: TtsVoice): String =
-        voice.kind.lexiconFile()?.let { File(baseDir(voice.modelDirId), it).absolutePath } ?: ""
+        family(voice).lexiconFile(voice)?.let { File(baseDir(voice.modelDirId), it).absolutePath } ?: ""
 
     /**
      * The jieba word dictionary, as a path — or "" when the archive has none.
@@ -64,27 +65,24 @@ class TtsModelManager(
      * does not ship is an error, so an absent one is reported as empty rather than guessed.
      */
     fun dictDir(voice: TtsVoice): String {
-        val dir = File(baseDir(voice.modelDirId), TtsModelKind.DICT_DIR)
+        val name = family(voice).dictDir(voice) ?: return ""
+        val dir = File(baseDir(voice.modelDirId), name)
         return if (dir.isDirectory) dir.absolutePath else ""
     }
 
-    fun isReady(voice: TtsVoice): Boolean = hasVoiceLayout(baseDir(voice.modelDirId), voice.kind)
+    fun isReady(voice: TtsVoice): Boolean = family(voice).hasLayout(baseDir(voice.modelDirId), voice)
 
     /** Every on-disk file this voice needs, named as in the integrity manifest. */
-    private fun modelFiles(dir: File, kind: TtsModelKind): List<File> {
-        val onnx = dir.listFiles()?.firstOrNull {
-            it.isFile && it.name.endsWith(".onnx") && !it.name.startsWith("._")
-        }
-        return listOfNotNull(onnx) + kind.requiredFiles().map { File(dir, it) }
-    }
+    private fun modelFiles(dir: File, voice: TtsVoice): List<File> =
+        family(voice).modelFiles(dir, voice)
 
     private fun manifestFile(dir: File) = File(dir, ModelManifest.FILE_NAME)
 
     private fun unverifiedMarker(voice: TtsVoice) = File(baseDir(voice.modelDirId), UNVERIFIED_MARKER)
 
     /** SHA-256 of every model file, taken when the archive is known good (after unpack / first load). */
-    private fun writeManifest(dir: File, kind: TtsModelKind) {
-        val hashes = modelFiles(dir, kind).associate { it.name to installer.sha256(it) }
+    private fun writeManifest(dir: File, voice: TtsVoice) {
+        val hashes = modelFiles(dir, voice).associate { it.name to installer.sha256(it) }
         installer.writeManifest(manifestFile(dir), hashes)
     }
 
@@ -97,7 +95,7 @@ class TtsModelManager(
         diskMutex.withLock {
             if (!isReady(voice)) return@withLock ModelIntegrity.CORRUPT
             val dir = baseDir(voice.modelDirId)
-            val files = modelFiles(dir, voice.kind).associateBy { it.name }
+            val files = modelFiles(dir, voice).associateBy { it.name }
             installer.verifyFiles(files, installer.readManifest(manifestFile(dir)))
         }
     }
@@ -126,7 +124,7 @@ class TtsModelManager(
                 diskMutex.withLock {
                     if (!isReady(voice)) return@withLock
                     val dir = baseDir(voice.modelDirId)
-                    if (!manifestFile(dir).isFile) writeManifest(dir, voice.kind)
+                    if (!manifestFile(dir).isFile) writeManifest(dir, voice)
                     unverifiedMarker(voice).delete()
                 }
             }
@@ -178,8 +176,8 @@ class TtsModelManager(
                         staging.mkdirs()
                         try {
                             installer.untarFlatten(tmp, staging)
-                            check(hasVoiceLayout(staging, voice.kind)) { "unpack produced incomplete model dir" }
-                            writeManifest(staging, voice.kind)
+                            check(hasVoiceLayout(staging, voice)) { "unpack produced incomplete model dir" }
+                            writeManifest(staging, voice)
                             unverifiedMarker(voice).delete()
                             File(staging, REVISION_FILE).writeText(voice.archiveRevision.toString())
                             installer.publishStaged(staging, target, backupDir(voice.modelDirId))
@@ -210,7 +208,8 @@ class TtsModelManager(
 
         /** Which files a downloaded archive must contain to load: a model .onnx, the lexicon,
          *  and the rule FSTs (without them "22 度" is not read as 二十二度). Delegates to the
-         *  model kind so a new family brings its own layout. */
-        fun hasVoiceLayout(dir: File, kind: TtsModelKind): Boolean = kind.hasLayout(dir)
+         *  model family so a new family brings its own layout. */
+        fun hasVoiceLayout(dir: File, voice: TtsVoice): Boolean =
+            TtsFamilyRegistry.Default.familyFor(voice.kind).hasLayout(dir, voice)
     }
 }

@@ -18,6 +18,7 @@ import com.dika.app.diagnostics.TraceArea
 import com.dika.app.helper.HelperBinderProtocol
 import com.dika.app.platform.LegacyHeadUnit
 import com.dika.app.service.TrackingService
+import com.dika.app.tts.vendor.VendorVoiceRegistry
 import com.dika.voice.agent.AgentIdentity
 import com.dika.voice.agent.AgentPersona
 import com.dika.app.voice.AssetVoiceSamples
@@ -49,6 +50,7 @@ import com.dika.voice.tts.online.AndroidSystemTts
 import com.dika.voice.tts.online.EdgeTtsBackend
 import com.dika.voice.tts.online.MiniMaxTtsBackend
 import com.dika.voice.tts.online.OnlineTtsBackend
+import com.dika.voice.tts.online.OnlineTtsFailure
 import com.dika.voice.tts.online.SystemTtsBackend
 import com.dika.voice.tts.online.OnlineTtsFailureNotifier
 import com.dika.voice.tts.online.TtsRouter
@@ -243,6 +245,7 @@ object VoiceModule {
         selectedTtsVoice: () -> TtsVoice,
         @Named("ttsLoadGuard") ttsGuard: ModelLoadGuard,
         voiceSettings: VoiceSettingsRepository,
+        vendorVoices: VendorVoiceRegistry,
     ): TtsEngine {
         val offline = SherpaTtsEngine(
             mm,
@@ -255,17 +258,11 @@ object VoiceModule {
             telemetry = speechWatchdog(ctx),
         )
         // Tells the driver why the online voice went quiet, once per voice.
-        val failureNotifier = OnlineTtsFailureNotifier { spokenOffline ->
-            Handler(Looper.getMainLooper()).post {
-                runCatching {
-                    val localized = ctx.appLocalizedContext()
-                    val reason = localized.getString(R.string.tts_online_failed_other)
-                    val outcome = localized.getString(
-                        if (spokenOffline) R.string.tts_online_failed_spoken_local else R.string.tts_online_failed_silent,
-                    )
-                    Toast.makeText(localized, "$reason $outcome", Toast.LENGTH_LONG).show()
-                }.onFailure { Log.w("VoiceModule", "online tts failure toast failed", it) }
-            }
+        val failureNotifier = ttsFailureNotifier(ctx, R.string.tts_online_failed_other)
+        // 外部语音包不出声是本地事，不该说“在线语音未响应”：单独一条提示。
+        val vendorFailureNotifier = ttsFailureNotifier(ctx, R.string.tts_vendor_failed)
+        val selectedVendorVoiceId = {
+            voiceSettings.config.value.offlineVoiceId ?: ""
         }
         return TtsRouter(
             delegate = offline,
@@ -289,8 +286,31 @@ object VoiceModule {
             phraseDir = File(ctx.filesDir, "tts_phrases"),
             onOnlineFailure = failureNotifier::onFailure,
             telemetry = ttsTelemetry(),
+            vendorVoice = { vendorVoices },
+            selectedVoiceId = selectedVendorVoiceId,
+            onVendorFailure = { spokenOffline ->
+                vendorFailureNotifier.onFailure(OnlineTtsFailure("vendor", null, spokenOffline))
+            },
         )
     }
+
+    /**
+     * 「这个语音源没出声」的司机提示：[OnlineTtsFailureNotifier] 按源去重，一轮回答最多一条。
+     * [reasonRes] 区分在线源与外部语音包——后者是本地事，不该说“在线语音未响应”。
+     */
+    private fun ttsFailureNotifier(ctx: Context, reasonRes: Int) =
+        OnlineTtsFailureNotifier { spokenOffline ->
+            Handler(Looper.getMainLooper()).post {
+                runCatching {
+                    val localized = ctx.appLocalizedContext()
+                    val reason = localized.getString(reasonRes)
+                    val outcome = localized.getString(
+                        if (spokenOffline) R.string.tts_online_failed_spoken_local else R.string.tts_online_failed_silent,
+                    )
+                    Toast.makeText(localized, "$reason $outcome", Toast.LENGTH_LONG).show()
+                }.onFailure { Log.w("VoiceModule", "tts failure toast failed", it) }
+            }
+        }
 
     private fun buildOnlineBackends(
         ctx: Context,

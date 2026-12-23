@@ -1,0 +1,25 @@
+vcstts:
+- !!org.nobody.multitts.tts.speaker.Speaker
+  avatar: xiaotuantuan.png
+  code: xiaotuantuan
+  desc: 小团团
+  gender: 0
+  name: 小团团
+  note: null
+  param: null
+  sampleRate: 24000
+  speed: 1.2
+  type: 0
+  volume: 1.0
+- !!org.nobody.multitts.tts.speaker.Speaker
+  avatar: xiaotuantuan.png
+  code: xiaotuantuandongtai
+  desc: 小团团3D测试
+  gender: 0
+  name: 小团团3D
+  note: null
+  param: null
+  sampleRate: 24000
+  speed: 1.2
+  type: 0
+  volume: 1.0

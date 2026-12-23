@@ -35,6 +35,7 @@ import com.dika.voice.core.VoiceLanguage
 import com.dika.voice.tts.displayLanguages
 import com.dika.voice.tts.online.OnlineVoiceCatalog
 import com.dika.voice.tts.online.TtsRouter
+import com.dika.voice.tts.pack.VendorVoicePack
 import com.dika.voice.core.VoiceGender
 
 /** TTS source tiles available for [language], in VoiceChooser display order. */
@@ -80,6 +81,14 @@ fun VoiceChooser(
     onDeleteOffline: ((String) -> Unit)? = null,
     // Wizard in OFFLINE mode hides the online column so the user stays on local voices.
     showOnline: Boolean = true,
+    // False when the head unit has no Android TTS engine: the system-voice row is shown but
+    // disabled with the reason, instead of silently falling back after selection.
+    systemTtsAvailable: Boolean = true,
+    // 已导入的外部语音包音色：它们和离线音色并列可选，回复时由厂商内核出声。
+    vendorVoices: List<VendorVoicePack> = emptyList(),
+    onSelectVendor: (String) -> Unit = {},
+    onListenVendor: (String) -> Unit = {},
+    onDeleteVendor: (String) -> Unit = {},
 ) {
     val colors = BydTheme.colors
     val availableSources = ttsSourcesFor(voiceLanguage)
@@ -89,7 +98,7 @@ fun VoiceChooser(
     val localVoices = TtsVoiceCatalog.ALL.filter { it.id in readyVoices }
     val remoteVoices = TtsVoiceCatalog.ALL.filter { it.id !in readyVoices }
     val offlineVoices = localVoices + remoteVoices
-    val showOfflineCol = offlineVoices.isNotEmpty()
+    val showOfflineCol = offlineVoices.isNotEmpty() || vendorVoices.isNotEmpty()
     val onlineSources = availableSources.filter { it != TtsRouter.OFFLINE }
     val showOnlineCol = showOnline && onlineSources.isNotEmpty()
 
@@ -181,6 +190,46 @@ fun VoiceChooser(
                             },
                         )
                     }
+                    // 导入的外部语音包与离线音色并列：选中即由该包的内核朗读回复。
+                    if (vendorVoices.isNotEmpty()) {
+                        SetupSectionCaption(stringResource(R.string.setup_voice_vendor_heading))
+                        vendorVoices.forEach { voice ->
+                            SetupOptionCard(
+                                title = voice.displayName,
+                                description = stringResource(
+                                    R.string.setup_voice_vendor_meta,
+                                    voice.engine,
+                                    voice.sampleRate / 1000,
+                                ),
+                                selected = selectedSource == TtsRouter.OFFLINE && selectedVoiceId == voice.id,
+                                centerVertically = true,
+                                onClick = {
+                                    Trace.event(TraceArea.USER, "setup_voice_select", "id" to voice.id)
+                                    onSelectVendor(voice.id)
+                                },
+                                trailing = {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        VoicePlayButton(
+                                        enabled = true,
+                                        onClick = {
+                                            Trace.event(TraceArea.USER, "setup_voice_listen", "id" to voice.id)
+                                            onListenVendor(voice.id)
+                                        },
+                                    )
+                                    VoiceDeleteButton(
+                                            onClick = {
+                                                Trace.event(TraceArea.USER, "settings_vendor_tts_delete", "id" to voice.id)
+                                                onDeleteVendor(voice.id)
+                                            },
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
                 }
             }
 
@@ -192,11 +241,14 @@ fun VoiceChooser(
                     SetupSectionCaption(stringResource(R.string.setup_voice_online_heading))
                     onlineSources.forEach { source ->
                         val ui = onlineSourceUi(source) ?: return@forEach
-                        val configured = !OnlineVoiceCatalog.requiresKey(source) || minimaxKeySet
-                        val preview = onlinePreviewAvailable(source, voiceLanguage, minimaxKeySet)
+                        val available = source != OnlineVoiceCatalog.SYSTEM || systemTtsAvailable
+                        val configured = available && (!OnlineVoiceCatalog.requiresKey(source) || minimaxKeySet)
+                        val preview = available && onlinePreviewAvailable(source, voiceLanguage, minimaxKeySet)
                         SetupOptionCard(
                             title = stringResource(ui.titleRes),
-                            description = stringResource(ui.descriptionRes),
+                            description = stringResource(
+                                if (available) ui.descriptionRes else R.string.setup_voice_system_unavailable,
+                            ),
                             selected = selectedSource == source,
                             enabled = configured,
                             centerVertically = true,

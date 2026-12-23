@@ -3,34 +3,6 @@ package com.dika.voice.tts
 import com.dika.voice.core.VoiceLanguage
 import com.dika.voice.core.VoiceGender
 
-/** One downloadable offline TTS voice. [id] is the pref value + UI key.
- *  [modelDirId] is the on-disk dir under filesDir/tts/<modelDirId> and the
- *  archive filename -- several voices can share one [modelDirId] (a
- *  multispeaker archive), selected apart by [speakerId] at synthesis time.
- *  Every archive this build ships is a [TtsModelKind.VITS_LEXICON] model that phonemizes through
- *  its own lexicon.txt instead of espeak-ng-data, and needs number/date/phone rule FSTs to read
- *  digits out in words.
- *  [archiveRevision] goes up when [url] starts serving a different archive: an
- *  install holding an older revision fetches the new one (TtsModelManager.isOutdated).
- *  Voices sharing a [modelDirId] share one revision.
- *  Every voice of a multi-speaker archive is labeled by its speaker number, so [labelRes] is a
- *  template formatted with [speakerId] and the voice pages name a voice the same way the listening
- *  notes did. */
-data class TtsVoice(
-    val id: String,
-    val labelRes: Int,
-    val url: String,
-    val gender: VoiceGender,
-    val modelDirId: String,
-    val speakerId: Int,
-    val sizeMb: Int,
-    val archiveRevision: Int = 1,
-    val kind: TtsModelKind = TtsModelKind.VITS_LEXICON,
-    val languages: Set<String> = setOf("zh"),
-) {
-    fun speaks(language: VoiceLanguage): Boolean = language.code in languages
-}
-
 /** Short label of the languages [voice] speaks, for the offline voice list (e.g. "简体中文",
  *  "Русский / English +7"). Kept here so every screen names a pack the same way. */
 fun TtsVoice.displayLanguages(): String {
@@ -52,81 +24,30 @@ fun TtsVoice.effectiveLanguage(requested: VoiceLanguage): VoiceLanguage =
         VoiceLanguage.entries.firstOrNull { it.code in languages } ?: requested
     }
 
-/** The offline TTS voices offered in Settings: the five numbered speakers of the Chinese AISHELL-3
- *  archive that survived a listening pass over all 174 of them. A fresh install gets [defaultFor];
- *  non-Chinese interface languages are served by the online voices
- *  (see [com.dika.voice.tts.online.OnlineVoiceCatalog]). */
+/**
+ * 兼容旧调用方的静态门面：实际数据与选择语义都在 [VoiceRepository]（内置的 5 个 AISHELL-3
+ * 编号已改为 [BuiltinVoicePacks] 的 pack 描述）。M2 接入本地导入包后，调用方逐步改为直接持有
+ * 含导入包的 [VoiceRepository]。
+ */
 object TtsVoiceCatalog {
-    /** The voice a corrupted or retired pref value falls back to -- including the retired 小川/小艾 ids
-     *  (aishell3-m, aishell3-f) that installs made before this pick still carry. This fork ships Chinese
-     *  head units only, so a broken value returns to a Chinese voice: no pref value can reach a voice
-     *  this build no longer offers. */
-    const val DEFAULT_ID = "aishell3-1"
+    /** 损坏或退役的 pref 值回落的音色。 */
+    const val DEFAULT_ID = BuiltinVoicePacks.DEFAULT_ID
 
-    /** The offline voice of a fresh install, whatever [language] it speaks: always 编号 1. A language
-     *  with no local voice at all is served by the online voices
-     *  (see [com.dika.voice.tts.online.OnlineVoiceCatalog]) rather than by a foreign offline one. */
-    @Suppress("UnusedParameter") // part of the public catalog API; default is language-independent
-    fun defaultFor(language: VoiceLanguage): TtsVoice = byId(DEFAULT_ID)
+    val repository: VoiceRepository = VoiceRepository()
 
-    /** 8 kHz multi-speaker Chinese VITS (174 speakers, 30 MB): the smallest offline Chinese voice
-     *  that sherpa-onnx ships, and the only one fast enough for a DiLink 3/4 head unit
-     *  (RTF 0.22 on two Cortex-A76 cores; Matcha-zh needs a second model and 130 MB). */
-    private const val AISHELL3_URL =
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-icefall-zh-aishell3.tar.bz2"
-    private const val AISHELL3_DIR = "vits-icefall-zh-aishell3"
-    private const val AISHELL3_SIZE_MB = 30
+    val ALL: List<TtsVoice> get() = repository.all
 
-    /** The five speakers kept out of the archive's 174, picked by ear over a render of every one of them
-     *  with the settings-page phrase. The gender is that same render's measured fundamental (a cut at
-     *  185 Hz, which splits 36 of the 174 as male and agrees with the corpus annotation on 172 of 174):
-     *  258 Hz for sid 1, 267 for sid 6, 258 for sid 16, 148 for sid 32 and 136 for sid 69. Both genders
-     *  stay represented on purpose -- [byGender] being empty for one of them is what hides the offline
-     *  source from an assistant of that gender. */
-    private val AISHELL3_KEEP = mapOf(
-        1 to VoiceGender.FEMALE,
-        6 to VoiceGender.FEMALE,
-        16 to VoiceGender.FEMALE,
-        32 to VoiceGender.MALE,
-        69 to VoiceGender.MALE,
-    )
+    fun defaultFor(language: VoiceLanguage): TtsVoice = repository.defaultFor(language)
 
-    /** All five are speakers of one AISHELL-3 archive: the download lands in the same directory and only
-     *  the sid differs, so offering five of them still costs a single 30 MB fetch. [DEFAULT_ID] leads the
-     *  map, which is also what [counterpart] reaches for when leaving a male voice. */
-    val ALL: List<TtsVoice> = AISHELL3_KEEP.map { (speakerId, gender) ->
-        TtsVoice(
-            id = "aishell3-$speakerId",
-            labelRes = R.string.settings_tts_voice_numbered,
-            url = AISHELL3_URL,
-            gender = gender,
-            modelDirId = AISHELL3_DIR,
-            speakerId = speakerId,
-            sizeMb = AISHELL3_SIZE_MB,
-            languages = setOf("zh"),
-        )
-    }
+    fun byId(id: String): TtsVoice = repository.byId(id)
 
-    /** Unknown/corrupted pref value -- including any retired foreign id -- falls back to the
-     *  default voice. This IS the prefs migration. */
-    fun byId(id: String): TtsVoice =
-        ALL.firstOrNull { it.id == id } ?: ALL.first { it.id == DEFAULT_ID }
-
-    fun byGender(gender: VoiceGender): List<TtsVoice> = ALL.filter { it.gender == gender }
+    fun byGender(gender: VoiceGender): List<TtsVoice> = repository.byGender(gender)
 
     fun byGender(gender: VoiceGender, language: VoiceLanguage): List<TtsVoice> =
-        ALL.filter { it.gender == gender && it.speaks(language) }
+        repository.byGender(gender, language)
 
-    /** The other-gender speaker of the same archive; falls back to the first catalog voice of the
-     *  other gender. */
-    fun counterpart(voice: TtsVoice): TtsVoice =
-        ALL.firstOrNull { it.modelDirId == voice.modelDirId && it.gender != voice.gender }
-            ?: ALL.first { it.gender != voice.gender }
+    fun counterpart(voice: TtsVoice): TtsVoice = repository.counterpart(voice)
 
-    /** Other-gender speaker of the same archive that speaks [language], else the first
-     *  other-gender speaker that speaks [language], else the language-agnostic counterpart. */
     fun counterpart(voice: TtsVoice, language: VoiceLanguage): TtsVoice =
-        ALL.firstOrNull { it.modelDirId == voice.modelDirId && it.gender != voice.gender && it.speaks(language) }
-            ?: ALL.firstOrNull { it.gender != voice.gender && it.speaks(language) }
-            ?: counterpart(voice)
+        repository.counterpart(voice, language)
 }

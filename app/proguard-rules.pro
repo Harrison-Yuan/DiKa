@@ -35,6 +35,11 @@
 -keep class com.k2fsa.sherpa.** { *; }
 -dontwarn com.k2fsa.sherpa.**
 
+# MultiTTS vcstts vendor SDK: libbl_vcs.so resolves com.autonavi.jni.* classes, fields and
+# native methods by exact name (JNI_OnLoad / GetMethodID). Renaming breaks VCS synthesis.
+-keep class com.autonavi.jni.** { *; }
+-keepclasseswithmembernames class * { native <methods>; }
+
 # Our TTS sample callback is instantiated in Kotlin and invoked from sherpa native code by
 # class name + `invoke([F)Ljava/lang/Integer;` (see TtsSamplesCallback) -- keep name+members.
 # The class lives in voice-tts, so this must name com.dika.voice.tts, not the retired

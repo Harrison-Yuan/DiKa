@@ -1053,9 +1053,21 @@
     <string name="settings_tts_subtitle">The agent reads its answers aloud.</string>
     <string name="settings_tts_download_failed">Failed to download voice</string>
     <string name="settings_voice_volume_hint">Reply volume is controlled by the system Voice channel: steering-wheel volume buttons or the car\'s Sound settings</string>
+    <string name="settings_vendor_tts_title">MultiTTS voice packs</string>
+    <string name="settings_vendor_tts_desc">Import community voice packs (vcstts engine, e.g. Xiaotuantuan)</string>
+    <string name="settings_vendor_tts_import">Import ZIP</string>
+    <string name="settings_vendor_tts_importing">Importing…</string>
+    <string name="settings_vendor_tts_preview">Listen</string>
+    <string name="settings_vendor_tts_stop">Stop</string>
+    <string name="settings_vendor_tts_none">No voice packs imported yet</string>
+    <string name="settings_vendor_tts_added">%1$d voice imported — pick it under “Voice packs” above as the reply voice</string>
+    <string name="settings_vendor_tts_import_error">Import failed: %1$s</string>
+    <string name="settings_vendor_tts_preview_error">Preview failed: %1$s</string>
+    <string name="settings_vendor_tts_sample">Hello, this is a local voice pack preview.</string>
 
     <!-- TTS: online voices (Wave N) -->
     <string name="tts_online_failed_other">The online voice did not answer.</string>
+    <string name="tts_vendor_failed">The imported voice pack did not produce audio.</string>
     <string name="tts_online_failed_spoken_local">Answering with the local voice.</string>
     <string name="tts_online_failed_silent">The local voice is unavailable, the answer is on screen only.</string>
 
@@ -1922,6 +1934,9 @@
     <string name="setup_voice_edge_meta">Microsoft Edge online voice, no key</string>
     <string name="setup_voice_system_title">System voice</string>
     <string name="setup_voice_system_meta">head-unit built-in TTS engine, no key</string>
+    <string name="setup_voice_system_unavailable">No system TTS engine installed on this head unit</string>
+    <string name="setup_voice_vendor_heading">Imported voice packs</string>
+    <string name="setup_voice_vendor_meta">%1$s engine · %2$d kHz</string>
     <string name="setup_voice_listen_cd">Listen</string>
     <string name="setup_voice_delete_cd">Delete voice</string>
     <string name="setup_voice_offline_fallback">If there is no internet, replies use the offline voice.</string>

@@ -388,7 +388,10 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
         val det = WakeWordDetector(context.assets, keywords.path, word)
         // Building the spotter is the one call on this path that can end the process from native code
         // (an unknown token in the keywords file is sherpa's `exit()`, not a throwable), so the guard
-        // bump goes on before it and comes off only when the constructor returned.
+        // bump goes on before it and comes off only when the constructor returned. The line above the
+        // bump is the boundary: a field log that ends here died inside the native model load, not
+        // before it.
+        Log.i(TAG, "wake: spotter build start phrase=${word.id} assets=${KwsAssets.DIR}")
         wakeLoadGuard.noteLoadBegin(ModelLoadGuard.ARTIFACT_SPOTTER)
         if (!det.start()) {
             wakeLoadGuard.noteLoadSuccess(ModelLoadGuard.ARTIFACT_SPOTTER)

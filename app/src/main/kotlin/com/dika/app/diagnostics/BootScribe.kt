@@ -40,6 +40,10 @@ object BootScribe {
     internal const val KEY_VOICE_STAGE = "voice_stage"
     internal const val KEY_CLEAN_STOP = "clean_stop"
     internal const val KEY_LAST_VERSION = "last_version_code"
+
+    /** APK `lastUpdateTime` of the build this history belongs to: re-installing a build with the
+     * same versionCode (a quick rebuild sideloaded from USB) still starts with a clean slate. */
+    internal const val KEY_LAST_INSTALLED_AT = "last_installed_at"
     internal const val KEY_WAKE_REPORT_DAY = "last_wake_report_day"
     internal const val KEY_WAKE_REPORT_STATE = "last_wake_report_state"
     internal const val KEY_WAKE_REPORT_AT = "last_wake_report_at"
@@ -259,8 +263,11 @@ object BootScribe {
         val nowWall = System.currentTimeMillis()
         // A new build starts with a clean slate even if MY_PACKAGE_REPLACED never reached the
         // receiver (direct adb install, package replaced while stopped): its crash history belongs
-        // to the old build, and a stale voice_skip must not survive the upgrade.
-        val sameBuild = p.getInt(KEY_LAST_VERSION, 0) == BuildConfig.VERSION_CODE
+        // to the old build, and a stale voice_skip must not survive the upgrade. `lastUpdateTime`
+        // also catches a rebuilt APK that keeps the same versionCode.
+        val installedAt = installedAt(context)
+        val sameBuild = p.getInt(KEY_LAST_VERSION, 0) == BuildConfig.VERSION_CODE &&
+            p.getLong(KEY_LAST_INSTALLED_AT, installedAt) == installedAt
         val prevStage = p.getString(KEY_VOICE_STAGE, "") ?: ""
         val cleanStop = p.getBoolean(KEY_CLEAN_STOP, false)
         val prior = priorDeath(context, p, sameBuild)
@@ -286,6 +293,7 @@ object BootScribe {
             .putString(KEY_VOICE_STAGE, Stage.APP)
             .putBoolean(KEY_CLEAN_STOP, false)
             .putInt(KEY_LAST_VERSION, BuildConfig.VERSION_CODE)
+            .putLong(KEY_LAST_INSTALLED_AT, installedAt)
         if (speech != null) {
             // Consume the stamp here (not in the report thread) so the next boot cannot read it again.
             edit.remove(KEY_SPEECH_CHARS).remove(KEY_SPEECH_VOICE).remove(KEY_SPEECH_AT)
@@ -306,6 +314,11 @@ object BootScribe {
                 .commit()
         }
     }
+
+    @Suppress("DEPRECATION") // packageInfo(path, flags) is the only form on API 29
+    private fun installedAt(context: Context): Long = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+    }.getOrDefault(0L)
 
     /** A new APK build carries its own crash-loop history: clear strikes/skip on package replace. */
     fun clearStrikes(context: Context) {

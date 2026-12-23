@@ -1,0 +1,27 @@
+sherpa:
+- !!org.nobody.multitts.tts.speaker.Speaker
+  avatar: xiaoxiao.png
+  code: melo-zh
+  desc: MeloTTS 中文
+  gender: 0
+  locale: zh-CN
+  name: 晓晓
+  note: null
+  param: '{"modelDir":"melo-zh","noiseScale":0.667,"noiseScaleW":0.8,"lengthScale":1.0,"threadNumber":4,"provider":"cpu","speakerId":"0"}'
+  sampleRate: 44100
+  speed: 1.0
+  type: 0
+  volume: 1.0
+- !!org.nobody.multitts.tts.speaker.Speaker
+  avatar: xiaoxiao.png
+  code: melo-zh-2
+  desc: MeloTTS 中文 2
+  gender: 0
+  locale: zh-CN
+  name: 晓晓2
+  note: null
+  param: '{"modelDir":"melo-zh","noiseScale":0.667,"noiseScaleW":0.8,"lengthScale":1.0,"threadNumber":4,"provider":"cpu","speakerId":1}'
+  sampleRate: 44100
+  speed: 1.0
+  type: 0
+  volume: 1.0

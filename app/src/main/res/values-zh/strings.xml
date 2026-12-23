@@ -1161,9 +1161,21 @@
     <string name="settings_tts_subtitle">智能体语音播报回答。</string>
     <string name="settings_tts_download_failed">语音包下载失败</string>
     <string name="settings_voice_volume_hint">回复音量由系统 Voice 声道控制：方向盘音量按键或车辆的声音设置</string>
+    <string name="settings_vendor_tts_title">MultiTTS 语音包</string>
+    <string name="settings_vendor_tts_desc">导入社区语音包（当前支持 vcstts 引擎，例如小团团）</string>
+    <string name="settings_vendor_tts_import">导入 ZIP</string>
+    <string name="settings_vendor_tts_importing">导入中…</string>
+    <string name="settings_vendor_tts_preview">试听</string>
+    <string name="settings_vendor_tts_stop">停止</string>
+    <string name="settings_vendor_tts_none">尚未导入语音包</string>
+    <string name="settings_vendor_tts_added">已导入 %1$d 个音色，可在上方「外部语音包」里选为回复语音</string>
+    <string name="settings_vendor_tts_import_error">导入失败：%1$s</string>
+    <string name="settings_vendor_tts_preview_error">试听失败：%1$s</string>
+    <string name="settings_vendor_tts_sample">你好，我是小团团，本地语音包试听成功。</string>
 
     <!-- TTS: online voices (Wave N) -->
     <string name="tts_online_failed_other">在线语音未响应。</string>
+    <string name="tts_vendor_failed">外部语音包没能出声。</string>
     <string name="tts_online_failed_spoken_local">改用本地语音回答。</string>
     <string name="tts_online_failed_silent">本地语音不可用，回答仅显示在屏幕上。</string>
 
@@ -2025,6 +2037,9 @@
     <string name="setup_voice_edge_meta">微软 Edge 在线语音，无需密钥</string>
     <string name="setup_voice_system_title">系统语音</string>
     <string name="setup_voice_system_meta">车机自带 TTS 引擎，无需密钥</string>
+    <string name="setup_voice_system_unavailable">未检测到车机系统 TTS 引擎</string>
+    <string name="setup_voice_vendor_heading">外部语音包</string>
+    <string name="setup_voice_vendor_meta">%1$s 引擎 · %2$d kHz</string>
     <string name="setup_voice_listen_cd">试听</string>
     <string name="setup_voice_delete_cd">删除语音</string>
     <string name="setup_voice_offline_fallback">无网络时自动使用离线语音播报。</string>

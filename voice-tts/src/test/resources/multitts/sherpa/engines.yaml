@@ -1,0 +1,8 @@
+!!org.nobody.multitts.tts.engine.EngineConfig
+engines:
+- code: sherpa
+  header: null
+  name: Sherpa
+  note: null
+  type: inner
+  url: null

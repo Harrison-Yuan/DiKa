@@ -1189,7 +1189,8 @@ class SettingsViewModelTest {
         vm.setTtsSource("minimax")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        // Rejected means unchanged: the state keeps the shipped default, never a half-written source.
+        assertEquals(VoiceSettingsKeys.DEFAULT_TTS_SOURCE, vm.uiState.value.ttsSource)
         val ctx: Context = ApplicationProvider.getApplicationContext()
         assertEquals(
             null,
@@ -1578,9 +1579,10 @@ class SettingsViewModelTest {
         coVerify(exactly = 1) { agentOrchestrator.ask(any()) }
     }
 
-    // Wave O T3: stored "openai" tts_source must be migrated to "offline" on first load,
-    // because the OpenAI TTS backend was removed (model not available on OpenRouter).
-    @Test fun `stored openai tts_source is migrated to offline on load and prefs are rewritten`() = runTest {
+    // Wave O T3: a stored retired tts_source must be rewritten on first load. Since the Edge default
+    // landed, the migration target is the shipped default rather than "offline" — what the test pins
+    // is that a retired value never survives a load, in the state and in the preferences alike.
+    @Test fun `stored openai tts_source is rewritten to the shipped default on load`() = runTest {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
             .edit()
@@ -1590,9 +1592,9 @@ class SettingsViewModelTest {
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals("offline", vm.uiState.value.ttsSource)
+        assertEquals(VoiceSettingsKeys.DEFAULT_TTS_SOURCE, vm.uiState.value.ttsSource)
         assertEquals(
-            "offline",
+            VoiceSettingsKeys.DEFAULT_TTS_SOURCE,
             ctx.getSharedPreferences("voice", Context.MODE_PRIVATE).getString("tts_source", null)
         )
     }

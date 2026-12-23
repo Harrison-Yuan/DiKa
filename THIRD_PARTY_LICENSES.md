@@ -95,3 +95,14 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
+
+## Vendor TTS SDK adapters (MultiTTS `vcstts`)
+
+The vcstts engine adapter (`com.dika.app.tts.vendor.VcsEngine`, `VcsSynthesizer`, and the
+`com.autonavi.jni.*` JNI declarations) is derived from
+[Renakoni/nextvol](https://github.com/Renakoni/nextvol), licensed under Apache-2.0.
+
+The arm64 native libraries under `app/src/main/jniLibs/arm64-v8a/` (`libbl_vcs.so`,
+`libopenssl.so`, `libc++_shared.so`) are the versioned vendor runtime used by nextvol and remain
+the property of their respective vendors; bundling or distributing them requires the applicable
+vendor license.

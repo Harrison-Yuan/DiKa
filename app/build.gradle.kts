@@ -319,6 +319,13 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        // sherpa-onnx loads the KWS model/tokens through AssetManager + AAsset_getBuffer, which
+        // only works for uncompressed APK entries. Compressed assets make the native spotter
+        // fail and abort the process right after "listening beside it" (the field crash loop).
+        noCompress += listOf("onnx", "txt")
+    }
+
     packaging {
         resources {
             // The BouncyCastle jars (and their transitive jspecify) each ship their own copy

@@ -523,6 +523,14 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                 val voice = config.offlineVoiceId ?: TtsModelManager.DEFAULT_VOICE_ID
                 val gender = if (config.gender == com.dika.voice.core.VoiceGender.FEMALE) "f" else "m"
                 appendLine("tts: source=$source offline_voice=$voice gender=$gender")
+                val engines = com.dika.voice.tts.online.AndroidSystemTts.availableEngines(appContext)
+                appendLine("system_tts: engines=${engines.ifEmpty { listOf("(none)") }}")
+                // 导入的外部语音包：目录数与当前是否选中了包内音色（试听/回复失败时的第一手事实）。
+                val packs = runCatching {
+                    File(appContext.filesDir, "tts/multitts").listFiles()
+                        ?.count { it.isDirectory && !it.name.startsWith(".") }
+                }.getOrNull() ?: 0
+                appendLine("vendor_tts: packs=$packs selected=${voice.startsWith("multitts-")}")
             } catch (e: Exception) {
                 appendLine("(failed to gather tts source: ${e.message})")
             }
@@ -594,10 +602,17 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                 val gpsOn = runCatching { lm?.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) }.getOrNull()
                 val fix = com.dika.app.service.TrackingService.lastLocationFix
                 appendLine("permission_fine: $fine gps_enabled: $gpsOn")
+                // 哪些 provider 存在/开启，以及车辆是否通电：停车未通电时 GNSS 本就不出 fix，
+                // 没有这两行就无法区分「平台没定位」和「我们没收到回调」。
+                val all = runCatching { lm?.allProviders?.toList() }.getOrNull()
+                val enabled = runCatching { lm?.getProviders(true)?.toList() }.getOrNull()
+                appendLine("providers: all=${all ?: "-"} enabled=${enabled ?: "-"} " +
+                    "power=${com.dika.app.service.TrackingService.lastData.value?.powerState}")
                 appendLine(
                     "last_fix: " + if (fix == null) "none" else
-                        "live=${fix.isLive} age_s=${(System.currentTimeMillis() - fix.location.time) / 1000} " +
-                            "acc_m=${fix.location.accuracy.toInt()}",
+                        "live=${fix.isLive} provider=${fix.location.provider} " +
+                        "age_s=${(System.currentTimeMillis() - fix.location.time) / 1000} " +
+                        "acc_m=${fix.location.accuracy.toInt()}",
                 )
             } catch (e: Exception) {
                 appendLine("(failed to gather location state: ${e.message})")

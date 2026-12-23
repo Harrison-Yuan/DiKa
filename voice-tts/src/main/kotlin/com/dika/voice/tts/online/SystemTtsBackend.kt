@@ -1,6 +1,8 @@
 package com.dika.voice.tts.online
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -116,6 +118,7 @@ class AndroidSystemTts(
             if (result != TextToSpeech.SUCCESS) throw IOException("System TTS: synthesizeToFile=$result")
             withTimeoutOrNull(synthTimeoutMs) { done.await() }
                 ?: throw IOException("System TTS: synthesis timed out")
+            Log.i(TAG, "synthesized: engine=${tts.defaultEngine} chars=${text.length} bytes=${target.length()}")
         } finally {
             pendingSynth.remove(utteranceId)
         }
@@ -143,46 +146,79 @@ class AndroidSystemTts(
 
     private fun startEngine(deferred: CompletableDeferred<TextToSpeech?>) {
         main.post {
-            var created: TextToSpeech? = null
-            created = try {
-                TextToSpeech(appContext) { status -> onInit(status, created, deferred) }
-            } catch (e: RuntimeException) {
-                Log.w(TAG, "system tts construction failed", e)
-                null
-            }
-            if (created == null) {
-                synchronized(lock) {
-                    if (pendingInit === deferred) pendingInit = null
-                    failedAtMs = SystemClock.elapsedRealtime()
-                }
-                deferred.complete(null)
-            }
+            val installed = availableEngines(appContext)
+            Log.i(TAG, "system tts engines installed=$installed")
+            // The default engine first, then each installed TTS service explicitly: some head
+            // units keep tts_default_synth empty or pointing at a missing package, in which case
+            // the default bind fails even though an engine service is present.
+            val candidates: List<String?> = listOf<String?>(null) + installed
+            tryCandidate(candidates, 0, deferred)
         }
     }
 
-    private fun onInit(status: Int, tts: TextToSpeech?, deferred: CompletableDeferred<TextToSpeech?>) {
-        if (status == TextToSpeech.SUCCESS && tts != null) {
-            tts.setOnUtteranceProgressListener(progressListener)
+    private fun tryCandidate(
+        candidates: List<String?>,
+        index: Int,
+        deferred: CompletableDeferred<TextToSpeech?>,
+    ) {
+        if (index >= candidates.size) {
+            Log.w(TAG, "system tts init failed on every candidate: $candidates")
             synchronized(lock) {
-                engine = tts
-                pendingInit = null
-            }
-            deferred.complete(tts)
-        } else {
-            Log.w(TAG, "system tts init failed: status=$status")
-            tts?.let { runCatching { it.shutdown() } }
-            synchronized(lock) {
-                pendingInit = null
+                if (pendingInit === deferred) pendingInit = null
                 failedAtMs = SystemClock.elapsedRealtime()
             }
             deferred.complete(null)
+            return
+        }
+        val pkg = candidates[index]
+        var created: TextToSpeech? = null
+        val listener = TextToSpeech.OnInitListener { status ->
+            onInit(status, created, pkg, candidates, index, deferred)
+        }
+        created = try {
+            if (pkg == null) TextToSpeech(appContext, listener)
+            else TextToSpeech(appContext, listener, pkg)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "system tts construction failed engine=${pkg ?: "default"}", e)
+            null
+        }
+        if (created == null) tryCandidate(candidates, index + 1, deferred)
+    }
+
+    private fun onInit(
+        status: Int,
+        tts: TextToSpeech?,
+        pkg: String?,
+        candidates: List<String?>,
+        index: Int,
+        deferred: CompletableDeferred<TextToSpeech?>,
+    ) {
+        if (status == TextToSpeech.SUCCESS && tts != null) {
+            Log.i(TAG, "system tts ready: engine=${tts.defaultEngine ?: pkg ?: "default"}")
+            tts.setOnUtteranceProgressListener(progressListener)
+            synchronized(lock) {
+                engine = tts
+                if (pendingInit === deferred) pendingInit = null
+                failedAtMs = NEVER
+            }
+            deferred.complete(tts)
+        } else {
+            Log.w(TAG, "system tts init failed: engine=${pkg ?: "default"} status=$status")
+            tts?.let { runCatching { it.shutdown() } }
+            main.post { tryCandidate(candidates, index + 1, deferred) }
         }
     }
 
     /** The exact tag, else the bare language: engines often ship zh without zh-CN (or vice versa). */
-    private fun selectLanguage(tts: TextToSpeech, language: VoiceLanguage, locale: Locale): Boolean =
-        tts.setLanguage(locale) >= TextToSpeech.LANG_AVAILABLE ||
-            tts.setLanguage(Locale(language.code)) >= TextToSpeech.LANG_AVAILABLE
+    private fun selectLanguage(tts: TextToSpeech, language: VoiceLanguage, locale: Locale): Boolean {
+        val exact = tts.setLanguage(locale)
+        val result = if (exact >= TextToSpeech.LANG_AVAILABLE) exact else tts.setLanguage(Locale(language.code))
+        if (result < TextToSpeech.LANG_AVAILABLE) {
+            Log.w(TAG, "system tts cannot speak ${language.code}: setLanguage=$result engine=${tts.defaultEngine}")
+            return false
+        }
+        return true
+    }
 
     private val progressListener = object : UtteranceProgressListener() {
         override fun onStart(utteranceId: String?) = Unit
@@ -203,12 +239,25 @@ class AndroidSystemTts(
         }
     }
 
-    private companion object {
+    companion object {
         private const val TAG = "AndroidSystemTts"
         private const val INIT_TIMEOUT_MS = 5_000L
         private const val SYNTH_TIMEOUT_MS = 15_000L
         private const val RETRY_BACKOFF_MS = 30_000L
         private val NEVER = Long.MIN_VALUE / 2
+
+        /** Packages on this unit that expose an Android TTS engine service. */
+        @Suppress("DEPRECATION") // queryIntentServices(int) is the only form on API 29
+        fun availableEngines(context: Context): List<String> = runCatching {
+            context.packageManager
+                .queryIntentServices(Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), PackageManager.GET_META_DATA)
+                .mapNotNull { it.serviceInfo?.packageName }
+                .distinct()
+                .sorted()
+        }.getOrDefault(emptyList())
+
+        /** True when the head unit actually has a system TTS engine the backend can bind to. */
+        fun isEngineAvailable(context: Context): Boolean = availableEngines(context).isNotEmpty()
     }
 }
 
