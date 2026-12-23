@@ -84,7 +84,7 @@ class TtsModelManagerTest {
     fun `chinese voice needs lexicon and rule fsts before the engine loads it`() {
         val filesDir = tmp.newFolder("files-zh")
         val m = manager(filesDir)
-        val voice = TtsVoiceCatalog.byId("aishell3-f")
+        val voice = TtsVoiceCatalog.byId("aishell3-16")
         assertFalse(m.isReady(voice))
         val dir = File(filesDir, "tts/${voice.modelDirId}").apply { mkdirs() }
         File(dir, "model.onnx").writeText("x")
@@ -97,6 +97,40 @@ class TtsModelManagerTest {
         assertEquals(3, fsts.size)
         assertEquals(File(dir, "number.fst").absolutePath, fsts.last())
         assertEquals(File(dir, "lexicon.txt").absolutePath, m.lexiconPath(voice))
+    }
+
+    /** A rule FST the archive does not ship must never reach sherpa: an unloadable frontend is its
+     *  `exit(-1)`, which kills the process instead of throwing. */
+    @Test
+    fun `ruleFsts lists only the fsts that are really on disk`() {
+        val filesDir = tmp.newFolder("files-fst")
+        val m = manager(filesDir)
+        val voice = TtsVoiceCatalog.byId("aishell3-16")
+        val dir = File(filesDir, "tts/${voice.modelDirId}").apply { mkdirs() }
+        File(dir, "model.onnx").writeText("x")
+        File(dir, "tokens.txt").writeText("t")
+        File(dir, "lexicon.txt").writeText("l")
+        listOf("phone.fst", "number.fst").forEach { File(dir, it).writeText("f") }
+
+        val fsts = m.ruleFsts(voice).split(',')
+        assertEquals(2, fsts.size)
+        assertEquals(File(dir, "phone.fst").absolutePath, fsts.first())
+        assertFalse(m.ruleFsts(voice).contains("date.fst"))
+    }
+
+    /** jieba's dictionary is what turns a string of characters into a segmented sentence; archives that
+     *  ship none must be reported as empty, not pointed at a missing directory. */
+    @Test
+    fun `dictDir is the archive dictionary when it exists and empty when it does not`() {
+        val filesDir = tmp.newFolder("files-dict")
+        val m = manager(filesDir)
+        val voice = TtsVoiceCatalog.byId("aishell3-16")
+        val dir = seedZhDir(filesDir)
+
+        assertEquals("", m.dictDir(voice))
+        File(dir, "dict").mkdirs()
+        File(dir, "dict/jieba.dict.utf8").writeText("词 100 n")
+        assertEquals(File(dir, "dict").absolutePath, m.dictDir(voice))
     }
 
     @Test
@@ -160,7 +194,7 @@ class TtsModelManagerTest {
             "top/tokens.txt" to "t",
         ))
         val m = servingManager(filesDir, archive)
-        val voice = TtsVoiceCatalog.byId("aishell3-f")
+        val voice = TtsVoiceCatalog.byId("aishell3-16")
         val result = m.download(voice) { }
         assertTrue(result.isFailure)
         assertFalse(m.isReady(voice))
@@ -175,7 +209,7 @@ class TtsModelManagerTest {
         // New download serves an INCOMPLETE archive (model and rules missing).
         val archive = makeArchive(mapOf("top/tokens.txt" to "new-tokens"))
         val m = servingManager(filesDir, archive)
-        val voice = TtsVoiceCatalog.byId("aishell3-f")
+        val voice = TtsVoiceCatalog.byId("aishell3-16")
 
         val result = m.download(voice) { }
 
@@ -190,14 +224,14 @@ class TtsModelManagerTest {
         val m = manager(filesDir)
         val staging = File(filesDir, "tts/.staging-$zhDirId").apply { mkdirs() }
         zhLayout.forEach { File(staging, it).writeText("x") }
-        assertFalse(m.isReady(TtsVoiceCatalog.byId("aishell3-f")))
+        assertFalse(m.isReady(TtsVoiceCatalog.byId("aishell3-16")))
     }
 
     @Test
     fun `successful download leaves no staging dir`() = kotlinx.coroutines.runBlocking {
         val filesDir = tmp.newFolder("files9")
         val m = servingManager(filesDir, zhArchiveBytes("new-onnx"))
-        val voice = TtsVoiceCatalog.byId("aishell3-f")
+        val voice = TtsVoiceCatalog.byId("aishell3-16")
 
         val result = m.download(voice) { }
 
@@ -277,7 +311,7 @@ class TtsModelManagerTest {
 
         lateinit var job: Job
         job = launch(start = CoroutineStart.LAZY) {
-            m.download(TtsVoiceCatalog.byId("aishell3-f")) { job.cancel() }   // cancel from the very first progress tick
+            m.download(TtsVoiceCatalog.byId("aishell3-16")) { job.cancel() }   // cancel from the very first progress tick
         }
         job.start()
         job.join()
@@ -290,7 +324,7 @@ class TtsModelManagerTest {
     fun `download writes an integrity manifest that verifies intact`() = runBlocking {
         val filesDir = tmp.newFolder("files-integrity")
         val m = servingManager(filesDir, zhArchiveBytes("new-onnx"))
-        val voice = TtsVoiceCatalog.byId("aishell3-f")
+        val voice = TtsVoiceCatalog.byId("aishell3-16")
         assertTrue(m.download(voice) { }.isSuccess)
         assertEquals(ModelIntegrity.INTACT, m.verifyIntegrity(voice))
     }
@@ -299,7 +333,7 @@ class TtsModelManagerTest {
     fun `legacy install is unverified until the first load records hashes`() = runBlocking {
         val filesDir = tmp.newFolder("files-legacy")
         val m = manager(filesDir)
-        val voice = TtsVoiceCatalog.byId("aishell3-f")
+        val voice = TtsVoiceCatalog.byId("aishell3-16")
         seedZhDir(filesDir)
         assertEquals(ModelIntegrity.UNVERIFIED, m.verifyIntegrity(voice))
         m.recordIntegrityIfMissing(voice)
@@ -311,7 +345,7 @@ class TtsModelManagerTest {
     fun `a changed model file reads as corrupt`() = runBlocking {
         val filesDir = tmp.newFolder("files-corrupt")
         val m = manager(filesDir)
-        val voice = TtsVoiceCatalog.byId("aishell3-f")
+        val voice = TtsVoiceCatalog.byId("aishell3-16")
         seedZhDir(filesDir)
         m.recordIntegrityIfMissing(voice)
         File(filesDir, "tts/$zhDirId/model.onnx").writeText("corrupted")
@@ -322,7 +356,7 @@ class TtsModelManagerTest {
     fun `guard files adapter verifies and deletes the selected voice dir`() = runBlocking {
         val filesDir = tmp.newFolder("files-adapter")
         val m = manager(filesDir)
-        val voice = TtsVoiceCatalog.byId("aishell3-f")
+        val voice = TtsVoiceCatalog.byId("aishell3-16")
         seedZhDir(filesDir)
         m.recordIntegrityIfMissing(voice)
         val files = m.guardFiles(voice)
@@ -339,8 +373,8 @@ class TtsModelManagerTest {
         val filesDir = tmp.newFolder("rev1")
         val m = manager(filesDir)
         seedZhDir(filesDir)
-        val movedOn = TtsVoiceCatalog.byId("aishell3-f").copy(archiveRevision = 2)
-        val current = TtsVoiceCatalog.byId("aishell3-m")
+        val movedOn = TtsVoiceCatalog.byId("aishell3-16").copy(archiveRevision = 2)
+        val current = TtsVoiceCatalog.byId("aishell3-32")
         assertTrue(m.isReady(movedOn))
         assertTrue(m.isOutdated(movedOn))
         assertTrue(m.isReady(current))
@@ -350,7 +384,7 @@ class TtsModelManagerTest {
     @Test
     fun `a voice that is not downloaded is never outdated`() {
         val m = manager(tmp.newFolder("rev2"))
-        assertFalse(m.isOutdated(TtsVoiceCatalog.byId("aishell3-m")))
+        assertFalse(m.isOutdated(TtsVoiceCatalog.byId("aishell3-32")))
     }
 
     @Test
@@ -358,7 +392,7 @@ class TtsModelManagerTest {
         val filesDir = tmp.newFolder("rev3")
         seedZhDir(filesDir)
         val m = servingManager(filesDir, zhArchiveBytes("new-onnx"))
-        val movedOn = TtsVoiceCatalog.byId("aishell3-f").copy(archiveRevision = 2)
+        val movedOn = TtsVoiceCatalog.byId("aishell3-16").copy(archiveRevision = 2)
 
         val result = m.download(movedOn) { }
 
@@ -374,7 +408,7 @@ class TtsModelManagerTest {
         seedZhDir(filesDir)
         val archive = makeArchive(mapOf("top/tokens.txt" to "new-tokens"))   // incomplete
         val m = servingManager(filesDir, archive)
-        val movedOn = TtsVoiceCatalog.byId("aishell3-f").copy(archiveRevision = 2)
+        val movedOn = TtsVoiceCatalog.byId("aishell3-16").copy(archiveRevision = 2)
 
         val result = m.download(movedOn) { }
 
@@ -393,7 +427,7 @@ class TtsModelManagerTest {
             File(this, "stale.txt").writeText("leftover")
         }
         val m = servingManager(filesDir, zhArchiveBytes("new-onnx"))
-        val movedOn = TtsVoiceCatalog.byId("aishell3-f").copy(archiveRevision = 2)
+        val movedOn = TtsVoiceCatalog.byId("aishell3-16").copy(archiveRevision = 2)
 
         val result = m.download(movedOn) { }
 

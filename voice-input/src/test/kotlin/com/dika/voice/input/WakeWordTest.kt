@@ -14,32 +14,86 @@ class WakeWordTest {
 
     private val cooldown = WakeWordDetector.DEFAULT_COOLDOWN_MS
 
-    @Test fun `a phrase line is the phrase, its tuning and the display form`() {
-        assertEquals("嗨迪卡 :2.0 #0.35 @嗨迪卡", WakeWords.HI_DIKA.keywordLine())
-        assertEquals("小迪 :2.0 #0.35 @小迪", WakeWords.XIAO_DI.keywordLine())
+    @Test fun `a phrase line is the spelled tokens, the tuning and the label`() {
+        assertEquals(
+            listOf("h āi d í k ǎ :2.0 #0.35 @嗨迪卡"),
+            WakeWords.HI_DIKA.keywordLines(),
+        )
+        assertEquals(listOf("x iǎo d í :2.0 #0.35 @小迪"), WakeWords.XIAO_DI.keywordLines())
     }
 
-    @Test fun `explicit tokens win over the phrase, for a syllable-vocabulary model`() {
-        val spelled = WakeWord("xiao-di", "小迪", tokens = listOf("x", "iǎo", "d", "í"))
-        assertEquals("x iǎo d í @小迪", spelled.keywordLine())
+    /** The crash this format exists to prevent: sherpa splits the line on spaces, and text it cannot
+     *  find in tokens.txt is an unknown token, which it answers by ending the process. */
+    @Test fun `a phrase line never carries the written phrase where tokens belong`() {
+        for (word in WakeWords.ALL) {
+            val line = word.keywordLines().single()
+            val tokens = line.substringBefore(" @").substringBefore(" :").split(" ")
+            assertTrue(word.id, tokens.isNotEmpty())
+            assertTrue(word.id, tokens.none { it.any { c -> c in '一'..'龥' } })
+        }
+    }
+
+    @Test fun `a polyphonic name is one line per reading, under one label`() {
+        val word = WakeWord(
+            id = "name-1",
+            display = "单单",
+            sequences = listOf(listOf("d", "ān", "d", "ān"), listOf("sh", "àn", "d", "ān")),
+            score = WakeWords.DEFAULT_SCORE,
+            threshold = WakeWords.DEFAULT_THRESHOLD,
+        )
+        assertEquals(
+            listOf(
+                "d ān d ān :2.0 #0.35 @单单",
+                "sh àn d ān :2.0 #0.35 @单单",
+            ),
+            word.keywordLines(),
+        )
+        assertEquals(word.keywordLines().joinToString("\n", postfix = "\n"), WakeWords.keywordsFile(word))
     }
 
     @Test fun `a phrase without tuning carries no score or threshold item`() {
-        assertEquals("嗨迪卡 @嗨迪卡", WakeWord("x", "嗨迪卡").keywordLine())
+        assertEquals(
+            listOf("h āi @嗨迪卡"),
+            WakeWord("x", "嗨迪卡", sequences = listOf(listOf("h", "āi"))).keywordLines(),
+        )
     }
 
     @Test fun `every offered line is one phrase with no doubled spaces`() {
         for (word in WakeWords.ALL) {
-            val line = word.keywordLine()
+            val line = word.keywordLines().single()
             assertTrue(word.id, word.display.isNotBlank())
+            assertFalse(word.id, word.display.contains(" "))
             assertTrue(word.id, line.endsWith(" @${word.display}"))
             assertFalse(word.id, line.contains("  "))
         }
     }
 
     @Test fun `the keywords file carries only the phrase the driver chose`() {
-        assertEquals("你好迪卡 :2.0 #0.35 @你好迪卡\n", WakeWords.keywordsFile(WakeWords.NI_HAO_DIKA))
-        assertFalse(WakeWords.keywordsFile(WakeWords.HI_DIKA).contains(WakeWords.XIAO_DI.display))
+        val file = WakeWords.keywordsFile(WakeWords.NI_HAO_DIKA)
+        assertEquals("n ǐ h ǎo d í k ǎ :2.0 #0.35 @你好迪卡\n", file)
+        assertFalse(file.contains(WakeWords.XIAO_DI.display))
+    }
+
+    @Test fun `a phrase the model cannot read is refused before the native call`() {
+        val tokens = setOf("h", "āi", "d", "í", "k", "ǎ")
+        assertTrue(WakeWords.spellable(WakeWords.HI_DIKA, tokens))
+        assertFalse("an empty vocabulary means we know nothing", WakeWords.spellable(WakeWords.HI_DIKA, emptySet()))
+        assertFalse(
+            "raw text is not a token sequence",
+            WakeWords.spellable(WakeWord("x", "嗨迪卡", sequences = listOf(listOf("嗨迪卡"))), tokens),
+        )
+        assertFalse(
+            "a phrase with no spelling at all",
+            WakeWords.spellable(WakeWord("x", "嗨迪卡", sequences = emptyList()), tokens),
+        )
+    }
+
+    @Test fun `a name compiled into a phrase keeps a file-safe id`() {
+        val word = WakeWords.forName(WakePhrase("小迪", listOf(listOf("x", "iǎo", "d", "í"))))
+        assertTrue(word.id, word.id.startsWith(WakeWords.NAME_PREFIX))
+        assertEquals("小迪", word.display)
+        assertFalse("an id becomes a file name", word.id.any { !it.isLetterOrDigit() && it != '-' && it != '_' })
+        assertEquals(word.id, WakeWords.forName(WakePhrase("小迪", listOf(listOf("x", "iǎo")))).id)
     }
 
     @Test fun `an unknown id falls back to the default phrase`() {

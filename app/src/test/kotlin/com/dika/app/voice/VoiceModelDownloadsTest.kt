@@ -66,20 +66,20 @@ class VoiceModelDownloadsTest {
     @Test
     fun `downloadTts success marks voice ready and clears its progress`() = runTest {
         val tts = mockk<TtsModelManager>(relaxed = true)
-        val female = TtsVoiceCatalog.byId("aishell3-f")
+        val female = TtsVoiceCatalog.byId("aishell3-16")
         coEvery { tts.download(female, any()) } returns Result.success(Unit)
         every { tts.isReady(female) } returns true
 
         val holder = buildHolder(tts = tts)
         advanceUntilIdle()
 
-        holder.downloadTts("aishell3-f")
+        holder.downloadTts("aishell3-16")
         advanceUntilIdle()
 
         val state = holder.state.value
-        assertTrue("aishell3-f" in state.ttsReady)
-        assertFalse("aishell3-f" in state.ttsProgress)
-        assertFalse("aishell3-f" in state.ttsFailed)
+        assertTrue("aishell3-16" in state.ttsReady)
+        assertFalse("aishell3-16" in state.ttsProgress)
+        assertFalse("aishell3-16" in state.ttsFailed)
     }
 
     @Test
@@ -91,13 +91,13 @@ class VoiceModelDownloadsTest {
         val holder = buildHolder(tts = tts)
         advanceUntilIdle()
 
-        holder.downloadTts("aishell3-m")
+        holder.downloadTts("aishell3-32")
         advanceUntilIdle()
 
         val state = holder.state.value
-        assertTrue("aishell3-m" in state.ttsFailed)
-        assertFalse("aishell3-m" in state.ttsReady)
-        assertFalse("aishell3-m" in state.ttsProgress)
+        assertTrue("aishell3-32" in state.ttsFailed)
+        assertFalse("aishell3-32" in state.ttsReady)
+        assertFalse("aishell3-32" in state.ttsProgress)
     }
 
     @Test
@@ -113,9 +113,9 @@ class VoiceModelDownloadsTest {
         val holder = buildHolder(tts = tts)
         advanceUntilIdle()
 
-        holder.downloadTts("aishell3-m")
+        holder.downloadTts("aishell3-32")
         advanceUntilIdle()
-        holder.downloadTts("aishell3-m")
+        holder.downloadTts("aishell3-32")
         advanceUntilIdle()
 
         gate.complete(Unit)
@@ -127,24 +127,24 @@ class VoiceModelDownloadsTest {
     @Test
     fun `downloadTts marks sibling voice ready when they share a modelDirId`() = runTest {
         val tts = mockk<TtsModelManager>(relaxed = true)
-        val male = TtsVoiceCatalog.byId("aishell3-m")
+        val male = TtsVoiceCatalog.byId("aishell3-32")
         coEvery { tts.download(male, any()) } returns Result.success(Unit)
         every { tts.isReady(male) } returns true
 
         val holder = buildHolder(tts = tts)
         advanceUntilIdle()
 
-        holder.downloadTts("aishell3-m")
+        holder.downloadTts("aishell3-32")
         advanceUntilIdle()
 
-        assertTrue("aishell3-m" in holder.state.value.ttsReady)
-        assertTrue("aishell3-f" in holder.state.value.ttsReady)
+        assertTrue("aishell3-32" in holder.state.value.ttsReady)
+        assertTrue("aishell3-16" in holder.state.value.ttsReady)
     }
 
     @Test
     fun `deleteTts during download cancels it, leaves idle state and deletes model dir once`() = runTest {
         val tts = mockk<TtsModelManager>(relaxed = true)
-        val female = TtsVoiceCatalog.byId("aishell3-f")
+        val female = TtsVoiceCatalog.byId("aishell3-16")
         val gate = CompletableDeferred<Unit>()
         coEvery { tts.download(female, any()) } coAnswers {
             gate.await()
@@ -155,23 +155,23 @@ class VoiceModelDownloadsTest {
         val holder = buildHolder(tts = tts)
         advanceUntilIdle()
 
-        holder.downloadTts("aishell3-f")
+        holder.downloadTts("aishell3-16")
         advanceUntilIdle()
-        assertTrue("aishell3-f" in holder.state.value.ttsProgress)
+        assertTrue("aishell3-16" in holder.state.value.ttsProgress)
 
-        holder.deleteTts("aishell3-f")
+        holder.deleteTts("aishell3-16")
         advanceUntilIdle()
 
-        assertFalse("aishell3-f" in holder.state.value.ttsProgress)
-        assertFalse("aishell3-f" in holder.state.value.ttsReady)
-        assertFalse("aishell3-f" in holder.state.value.ttsFailed)
+        assertFalse("aishell3-16" in holder.state.value.ttsProgress)
+        assertFalse("aishell3-16" in holder.state.value.ttsReady)
+        assertFalse("aishell3-16" in holder.state.value.ttsFailed)
 
         gate.complete(Unit)
         advanceUntilIdle()
 
-        assertFalse("aishell3-f" in holder.state.value.ttsProgress)
-        assertFalse("aishell3-f" in holder.state.value.ttsReady)
-        assertFalse("aishell3-f" in holder.state.value.ttsFailed)
+        assertFalse("aishell3-16" in holder.state.value.ttsProgress)
+        assertFalse("aishell3-16" in holder.state.value.ttsReady)
+        assertFalse("aishell3-16" in holder.state.value.ttsFailed)
         coVerify(exactly = 1) { tts.delete("vits-icefall-zh-aishell3") }
     }
 
@@ -189,14 +189,14 @@ class VoiceModelDownloadsTest {
         val holder = buildHolder(tts = tts)
         advanceUntilIdle()
 
-        holder.downloadTts("aishell3-m")
+        holder.downloadTts("aishell3-32")
         advanceUntilIdle()
 
-        holder.deleteTts("aishell3-m")
+        holder.deleteTts("aishell3-32")
         advanceUntilIdle()
 
         progressSlot.captured(55)
-        assertFalse("aishell3-m" in holder.state.value.ttsProgress)
+        assertFalse("aishell3-32" in holder.state.value.ttsProgress)
 
         gate.complete(Unit)
         advanceUntilIdle()
@@ -215,14 +215,14 @@ class VoiceModelDownloadsTest {
         assertTrue(holder.state.value.ttsReady.isEmpty())
 
         every { senseManager.isReady() } returns true
-        every { tts.isReady(TtsVoiceCatalog.byId("aishell3-f")) } returns true
-        every { tts.isReady(TtsVoiceCatalog.byId("aishell3-m")) } returns true
+        every { tts.isReady(TtsVoiceCatalog.byId("aishell3-16")) } returns true
+        every { tts.isReady(TtsVoiceCatalog.byId("aishell3-32")) } returns true
 
         holder.refresh()
         advanceUntilIdle()
 
         assertEquals(setOf(AsrModelSpec.SENSEVOICE_ZH.id), holder.state.value.asrReady)
-        assertEquals(setOf("aishell3-m", "aishell3-f"), holder.state.value.ttsReady)
+        assertEquals(setOf("aishell3-32", "aishell3-16"), holder.state.value.ttsReady)
     }
 
     @Test
@@ -243,14 +243,14 @@ class VoiceModelDownloadsTest {
 
         val holder = buildSenseHolder(tts = tts, senseManager = senseManager)
         advanceUntilIdle()
-        holder.downloadTts("aishell3-m")
+        holder.downloadTts("aishell3-32")
         holder.downloadAsr(AsrModelSpec.SENSEVOICE_ZH)
         advanceUntilIdle()
 
         holder.refresh()
         advanceUntilIdle()
 
-        assertTrue("aishell3-m" in holder.state.value.ttsProgress)
+        assertTrue("aishell3-32" in holder.state.value.ttsProgress)
         assertTrue((holder.state.value.asrProgress[AsrModelSpec.SENSEVOICE_ZH.id] ?: -1) >= 0)
         gate.complete(Unit)
         advanceUntilIdle()
@@ -433,8 +433,8 @@ class VoiceModelDownloadsTest {
     @Test
     fun `F1 downloadTts for sibling voices sharing modelDirId calls manager once and tracks both`() = runTest {
         val tts = mockk<TtsModelManager>(relaxed = true)
-        val male = TtsVoiceCatalog.byId("aishell3-m")
-        val female = TtsVoiceCatalog.byId("aishell3-f")
+        val male = TtsVoiceCatalog.byId("aishell3-32")
+        val female = TtsVoiceCatalog.byId("aishell3-16")
         val gate = CompletableDeferred<Unit>()
         every { tts.isReady(any()) } returns false
         coEvery { tts.download(any(), any()) } coAnswers {
@@ -445,23 +445,23 @@ class VoiceModelDownloadsTest {
         val holder = buildHolder(tts = tts)
         advanceUntilIdle()
 
-        holder.downloadTts("aishell3-m")
-        holder.downloadTts("aishell3-f")
+        holder.downloadTts("aishell3-32")
+        holder.downloadTts("aishell3-16")
         advanceUntilIdle()
 
         coVerify(exactly = 1) { tts.download(any(), any()) }
-        assertTrue("aishell3-m" in holder.state.value.ttsProgress)
-        assertTrue("aishell3-f" in holder.state.value.ttsProgress)
+        assertTrue("aishell3-32" in holder.state.value.ttsProgress)
+        assertTrue("aishell3-16" in holder.state.value.ttsProgress)
 
         every { tts.isReady(male) } returns true
         every { tts.isReady(female) } returns true
         gate.complete(Unit)
         advanceUntilIdle()
 
-        assertTrue("aishell3-m" in holder.state.value.ttsReady)
-        assertTrue("aishell3-f" in holder.state.value.ttsReady)
-        assertFalse("aishell3-m" in holder.state.value.ttsProgress)
-        assertFalse("aishell3-f" in holder.state.value.ttsProgress)
+        assertTrue("aishell3-32" in holder.state.value.ttsReady)
+        assertTrue("aishell3-16" in holder.state.value.ttsReady)
+        assertFalse("aishell3-32" in holder.state.value.ttsProgress)
+        assertFalse("aishell3-16" in holder.state.value.ttsProgress)
     }
 
     @Test
@@ -483,33 +483,37 @@ class VoiceModelDownloadsTest {
         val holder = buildHolder(tts = tts)
         advanceUntilIdle()
 
-        holder.downloadTts("aishell3-m")
+        holder.downloadTts("aishell3-32")
         advanceUntilIdle()
 
-        holder.deleteTts("aishell3-f")
+        holder.deleteTts("aishell3-16")
         advanceUntilIdle()
 
         assertTrue("Shared download should be cancelled when deleting sibling", cancelled.get())
-        assertFalse("aishell3-m" in holder.state.value.ttsProgress)
-        assertFalse("aishell3-f" in holder.state.value.ttsProgress)
-        assertFalse("aishell3-m" in holder.state.value.ttsReady)
-        assertFalse("aishell3-f" in holder.state.value.ttsReady)
+        assertFalse("aishell3-32" in holder.state.value.ttsProgress)
+        assertFalse("aishell3-16" in holder.state.value.ttsProgress)
+        assertFalse("aishell3-32" in holder.state.value.ttsReady)
+        assertFalse("aishell3-16" in holder.state.value.ttsReady)
     }
 
-    /** One voice is on disk in an old archive revision; nothing else is downloaded. */
+    /** One voice is on disk in an old archive revision; nothing else is downloaded. The update runs once
+     *  per modelDirId, on the voice that leads the catalog for that directory -- not on every speaker
+     *  that shares the archive. */
     private fun outdatedVoiceManager(): TtsModelManager = mockk<TtsModelManager>(relaxed = true).also { tts ->
-        val outdated = TtsVoiceCatalog.byId("aishell3-m")
+        val outdated = TtsVoiceCatalog.ALL.first()
         every { tts.isReady(any()) } returns false
         every { tts.isOutdated(any()) } returns false
         every { tts.isReady(outdated) } returns true
         every { tts.isOutdated(outdated) } returns true
     }
 
-    // The old voice keeps speaking while its new archive downloads: it stays ready the whole time.
+    // The old voice keeps speaking while its new archive downloads: it stays ready the whole time, and so
+    // does every other speaker of the same directory, since they share the download.
     @Test
     fun `updateOutdatedTts downloads an outdated archive once and keeps the voice ready meanwhile`() = runTest {
         val tts = outdatedVoiceManager()
-        val outdated = TtsVoiceCatalog.byId("aishell3-m")
+        val outdated = TtsVoiceCatalog.ALL.first()
+        val sibling = TtsVoiceCatalog.byId("aishell3-32").id
         val gate = CompletableDeferred<Result<Unit>>()
         coEvery { tts.download(outdated, any()) } coAnswers { gate.await() }
 
@@ -520,8 +524,8 @@ class VoiceModelDownloadsTest {
         holder.updateOutdatedTts()   // a second session start while the first update still runs
         advanceUntilIdle()
 
-        assertTrue("aishell3-m" in holder.state.value.ttsReady)
-        assertTrue("aishell3-m" in holder.state.value.ttsProgress)
+        assertTrue(outdated.id in holder.state.value.ttsReady)
+        assertTrue(outdated.id in holder.state.value.ttsProgress)
 
         gate.complete(Result.success(Unit))
         advanceUntilIdle()
@@ -529,9 +533,10 @@ class VoiceModelDownloadsTest {
         coVerify(exactly = 1) { tts.download(outdated, any()) }
         coVerify(exactly = 1) { tts.download(any(), any()) }
         val state = holder.state.value
-        assertTrue("aishell3-m" in state.ttsReady)
-        assertFalse("aishell3-m" in state.ttsProgress)
-        assertFalse("aishell3-m" in state.ttsFailed)
+        assertTrue(outdated.id in state.ttsReady)
+        assertTrue(sibling in state.ttsReady)
+        assertFalse(outdated.id in state.ttsProgress)
+        assertFalse(outdated.id in state.ttsFailed)
     }
 
     // No network at session start must not paint a working voice red: it still speaks, and the
@@ -539,7 +544,7 @@ class VoiceModelDownloadsTest {
     @Test
     fun `failed update leaves the voice ready and not failed`() = runTest {
         val tts = outdatedVoiceManager()
-        val outdated = TtsVoiceCatalog.byId("aishell3-m")
+        val outdated = TtsVoiceCatalog.ALL.first()
         coEvery { tts.download(outdated, any()) } returns Result.failure(RuntimeException("offline"))
 
         val holder = buildHolder(tts = tts)
@@ -549,9 +554,9 @@ class VoiceModelDownloadsTest {
         advanceUntilIdle()
 
         val state = holder.state.value
-        assertTrue("aishell3-m" in state.ttsReady)
-        assertFalse("aishell3-m" in state.ttsFailed)
-        assertFalse("aishell3-m" in state.ttsProgress)
+        assertTrue(outdated.id in state.ttsReady)
+        assertFalse(outdated.id in state.ttsFailed)
+        assertFalse(outdated.id in state.ttsProgress)
 
         holder.updateOutdatedTts()
         advanceUntilIdle()
@@ -563,7 +568,7 @@ class VoiceModelDownloadsTest {
         val tts = mockk<TtsModelManager>(relaxed = true)
         every { tts.isOutdated(any()) } returns false
         every { tts.isReady(any()) } returns false
-        every { tts.isReady(TtsVoiceCatalog.byId("aishell3-m")) } returns true
+        every { tts.isReady(TtsVoiceCatalog.byId("aishell3-32")) } returns true
 
         val holder = buildHolder(tts = tts)
         advanceUntilIdle()

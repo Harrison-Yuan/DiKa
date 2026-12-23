@@ -2,6 +2,8 @@ package com.dika.app.ui.settings
 
 import com.dika.app.car.AppCarProfileSource
 import com.dika.voice.core.VoiceSettingsKeys
+import com.dika.voice.input.WakeLexicon
+import com.dika.voice.input.WakePhraseError
 
 import com.dika.voice.session.VoiceJournal
 import com.dika.voice.session.VoiceJournalEntry
@@ -435,6 +437,14 @@ class SettingsViewModelTest {
             windowMethod = windowMethodChannel,
             carProfile = carProfileSource,
             voiceSettings = com.dika.app.data.settings.voiceSettingsRepositoryOf(ctx),
+            wakeLexicon = WakeLexicon.of(
+                han = mapOf(
+                    "小" to listOf(listOf("x", "iǎo")),
+                    "迪" to listOf(listOf("d", "í")),
+                    "卡" to listOf(listOf("k", "ǎ")),
+                ),
+                latin = mapOf("nova" to listOf(listOf("N", "OW1", "V", "AH0"))),
+            ),
         )
     }
 
@@ -844,6 +854,44 @@ class SettingsViewModelTest {
         assertEquals(321, state.voiceKeycode)
     }
 
+    /** 改名即改唤醒词：输入框下面那行话要在打字的同时跟上。 */
+    @Test fun `typing a name the tables can spell moves the wake word to it`() = runTest {
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setAgentName("小迪")
+
+        val state = vm.uiState.value
+        assertTrue(state.wakeWordFollowsName)
+        assertEquals("小迪", state.wakePhrase)
+        assertNull(state.wakePhraseIssue)
+    }
+
+    @Test fun `a name in a script the build cannot read keeps the preset and says why`() = runTest {
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setAgentName("Лео")
+
+        val state = vm.uiState.value
+        assertEquals(com.dika.voice.input.WakeWords.DEFAULT.display, state.wakePhrase)
+        assertEquals(WakePhraseError.UNSPELLABLE, state.wakePhraseIssue)
+        assertTrue(state.wakePhraseUnknown.isNotEmpty())
+    }
+
+    @Test fun `choosing a preset hands the wake word back from the name`() = runTest {
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.setAgentName("小迪")
+
+        vm.setWakeWord(com.dika.voice.input.WakeWords.XIAO_DI.id)
+
+        val state = vm.uiState.value
+        assertFalse(state.wakeWordFollowsName)
+        assertEquals("小迪", state.wakePhrase)
+        assertNull(state.wakePhraseIssue)
+    }
+
     // «Прослушать» on MiniMax without its own key: MiniMax cannot be selected, so the source stays
     // offline and nothing plays.
     @Test fun `listening to minimax without its key neither selects it nor plays anything`() = runTest {
@@ -938,7 +986,7 @@ class SettingsViewModelTest {
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals("aishell3-m", vm.uiState.value.ttsVoice)
+        assertEquals("aishell3-1", vm.uiState.value.ttsVoice)
     }
 
     @Test fun `setAgentName and setAgentPersona mirror to voice prefs`() = runTest {
@@ -961,7 +1009,7 @@ class SettingsViewModelTest {
         voicePrefs().edit().clear().putString(VoiceLanguage.PREF_KEY, "zh").commit()
         val mb = 1024L * 1024L
         val tts = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
-        val voice = com.dika.voice.tts.TtsVoiceCatalog.byId("aishell3-m")
+        val voice = com.dika.voice.tts.TtsVoiceCatalog.byId("aishell3-32")
         coEvery { tts.download(voice, any()) } returns Result.success(Unit)
         every { tts.isReady(voice) } returns true
         val gigaAm = mockk<com.dika.voice.asr.AsrModelManager>(relaxed = true)
@@ -976,12 +1024,12 @@ class SettingsViewModelTest {
         val vm = buildViewModel(ttsModelManager = tts, gigaAmModelManager = gigaAm)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.downloadTtsVoice("aishell3-m")
+        vm.downloadTtsVoice("aishell3-32")
         vm.downloadLanguageAsrModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
         val specId = com.dika.voice.asr.AsrModelSpec.PARAFORMER_ZH_SMALL.id
-        assertTrue("aishell3-m" in vm.uiState.value.ttsReadyVoices)
+        assertTrue("aishell3-32" in vm.uiState.value.ttsReadyVoices)
         assertTrue(specId in vm.uiState.value.asrDownloadFailed)
         assertEquals(SpaceShortfall(requiredMb = 300, availableMb = 100), vm.uiState.value.asrSpaceShortfall[specId])
     }
@@ -1054,9 +1102,9 @@ class SettingsViewModelTest {
         var ready = false
         val tts = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
         every { tts.isReady(any()) } answers {
-            ready && firstArg<com.dika.voice.tts.TtsVoice>().id == "aishell3-m"
+            ready && firstArg<com.dika.voice.tts.TtsVoice>().id == "aishell3-32"
         }
-        coEvery { tts.download(com.dika.voice.tts.TtsVoiceCatalog.byId("aishell3-m"), any()) } coAnswers {
+        coEvery { tts.download(com.dika.voice.tts.TtsVoiceCatalog.byId("aishell3-32"), any()) } coAnswers {
             gate.await()
             ready = true
             Result.success(Unit)
@@ -1066,22 +1114,22 @@ class SettingsViewModelTest {
         val vm1 = buildViewModel(voiceModelDownloads = holder)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm1.downloadTtsVoice("aishell3-m")
+        vm1.downloadTtsVoice("aishell3-32")
         testDispatcher.scheduler.advanceUntilIdle()
 
         val vm2 = buildViewModel(voiceModelDownloads = holder)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertTrue("aishell3-m" in vm2.uiState.value.ttsDownloadProgress)
+        assertTrue("aishell3-32" in vm2.uiState.value.ttsDownloadProgress)
 
-        vm2.downloadTtsVoice("aishell3-m")
+        vm2.downloadTtsVoice("aishell3-32")
         testDispatcher.scheduler.advanceUntilIdle()
 
         gate.complete(Unit)
         testDispatcher.scheduler.advanceUntilIdle()
 
         coVerify(exactly = 1) { tts.download(any(), any()) }
-        assertTrue("aishell3-m" in vm2.uiState.value.ttsReadyVoices)
+        assertTrue("aishell3-32" in vm2.uiState.value.ttsReadyVoices)
     }
 
     @Test fun `opening settings re-reads the disk, so a model removed elsewhere shows as not ready`() = runTest {
@@ -1108,15 +1156,15 @@ class SettingsViewModelTest {
         val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
         val vm = buildViewModel(ttsEngine = ttsEngine)
         testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals("aishell3-m", vm.uiState.value.ttsVoice) // default voice, male
+        assertEquals("aishell3-1", vm.uiState.value.ttsVoice) // default voice, female
 
-        vm.setAgentGender("f")
+        vm.setAgentGender("m")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals("f", vm.uiState.value.agentGender)
-        assertEquals("aishell3-f", vm.uiState.value.ttsVoice)
+        assertEquals("m", vm.uiState.value.agentGender)
+        assertEquals("aishell3-32", vm.uiState.value.ttsVoice)
         val ctx: Context = ApplicationProvider.getApplicationContext()
-        assertEquals("f", ctx.getSharedPreferences("voice", Context.MODE_PRIVATE).getString("agent_gender", null))
+        assertEquals("m", ctx.getSharedPreferences("voice", Context.MODE_PRIVATE).getString("agent_gender", null))
     }
 
     @Test fun `setAgentGender is a no-op on the voice when it already matches`() = runTest {
@@ -1125,10 +1173,10 @@ class SettingsViewModelTest {
         val vm = buildViewModel(ttsEngine = ttsEngine)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.setAgentGender("m") // already male (default voice is aishell3-m)
+        vm.setAgentGender("f") // already female (the default voice is aishell3-1)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals("aishell3-m", vm.uiState.value.ttsVoice)
+        assertEquals("aishell3-1", vm.uiState.value.ttsVoice)
         verify(exactly = 0) { ttsEngine.reload() }
     }
 
@@ -2062,7 +2110,7 @@ class SettingsViewModelTest {
         val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
         prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
         val ttsModelManager = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
-        every { ttsModelManager.isReady(com.dika.voice.tts.TtsVoiceCatalog.byId("aishell3-f")) } returns true
+        every { ttsModelManager.isReady(com.dika.voice.tts.TtsVoiceCatalog.byId("aishell3-16")) } returns true
         val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
         val voiceSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
 
@@ -2073,14 +2121,14 @@ class SettingsViewModelTest {
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.listenOfflineVoice("aishell3-f")
+        vm.listenOfflineVoice("aishell3-16")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals("aishell3-f", prefs.getString("tts_voice", null))
+        assertEquals("aishell3-16", prefs.getString("tts_voice", null))
         assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
-        assertEquals("aishell3-f", vm.uiState.value.ttsVoice)
+        assertEquals("aishell3-16", vm.uiState.value.ttsVoice)
         assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
-        verify(exactly = 1) { voiceSamples.play(TtsRouter.OFFLINE, "aishell3-f", VoiceLanguage.ZH) }
+        verify(exactly = 1) { voiceSamples.play(TtsRouter.OFFLINE, "aishell3-16", VoiceLanguage.ZH) }
         verify(exactly = 0) { ttsEngine.speakOffline(any()) }
     }
 
@@ -2091,7 +2139,7 @@ class SettingsViewModelTest {
         val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
         prefs.edit().clear()
             .putString(VoiceLanguage.PREF_KEY, "ru")
-            .putString("tts_voice", "aishell3-m")
+            .putString("tts_voice", "aishell3-32")
             .putString("tts_source", OnlineVoiceCatalog.MINIMAX)
             .commit()
         val ttsModelManager = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
@@ -2105,13 +2153,13 @@ class SettingsViewModelTest {
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.listenOfflineVoice("aishell3-f")
+        vm.listenOfflineVoice("aishell3-16")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        verify(exactly = 1) { voiceSamples.play(TtsRouter.OFFLINE, "aishell3-f", VoiceLanguage.ZH) }
-        assertEquals("aishell3-m", prefs.getString("tts_voice", null))
+        verify(exactly = 1) { voiceSamples.play(TtsRouter.OFFLINE, "aishell3-16", VoiceLanguage.ZH) }
+        assertEquals("aishell3-32", prefs.getString("tts_voice", null))
         assertEquals(OnlineVoiceCatalog.MINIMAX, prefs.getString("tts_source", null))
-        assertEquals("aishell3-m", vm.uiState.value.ttsVoice)
+        assertEquals("aishell3-32", vm.uiState.value.ttsVoice)
         assertEquals(OnlineVoiceCatalog.MINIMAX, vm.uiState.value.ttsSource)
         coVerify(exactly = 0) { ttsModelManager.download(any(), any()) }
         verify(exactly = 0) { ttsEngine.speakOffline(any()) }
@@ -2199,11 +2247,11 @@ class SettingsViewModelTest {
         prefs.edit().clear()
             .putString(VoiceLanguage.PREF_KEY, "ru")
             .putString("agent_gender", "m")
-            .putString("tts_voice", "aishell3-m")
+            .putString("tts_voice", "aishell3-32")
             .putString("tts_source", TtsRouter.OFFLINE)
             .commit()
         val ttsModelManager = mockk<com.dika.voice.tts.TtsModelManager>(relaxed = true)
-        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("aishell3-m")) } returns true
+        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("aishell3-32")) } returns true
 
         val vm = buildViewModel(ttsModelManager = ttsModelManager)
         testDispatcher.scheduler.advanceUntilIdle()
@@ -2211,7 +2259,7 @@ class SettingsViewModelTest {
         vm.setVoiceLanguage("en")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals("aishell3-m", vm.uiState.value.ttsVoice)
+        assertEquals("aishell3-32", vm.uiState.value.ttsVoice)
         assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
         assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
     }
@@ -2255,7 +2303,7 @@ class SettingsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(beforeOtherPrefs, prefs.all.filterKeys { it != VoiceLanguage.PREF_KEY })
-        assertEquals("aishell3-m", vm.uiState.value.ttsVoice)
+        assertEquals("aishell3-1", vm.uiState.value.ttsVoice)
         assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
         verify(exactly = 0) { ttsEngine.reload() }
     }
@@ -2266,7 +2314,7 @@ class SettingsViewModelTest {
         prefs.edit().clear()
             .putString(VoiceLanguage.PREF_KEY, "en")
             .putString("agent_gender", "m")
-            .putString("tts_voice", "mark")
+            .putString("tts_voice", "aishell3-32")
             .commit()
 
         val vm = buildViewModel()
@@ -2276,8 +2324,8 @@ class SettingsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals("f", vm.uiState.value.agentGender)
-        assertEquals("aishell3-f", vm.uiState.value.ttsVoice)
-        assertEquals("aishell3-f", prefs.getString("tts_voice", null))
+        assertEquals("aishell3-1", vm.uiState.value.ttsVoice)
+        assertEquals("aishell3-1", prefs.getString("tts_voice", null))
     }
 
     @Test
@@ -2288,17 +2336,17 @@ class SettingsViewModelTest {
         val deSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
         val deVm = buildViewModel(voiceSamples = deSamples)
         testDispatcher.scheduler.advanceUntilIdle()
-        deVm.listenOfflineVoice("aishell3-m")
+        deVm.listenOfflineVoice("aishell3-32")
         testDispatcher.scheduler.advanceUntilIdle()
-        verify(exactly = 1) { deSamples.play(TtsRouter.OFFLINE, "aishell3-m", VoiceLanguage.ZH) }
+        verify(exactly = 1) { deSamples.play(TtsRouter.OFFLINE, "aishell3-32", VoiceLanguage.ZH) }
 
         prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
         val ruSamples = mockk<com.dika.app.voice.VoiceSamples>(relaxed = true)
         val ruVm = buildViewModel(voiceSamples = ruSamples)
         testDispatcher.scheduler.advanceUntilIdle()
-        ruVm.listenOfflineVoice("aishell3-f")
+        ruVm.listenOfflineVoice("aishell3-16")
         testDispatcher.scheduler.advanceUntilIdle()
-        verify(exactly = 1) { ruSamples.play(TtsRouter.OFFLINE, "aishell3-f", VoiceLanguage.ZH) }
+        verify(exactly = 1) { ruSamples.play(TtsRouter.OFFLINE, "aishell3-16", VoiceLanguage.ZH) }
     }
 
     @Test
@@ -2394,7 +2442,7 @@ class SettingsViewModelTest {
         prefs.edit().clear()
             .putString(VoiceLanguage.PREF_KEY, "ru")
             .putString("agent_gender", "m")
-            .putString("tts_voice", "aishell3-m")
+            .putString("tts_voice", "aishell3-32")
             .putString("tts_source", TtsRouter.OFFLINE)
             .commit()
 

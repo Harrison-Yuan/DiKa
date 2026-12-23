@@ -20,8 +20,8 @@ class LanguageNeedsTest {
         vadReady: Boolean = true,
         llmConfigured: Boolean = true,
         ttsSource: String = TtsRouter.OFFLINE,
-        ttsVoice: String = "aishell3-m",
-        ttsReady: Set<String> = setOf("aishell3-m"),
+        ttsVoice: String = "aishell3-32",
+        ttsReady: Set<String> = setOf("aishell3-32"),
     ): List<LanguageNeed> = languageNeeds(
         language = language,
         llmConfigured = llmConfigured,

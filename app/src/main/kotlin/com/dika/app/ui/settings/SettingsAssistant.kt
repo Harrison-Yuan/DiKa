@@ -512,8 +512,11 @@ private fun AssistantSummaryTiles(
     } else {
         when (state.ttsSource) {
             OnlineVoiceCatalog.MINIMAX -> "MiniMax" to stringResource(R.string.settings_assistant_voice_online_sub)
-            else -> stringResource(TtsVoiceCatalog.byId(state.ttsVoice).labelRes) to
-                stringResource(R.string.settings_assistant_voice_offline_sub)
+            else -> {
+                val offlineVoice = TtsVoiceCatalog.byId(state.ttsVoice)
+                stringResource(offlineVoice.labelRes, offlineVoice.speakerId) to
+                    stringResource(R.string.settings_assistant_voice_offline_sub)
+            }
         }
     }
 
@@ -668,6 +671,8 @@ private fun AssistantPersonaAndMemory(state: SettingsUiState, viewModel: Setting
                 keyboardType = KeyboardType.Text,
             )
             SettingHint(stringResource(R.string.settings_agent_name_hint))
+            // 改名就是改唤醒词，所以这个输入框要说清楚当前生效的词，以及名字为什么没被采用。
+            if (state.wakeWordModelReady) WakePhraseNote(state)
             SettingDivider()
             LaunchedEffect(Unit) { viewModel.refreshVoicePersonaState() }
             val visiblePersonas = com.dika.app.voice.SeasonalPersonaUnlock.visiblePersonas(

@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.dika.voice.input.WakeLexicon
 import com.dika.voice.input.WakeWords
 import com.dika.voice.input.WakeWordDetector
 
@@ -15,11 +16,33 @@ import com.dika.voice.input.WakeWordDetector
  */
 class WakeWordRuntimeTest {
 
+    /** The same tables the app ships, small enough to read in one screen: what a name may become. */
+    private val lexicon = WakeLexicon.of(
+        han = mapOf(
+            "小" to listOf(listOf("x", "iǎo")),
+            "迪" to listOf(listOf("d", "í")),
+            "嗨" to listOf(listOf("h", "āi")),
+            "你" to listOf(listOf("n", "ǐ")),
+            "好" to listOf(listOf("h", "ǎo")),
+            "卡" to listOf(listOf("k", "ǎ")),
+        ),
+        latin = mapOf("nova" to listOf(listOf("N", "OW1", "V", "AH0"))),
+    )
+
     @Test fun `every gate keeps its own reason, in the order the driver would notice them`() {
         assertEquals(WakeWordRuntime.REASON_OFF, WakeWordRuntime.haltReason(false, true, true, true))
         assertEquals(WakeWordRuntime.REASON_VOICE_OFF, WakeWordRuntime.haltReason(true, false, true, true))
         assertEquals(WakeWordRuntime.REASON_MODEL, WakeWordRuntime.haltReason(true, true, false, true))
         assertEquals(WakeWordRuntime.REASON_IGNITION, WakeWordRuntime.haltReason(true, true, true, false))
+        // The crash gate: a phrase the model cannot read never reaches the spotter, which would exit().
+        assertEquals(
+            WakeWordRuntime.REASON_PHRASE,
+            WakeWordRuntime.haltReason(true, true, true, true, WakeGates(spelled = false)),
+        )
+        assertEquals(
+            WakeWordRuntime.REASON_SPOTTER_TRIPPED,
+            WakeWordRuntime.haltReason(true, true, true, true, WakeGates(spotterTripped = true)),
+        )
         assertNull(WakeWordRuntime.haltReason(true, true, true, true))
     }
 
@@ -32,11 +55,45 @@ class WakeWordRuntimeTest {
     }
 
     @Test fun `an absent or unknown phrase id falls back to the default, never to no phrase`() {
-        assertEquals(WakeWords.DEFAULT, WakeWordRuntime.wakeWord(VoiceConfig()))
-        assertEquals(WakeWords.DEFAULT, WakeWordRuntime.wakeWord(VoiceConfig(wakeWordId = "not-a-phrase")))
+        assertEquals(WakeWords.DEFAULT, WakeWordRuntime.wakeWord(VoiceConfig(), lexicon))
+        assertEquals(WakeWords.DEFAULT, WakeWordRuntime.wakeWord(VoiceConfig(wakeWordId = "not-a-phrase"), lexicon))
         assertEquals(
             WakeWords.XIAO_DI,
-            WakeWordRuntime.wakeWord(VoiceConfig(wakeWordId = WakeWords.XIAO_DI.id)),
+            WakeWordRuntime.wakeWord(VoiceConfig(wakeWordId = WakeWords.XIAO_DI.id, wakeWordFollowsName = false), lexicon),
+        )
+    }
+
+    /** 改名即改唤醒词：跟随开着、名字能拼读时，生效的就是名字本身。 */
+    @Test fun `a name the tables can spell becomes the wake word`() {
+        val word = WakeWordRuntime.wakeWord(VoiceConfig(agentName = "小迪"), lexicon)
+        assertEquals("小迪", word.display)
+        assertEquals(listOf(listOf("x", "iǎo", "d", "í")), word.sequences)
+        assertTrue(word.id.startsWith(WakeWords.NAME_PREFIX))
+    }
+
+    @Test fun `a name that cannot be spelled falls back to the chosen preset`() {
+        assertEquals(
+            WakeWords.NI_HAO_DIKA,
+            WakeWordRuntime.wakeWord(
+                VoiceConfig(
+                    agentName = "Лео",
+                    wakeWordId = WakeWords.NI_HAO_DIKA.id,
+                    wakeWordEnabled = true,
+                ),
+                lexicon,
+            ),
+        )
+        // No name typed yet: the preset the driver has (default 嗨迪卡) still wakes the car.
+        assertEquals(WakeWords.DEFAULT, WakeWordRuntime.wakeWord(VoiceConfig(agentName = "  "), lexicon))
+    }
+
+    @Test fun `switching follow off hands the phrase back to the presets`() {
+        assertEquals(
+            WakeWords.XIAO_DI,
+            WakeWordRuntime.wakeWord(
+                VoiceConfig(agentName = "小迪", wakeWordId = WakeWords.XIAO_DI.id, wakeWordFollowsName = false),
+                lexicon,
+            ),
         )
     }
 

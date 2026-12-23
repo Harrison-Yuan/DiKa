@@ -48,11 +48,12 @@ class VoiceSettingsTest {
         assertNull(config.offlineVoiceId)
         assertEquals("offline", config.onlineVoiceSource)
         assertEquals(1.0f, config.speechRate)
-        assertEquals(33, config.liveliness)
+        assertEquals(50, config.liveliness)
         assertEquals(0, config.voiceKeycode)
         assertEquals("", config.voiceCompanionsCsv)
         assertFalse(config.wakeWordEnabled)
         assertNull(config.wakeWordId)
+        assertTrue("改名即改唤醒词是默认行为", config.wakeWordFollowsName)
         assertFalse(config.nativeAssistantDisabled)
     }
 
@@ -81,14 +82,14 @@ class VoiceSettingsTest {
         settings.setAgentName("小迪")
         settings.setPersonaId("navigator")
         settings.setGender(VoiceGender.FEMALE)
-        settings.setOfflineVoiceId("aishell3-f")
+        settings.setOfflineVoiceId("aishell3-16")
         settings.setTtsSource("minimax")
         settings.setSpeechRate(1.25f)
         settings.setLiveliness(80)
         settings.setVoiceKeycode(320)
         settings.setVoiceCompanionsCsv("321,322")
         settings.setWakeWordEnabled(true)
-        settings.setWakeWordId("xiao_di")
+        settings.setWakeWordPreset("xiao_di")
         settings.setNativeAssistantDisabled(true)
 
         val config = settings.read()
@@ -99,7 +100,7 @@ class VoiceSettingsTest {
         assertEquals("小迪", config.agentName)
         assertEquals("navigator", config.personaId)
         assertEquals(VoiceGender.FEMALE, config.gender)
-        assertEquals("aishell3-f", config.offlineVoiceId)
+        assertEquals("aishell3-16", config.offlineVoiceId)
         assertEquals("minimax", config.onlineVoiceSource)
         assertEquals(1.25f, config.speechRate)
         assertEquals(80, config.liveliness)
@@ -107,7 +108,22 @@ class VoiceSettingsTest {
         assertEquals("321,322", config.voiceCompanionsCsv)
         assertTrue(config.wakeWordEnabled)
         assertEquals("xiao_di", config.wakeWordId)
+        assertFalse("选了预设词就不再跟随名字", config.wakeWordFollowsName)
         assertTrue(config.nativeAssistantDisabled)
+    }
+
+    @Test
+    fun `choosing a preset turns name-following off, and the switch turns it back on`() {
+        val store = FakeStore()
+        val settings = VoiceSettings(store)
+
+        settings.setWakeWordPreset("xiao-di")
+        assertFalse(settings.read().wakeWordFollowsName)
+
+        settings.setWakeWordFollowsName(true)
+        assertTrue(settings.read().wakeWordFollowsName)
+        // 跟随打开不改预设 id：名字拼不出来时回退的还是他上次点的那条。
+        assertEquals("xiao-di", settings.read().wakeWordId)
     }
 
     @Test

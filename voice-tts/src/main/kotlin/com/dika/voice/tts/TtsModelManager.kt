@@ -39,13 +39,34 @@ class TtsModelManager(
     fun onnxFile(modelDirId: String): File? =
         baseDir(modelDirId).listFiles()?.firstOrNull { it.isFile && it.name.endsWith(".onnx") && !it.name.startsWith("._") }
 
-    /** Absolute comma-separated rule FST list for [OfflineTtsConfig.ruleFsts]. */
+    /**
+     * Absolute comma-separated rule FST list for [OfflineTtsConfig.ruleFsts].
+     *
+     * Filtered by what is actually on disk, and in a fixed order: an FST path that does not exist is not
+     * a warning in sherpa-onnx but a failed frontend, and a frontend its C++ code rejects text with is an
+     * `exit(-1)` — the process dies with no Java throwable (see [SherpaTtsEngine.createTts]).
+     */
     fun ruleFsts(voice: TtsVoice): String =
-        RULE_FST_FILES.joinToString(",") { File(baseDir(voice.modelDirId), it).absolutePath }
+        RULE_FST_FILES.map { File(baseDir(voice.modelDirId), it) }
+            .filter { it.isFile }
+            .joinToString(",") { it.absolutePath }
 
     /** The character-to-pinyin lexicon the Chinese VITS engine phonemizes with. */
     fun lexiconPath(voice: TtsVoice): String =
         File(baseDir(voice.modelDirId), LEXICON_FILE).absolutePath
+
+    /**
+     * The jieba word dictionary, as a path — or "" when the archive has none.
+     *
+     * This is the difference between reading a sentence and reading a string of characters: Chinese VITS
+     * models get their tone sandhi (一/不 变调, 三声连读) and their pause placement from a SEGMENTED
+     * sentence, and segmentation needs this directory. Pointing the engine at a directory the archive
+     * does not ship is an error, so an absent one is reported as empty rather than guessed.
+     */
+    fun dictDir(voice: TtsVoice): String {
+        val dir = File(baseDir(voice.modelDirId), DICT_DIR)
+        return if (dir.isDirectory) dir.absolutePath else ""
+    }
 
     fun isReady(voice: TtsVoice): Boolean = hasVoiceLayout(baseDir(voice.modelDirId))
 
@@ -194,6 +215,8 @@ class TtsModelManager(
         internal const val LEXICON_FILE = "lexicon.txt"
         internal val LEXICON_FILES = listOf("tokens.txt", LEXICON_FILE)
         internal val RULE_FST_FILES = listOf("phone.fst", "date.fst", "number.fst")
+        /** jieba's word dictionary, shipped by the Chinese archives that need segmentation. */
+        internal const val DICT_DIR = "dict"
 
         /** Which files a downloaded archive must contain to load: a model .onnx, the lexicon,
          *  and the rule FSTs (without them "22 度" is not read as 二十二度). */

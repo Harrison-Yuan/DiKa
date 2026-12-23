@@ -61,6 +61,7 @@ import com.dika.voice.asr.AsrModelSpec
 import com.dika.voice.asr.AsrModelManager
 import com.dika.voice.core.VoiceLanguage
 import com.dika.voice.input.WakeWords
+import com.dika.voice.input.WakePhraseError
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -859,6 +860,16 @@ private fun WakeWordCard(state: SettingsUiState, viewModel: SettingsViewModel) {
                     fontSize = 13.sp,
                     modifier = Modifier.padding(top = 4.dp),
                 )
+                SettingToggleRow(
+                    title = stringResource(R.string.settings_voice_wake_word_follow_label),
+                    traceId = "voice_wake_follow_name",
+                    description = stringResource(R.string.settings_voice_wake_word_follow_description),
+                    checked = state.wakeWordFollowsName,
+                    onCheckedChange = { viewModel.setWakeWordFollowsName(it) },
+                )
+                // The one line that tells him what to shout: the name when it compiled, the preset and
+                // the reason when it did not. Without it "I renamed it and it never woke" is unsolvable.
+                WakePhraseNote(state)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     WakeWords.ALL.forEach { word ->
                         val selected = word.id == (state.wakeWordId.ifEmpty { WakeWords.DEFAULT.id })
@@ -874,6 +885,33 @@ private fun WakeWordCard(state: SettingsUiState, viewModel: SettingsViewModel) {
             }
         }
     }
+}
+
+/**
+ * One line: what actually wakes DiKa now, and when the agent's name could not be used, why not. Shared by
+ * the wake-word card and the name field, because the driver meets this fact from either end and it must
+ * read the same both times.
+ */
+@Composable
+internal fun WakePhraseNote(state: SettingsUiState) {
+    SettingHint(
+        when (state.wakePhraseIssue) {
+            WakePhraseError.BLANK -> stringResource(
+                R.string.settings_voice_wake_word_follow_blank,
+                state.wakePhrase,
+            )
+            WakePhraseError.UNSPELLABLE -> stringResource(
+                R.string.settings_voice_wake_word_follow_unspelled,
+                state.wakePhraseUnknown.joinToString(" "),
+                state.wakePhrase,
+            )
+            WakePhraseError.TOO_LONG -> stringResource(
+                R.string.settings_voice_wake_word_follow_too_long,
+                state.wakePhrase,
+            )
+            else -> stringResource(R.string.settings_voice_wake_word_follow_active, state.wakePhrase)
+        }
+    )
 }
 
 @Composable

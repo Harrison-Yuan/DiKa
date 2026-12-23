@@ -27,11 +27,14 @@ data class VoiceConfig(
     val offlineVoiceId: String? = null,
     val onlineVoiceSource: String = "offline",
     val speechRate: Float = 1.0f,
-    val liveliness: Int = 33,
+    val liveliness: Int = 50,
     val voiceKeycode: Int = 0,
     val voiceCompanionsCsv: String = "",
     val wakeWordEnabled: Boolean = false,
     val wakeWordId: String? = null,
+
+    /** 唤醒词跟随助手名字：改名即改唤醒词，名字拼不出来时回退 [wakeWordId]。 */
+    val wakeWordFollowsName: Boolean = true,
     val nativeAssistantDisabled: Boolean = false,
 ) {
 }

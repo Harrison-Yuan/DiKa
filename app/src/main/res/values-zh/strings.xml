@@ -1172,14 +1172,20 @@
 
     <!-- Voice tuning: speed/liveliness sliders + preview (local voices only) -->
     <string name="settings_tts_rate_label">语速</string>
-    <string name="settings_tts_rate_hint">左侧更慢更清晰，右侧更快</string>
+    <string name="settings_tts_rate_hint">左侧更慢更清晰，右侧更快；离线音色最多提到 1.15x，再快就会开始吞字</string>
     <string name="settings_tts_liveliness_label">语调活泼度</string>
     <string name="settings_tts_liveliness_hint">左侧语调平稳如播音员，右侧更有表现力，但可能不稳定</string>
     <string name="settings_tts_preview_button">试听示例</string>
 
     <!-- Agent identity: name + persona + gender -->
     <string name="settings_agent_name_label">助手名字</string>
-    <string name="settings_agent_name_hint">例如:Leo。建议2-3个音节、发音清晰的词</string>
+    <string name="settings_agent_name_hint">例如:Leo。这个名字同时也是唤醒词，建议 2-4 个字、发音清晰；想固定用「嗨迪卡」这类预设词，可在唤醒词设置里关掉跟随。</string>
+    <string name="settings_voice_wake_word_follow_label">唤醒词跟随助手名字</string>
+    <string name="settings_voice_wake_word_follow_description">给助手起的名字就是唤醒词：改名字，唤醒词跟着改。</string>
+    <string name="settings_voice_wake_word_follow_active">现在喊「%1$s」就能叫醒它。</string>
+    <string name="settings_voice_wake_word_follow_blank">助手还没有名字，暂用「%1$s」；起了名字就跟着变。</string>
+    <string name="settings_voice_wake_word_follow_unspelled">名字里的「%1$s」这个模型拼不出读音，暂用「%2$s」。中文和常见英文名都可以。</string>
+    <string name="settings_voice_wake_word_follow_too_long">名字太长，唤醒词容易误触发，暂用「%1$s」；2-4 个字最稳。</string>
     <string name="settings_agent_persona_label">性格</string>
     <string name="settings_persona_snarky">毒舌搭档</string>
     <string name="settings_persona_navigator">领航员</string>

@@ -74,6 +74,7 @@ class ModelGuardRecovery(
             ModelLoadGuard.ARTIFACT_RECOGNIZER to "recognizer",
             ModelLoadGuard.ARTIFACT_VAD to "vad",
             ModelLoadGuard.ARTIFACT_TTS to "tts",
+            ModelLoadGuard.ARTIFACT_SPOTTER to "spotter",
         )
 
         fun decide(integrity: ModelIntegrity, unverifiedKeptBefore: Boolean): Outcome = when (integrity) {

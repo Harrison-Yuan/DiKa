@@ -90,15 +90,18 @@ fun PostRestoreDialog(viewModel: PostRestoreViewModel) {
                                     stringResource(R.string.settings_asr_gigaam_no_space, it.requiredMb, it.availableMb)
                                 } ?: stringResource(R.string.settings_asr_gigaam_download_failed),
                             ) { viewModel.downloadAsr() }
-                            is PostRestoreItem.TtsVoice -> DownloadRow(
-                                stringResource(
-                                    R.string.post_restore_tts,
-                                    stringResource(TtsVoiceCatalog.byId(item.voiceId).labelRes),
-                                ),
-                                stringResource(R.string.post_restore_download),
-                                tts,
-                                stringResource(R.string.settings_tts_download_failed),
-                            ) { viewModel.downloadTts(item.voiceId) }
+                            is PostRestoreItem.TtsVoice -> {
+                                val restored = TtsVoiceCatalog.byId(item.voiceId)
+                                DownloadRow(
+                                    stringResource(
+                                        R.string.post_restore_tts,
+                                        stringResource(restored.labelRes, restored.speakerId),
+                                    ),
+                                    stringResource(R.string.post_restore_download),
+                                    tts,
+                                    stringResource(R.string.settings_tts_download_failed),
+                                ) { viewModel.downloadTts(item.voiceId) }
+                            }
                         }
                     }
                     if (PostRestoreNotice.REBOOT in current.notices) {

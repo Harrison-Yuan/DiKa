@@ -34,13 +34,26 @@ object KwsAssets {
         listOf(ENCODER, DECODER, JOINER, TOKENS).all { runCatching { assets.open(it).close() }.isSuccess }
 
     /**
+     * The model's vocabulary: 263 tokens, none of them a Han character. [WakeWords.spellable] checks a
+     * phrase against this instead of against the tables that generated it, so a mistake in either the
+     * generated `assets/wake/` data or the hand-written presets costs a refused phrase, not the process.
+     */
+    fun loadTokens(assets: AssetManager): Set<String> = runCatching {
+        parseTokens(assets.open(TOKENS).bufferedReader().use { it.readText() })
+    }.getOrDefault(emptySet())
+
+    /** `tokens.txt` is one token per line, the id after a space; the order is the model's own. */
+    fun parseTokens(text: String): Set<String> =
+        text.lineSequence().mapNotNull { it.trim().split(' ').firstOrNull() }.filter(String::isNotBlank).toSet()
+
+    /**
      * The keywords file for [word], rewritten only when the choice changed. It is a file on disk and
      * not an asset because the phrase is the driver's choice, and the spotter reads this path with
      * a plain file read.
      */
     fun writeKeywords(dir: File, word: WakeWord): File {
         dir.mkdirs()
-        val file = File(dir, "keywords-${word.id}.txt")
+        val file = File(dir, "keywords-${word.id.filter { it.isLetterOrDigit() || it == '-' }}.txt")
         val text = WakeWords.keywordsFile(word)
         if (!file.isFile || file.readText() != text) file.writeText(text)
         return file

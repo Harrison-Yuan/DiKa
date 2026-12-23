@@ -15,13 +15,18 @@ import com.dika.app.service.TrackingService
 import com.dika.voice.core.VoiceConfig
 import com.dika.voice.input.AudioCapture
 import com.dika.voice.input.KwsAssets
+import com.dika.voice.input.WakeCompile
+import com.dika.voice.input.WakeLexicon
+import com.dika.voice.input.WakePhraseCompiler
 import com.dika.voice.input.WakeWord
 import com.dika.voice.input.WakeWordDetector
 import com.dika.voice.input.WakeWordLoop
 import com.dika.voice.input.WakeWords
+import com.dika.voice.models.ModelLoadGuard
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
+import javax.inject.Named
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -60,6 +65,8 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
     private val helperBootstrap: HelperBootstrap,
     private val settings: SettingsRepository,
     private val micProbe: WakeMicProbe,
+    private val wakeLexicon: WakeLexicon,
+    @Named("wakeLoadGuard") private val wakeLoadGuard: ModelLoadGuard,
     @ApplicationContext private val context: Context,
 ) {
     private val voicePrefs: SharedPreferences =
@@ -94,6 +101,7 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
     @Volatile private var reason = REASON_IDLE
     // Opening four model files on every gate pass buys nothing: an APK's assets cannot change at runtime.
     @Volatile private var assetsSeen: Boolean? = null
+    @Volatile private var tokenSet: Set<String>? = null
 
     /**
      * Wall-clock (elapsedRealtime) instant up to which the agent's own speech is still treated as audible
@@ -197,12 +205,13 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
     /** One gate pass. True when a frame stream actually ran, false when something is keeping us quiet. */
     private suspend fun listenOnce(): Boolean {
         val config = voiceSettings.read()
-        val word = wakeWord(config)
+        val (word, gates) = wakeGates(config)
         val blocked = haltReason(
             enabled = config.wakeWordEnabled,
             voiceEnabled = voiceGate.isEnabled() && !BootScribe.voiceSkipped(context),
             assets = kwsPresent(),
             powerOn = ignitionOn(),
+            gates = gates,
         )
         if (blocked != null) {
             reason = blocked
@@ -220,7 +229,12 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
         // idempotent on the car (disable-user of a disabled package, force-stop of a stopped one) and the
         // only way the death guard ends up armed in the process that is actually serving us.
         if (!guardArmed) takeoverHeld = false
-        if (detectorWordId != word.id) retireDetector()
+        if (detectorWordId != word.id) {
+            // A new phrase is a new attempt: the driver who just renamed the agent must not stay muted
+            // because an earlier phrase tripped the guard.
+            retireDetector()
+            runCatching { wakeLoadGuard.reset() }
+        }
         if (!takeoverHeld && !coexistHeld && !takeOverAssistant()) return false
         val det = detector ?: startDetector(word) ?: run {
             reason = REASON_SPOTTER
@@ -290,7 +304,7 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
     /** The per-frame half of the gates: synchronous, cheap, and the reason a switch lands at once. */
     private fun stillWanted(word: WakeWord): Boolean {
         val config = voiceSettings.read()
-        return streamOpen && config.wakeWordEnabled && wakeWord(config).id == word.id &&
+        return streamOpen && config.wakeWordEnabled && wakeWord(config, wakeLexicon).id == word.id &&
             voiceGate.isEnabled() && !BootScribe.voiceSkipped(context) &&
             ignitionOn()
     }
@@ -372,7 +386,15 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
         val keywords = runCatching { KwsAssets.writeKeywords(File(context.filesDir, KwsAssets.DIR), word) }
             .getOrNull() ?: return null
         val det = WakeWordDetector(context.assets, keywords.path, word)
-        if (!det.start()) return null
+        // Building the spotter is the one call on this path that can end the process from native code
+        // (an unknown token in the keywords file is sherpa's `exit()`, not a throwable), so the guard
+        // bump goes on before it and comes off only when the constructor returned.
+        wakeLoadGuard.noteLoadBegin(ModelLoadGuard.ARTIFACT_SPOTTER)
+        if (!det.start()) {
+            wakeLoadGuard.noteLoadSuccess(ModelLoadGuard.ARTIFACT_SPOTTER)
+            return null
+        }
+        wakeLoadGuard.noteLoadSuccess(ModelLoadGuard.ARTIFACT_SPOTTER)
         detector = det
         detectorWordId = word.id
         BootScribe.noteStage(context, BootScribe.Stage.SPOTTER)
@@ -394,6 +416,29 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
         return present
     }
 
+    /** The spotter's vocabulary, read once: it is what [WakeWords.spellable] refuses an unwritable
+     *  keywords file against, and an APK's assets cannot change under us. */
+    private fun modelTokens(): Set<String> {
+        tokenSet?.let { return it }
+        val tokens = KwsAssets.loadTokens(context.assets)
+        tokenSet = tokens
+        if (tokens.isEmpty()) Log.w(TAG, "wake: ${KwsAssets.TOKENS} unreadable, no phrase can be checked")
+        return tokens
+    }
+
+    /** The phrase for one pass and whether this build's model can be told to listen for it. */
+    private fun wakeGates(config: VoiceConfig): Pair<WakeWord, WakeGates> {
+        // Compiling a name loads a 1.8 MB lexicon, so the gates read it only when the driver actually
+        // wants to wake by voice: a service that runs the whole ignition with the switch off must not
+        // pay for it every five seconds.
+        if (!config.wakeWordEnabled) return WakeWords.DEFAULT to WakeGates()
+        val word = wakeWord(config, wakeLexicon)
+        return word to WakeGates(
+            spelled = WakeWords.spellable(word, modelTokens()),
+            spotterTripped = wakeLoadGuard.isTripped(),
+        )
+    }
+
     /**
      * The stable half of the wake state: what the loop is doing right now, without the counters that
      * move on their own. This is what an auto-report compares between two attempts — a snapshot must
@@ -403,8 +448,19 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
         "listening=$streamOpen takeover=$takeoverHeld guard=$guardArmed coexist=$coexistHeld reason=$reason"
 
     /** One line for the diagnostic dump: what the wake loop is doing, and if not, why. */
-    internal fun debugLine(): String =
-        "wake_word: ${stateKey()} wakes=$wakes blocked=${detector?.blockedCount ?: 0}"
+    internal fun debugLine(): String {
+        val (word, _) = wakeGates(voiceSettings.read())
+        return "wake_word: phrase=${word.display} ${stateKey()} wakes=$wakes " +
+            "blocked=${detector?.blockedCount ?: 0} guard=${wakeLoadGuard.storedCounts()}"
+    }
+
+    /**
+     * The service is stopping on purpose: take back the spotter mark this process may still hold. A
+     * native abort never gets here, so a mark that survives really was a load that killed the process.
+     */
+    internal fun withdrawLoadMarks() {
+        runCatching { wakeLoadGuard.withdrawInFlight() }
+    }
 
     /** The coexistence energy verdict, for the wake snapshot and the diagnostic dump (wake breakthrough). */
     internal fun micProbeLine(): String = micProbe.statusLine()
@@ -442,6 +498,8 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
         internal const val REASON_TAKEOVER = "takeover_failed"
         internal const val REASON_COEXIST = "coexisting"
         internal const val REASON_SPOTTER = "spotter_failed"
+        internal const val REASON_PHRASE = "phrase_unspelled"
+        internal const val REASON_SPOTTER_TRIPPED = "spotter_tripped"
         internal const val REASON_LISTENING = "listening"
         internal const val REASON_STOPPED = "stopped"
 
@@ -449,22 +507,42 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
          * The gate table as a pure function: the first reason the loop is silent, or null when it may
          * listen. A missing model, a car that is off and an assistant the driver switched off all mean
          * the same thing to him — DiKa stays quiet — but not to support, so the reason is kept.
+         *
+         * [WakeGates.spelled] is the crash gate: a keywords line the model cannot read is a native
+         * `exit()`, so an unspelled phrase never reaches the spotter. [WakeGates.spotterTripped] is the
+         * same failure seen twice — after [ModelLoadGuard] gives up on it, staying quiet is better than
+         * re-crashing the service.
          */
         internal fun haltReason(
             enabled: Boolean,
             voiceEnabled: Boolean,
             assets: Boolean,
             powerOn: Boolean,
+            gates: WakeGates = WakeGates(),
         ): String? = when {
             !enabled -> REASON_OFF
             !voiceEnabled -> REASON_VOICE_OFF
             !assets -> REASON_MODEL
             !powerOn -> REASON_IGNITION
+            !gates.spelled -> REASON_PHRASE
+            gates.spotterTripped -> REASON_SPOTTER_TRIPPED
             else -> null
         }
 
-        /** 唤醒词选择完全由 VoiceConfig 决定，未知/缺失 id 回退默认词。 */
-        internal fun wakeWord(config: VoiceConfig): WakeWord = WakeWords.byId(config.wakeWordId)
+        /**
+         * The phrase the loop listens for. The driver's own name wins when he asked for it and the
+         * compiler can spell it; a blank name, a script this build has no table for, and a phrase that
+         * runs too long all fall back to the preset he chose, which is what the settings page explains.
+         */
+        internal fun wakeWord(config: VoiceConfig, lexicon: WakeLexicon): WakeWord {
+            val preset = WakeWords.byId(config.wakeWordId)
+            if (!config.wakeWordFollowsName) return preset
+            val name = config.agentName.trim()
+            if (name.isEmpty()) return preset
+            return (WakePhraseCompiler.compile(name, lexicon) as? WakeCompile.Spelled)
+                ?.let { WakeWords.forName(it.phrase) }
+                ?: preset
+        }
 
         /**
          * Ignition, from whichever vehicle snapshot the service happens to hold. No snapshot yet means
@@ -493,3 +571,14 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
 
     private fun ignitionOn(): Boolean = ignitionOn(TrackingService.lastData.value?.powerState)
 }
+
+/**
+ * The two gates that belong to the phrase itself rather than to the car or the switch: whether the
+ * shipped model can be told to listen for this phrase at all, and whether the spotter is still worth
+ * building after the loads it died inside. Both default to "let it listen", because a pass that never
+ * reached the phrase (wake off) has nothing to report about it.
+ */
+internal data class WakeGates(
+    val spelled: Boolean = true,
+    val spotterTripped: Boolean = false,
+)

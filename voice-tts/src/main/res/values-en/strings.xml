@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_tts_voice_aishell3_f">Xiao\'ai</string>
-    <string name="settings_tts_voice_aishell3_m">Xiaochuan</string>
+    <string name="settings_tts_voice_numbered">Voice %1$d</string>
 </resources>

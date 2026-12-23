@@ -139,7 +139,7 @@ fun VoiceChooser(
                             else R.string.setup_voice_gender_word_male,
                         )
                         SetupOptionCard(
-                            title = stringResource(voice.labelRes),
+                            title = stringResource(voice.labelRes, voice.speakerId),
                             description = stringResource(
                                 R.string.setup_voice_local_meta_lang,
                                 voice.displayLanguages(),

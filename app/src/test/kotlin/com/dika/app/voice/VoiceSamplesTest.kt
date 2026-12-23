@@ -34,7 +34,7 @@ class VoiceSamplesTest {
     // line through the offline engine, and an asset path into the Russian folder would be a lie.
     @Test
     fun `chinese voices resolve to no russian sample and to a chinese path with no asset`() {
-        for (id in listOf("aishell3-f", "aishell3-m")) {
+        for (id in listOf("aishell3-16", "aishell3-32")) {
             assertNull(VoiceSamples.assetPath(TtsRouter.OFFLINE, id, VoiceLanguage.RU))
             val path = VoiceSamples.assetPath(TtsRouter.OFFLINE, id, VoiceLanguage.ZH)
             assertEquals("voice_samples/zh/offline/$id.ogg", path)
@@ -49,14 +49,14 @@ class VoiceSamplesTest {
         assertNull(VoiceSamples.assetPath("seed", "multi_male_pavel_v3_uranus_bigtts", VoiceLanguage.RU))
         assertNull(VoiceSamples.assetPath("garbage", "x", VoiceLanguage.RU))
         assertNull(VoiceSamples.assetPath("offline", "mark", VoiceLanguage.RU))
-        assertNull(VoiceSamples.assetPath("offline", "aishell3-m", VoiceLanguage.RU))
+        assertNull(VoiceSamples.assetPath("offline", "aishell3-32", VoiceLanguage.RU))
     }
 
     @Test
     fun `assetPath returns null when voice or source has no sample for the language`() {
         assertNull(VoiceSamples.assetPath("offline", "dmitri", VoiceLanguage.EN))
         assertNull(VoiceSamples.assetPath("offline", "mark", VoiceLanguage.KK))
-        assertNull(VoiceSamples.assetPath("offline", "aishell3-m", VoiceLanguage.EN))
+        assertNull(VoiceSamples.assetPath("offline", "aishell3-32", VoiceLanguage.EN))
         assertNull(VoiceSamples.assetPath("gemini", "Kore", VoiceLanguage.EN))
         assertNull(VoiceSamples.assetPath("seed", "multi_male_pavel_v3_uranus_bigtts", VoiceLanguage.DE))
         assertNull(VoiceSamples.assetPath("minimax", "x", VoiceLanguage.RU))
@@ -66,13 +66,13 @@ class VoiceSamplesTest {
     fun `stop before executor runs decode prevents playPcm`() {
         val afd = mockk<AssetFileDescriptor>(relaxed = true)
         val assets = mockk<AssetManager> {
-            every { openFd("voice_samples/zh/offline/aishell3-m.ogg") } returns afd
+            every { openFd("voice_samples/zh/offline/aishell3-32.ogg") } returns afd
         }
         val ttsEngine = mockk<TtsEngine>(relaxed = true)
         val executor = QueuedExecutor()
         val samples = AssetVoiceSamples(assets, ttsEngine, executor)
 
-        assertTrue(samples.play(TtsRouter.OFFLINE, "aishell3-m", VoiceLanguage.ZH))
+        assertTrue(samples.play(TtsRouter.OFFLINE, "aishell3-32", VoiceLanguage.ZH))
         assertEquals(1, executor.tasks.size)
 
         samples.stop()

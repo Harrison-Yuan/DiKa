@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_tts_voice_aishell3_f">小艾</string>
-    <string name="settings_tts_voice_aishell3_m">小川</string>
+    <string name="settings_tts_voice_numbered">编号 %1$d</string>
 </resources>

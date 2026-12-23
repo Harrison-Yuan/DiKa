@@ -336,9 +336,13 @@ object BootScribe {
 
     /** 554 breadcrumb: the voice pipeline stamps each milestone; the next boot's report shows
      *  where a silent death landed ("stage=coexist" = died between the system-uid answer and the
-     *  first microphone frame). Written on a path that must never fail. */
+     *  first microphone frame). Written on a path that must never fail.
+     *
+     *  commit(), not apply(): the stage it records exists precisely to explain a death that never
+     *  returns to the JVM — a sherpa `exit()` kills the process before an async write has flushed,
+     *  and the report then reads as if the pipeline never got that far (554, 2026-12-22). */
     fun noteStage(context: Context, stage: String) {
-        runCatching { prefs(context).edit().putString(KEY_VOICE_STAGE, stage).apply() }
+        runCatching { prefs(context).edit().putString(KEY_VOICE_STAGE, stage).commit() }
     }
 
     /**

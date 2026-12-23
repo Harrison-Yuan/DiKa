@@ -67,14 +67,14 @@ class BootScribeTest {
     }
 
     @Test fun `a cleared speech stamp reports nothing`() {
-        assertNull(BootScribe.speechDeathLine(chars = 0, voice = "aishell3-m", atWall = 1L, nowWall = 2L))
+        assertNull(BootScribe.speechDeathLine(chars = 0, voice = "aishell3-32", atWall = 1L, nowWall = 2L))
     }
 
     @Test fun `an uncleared speech stamp names the reply that killed the process`() {
         val line = BootScribe.speechDeathLine(
-            chars = 412, voice = "aishell3-f", atWall = 1_000_000L, nowWall = 1_005_000L,
+            chars = 412, voice = "aishell3-16", atWall = 1_000_000L, nowWall = 1_005_000L,
         )
-        assertEquals("speech in flight at death: chars=412 voice=aishell3-f held=5s", line)
+        assertEquals("speech in flight at death: chars=412 voice=aishell3-16 held=5s", line)
     }
 
     @Test fun `a stamp without a clock still names the speech`() {

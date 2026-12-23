@@ -1004,9 +1004,9 @@ class SherpaTtsEngineTest {
 
     @Test
     fun `pcmCacheKey differs across voice languages for identical synthesis inputs`() {
-        val enKey = SherpaTtsEngine.pcmCacheKey("aishell3-m", 40, 1.0f, 33, 24_000, "Hello", VoiceLanguage.EN)
-        val deKey = SherpaTtsEngine.pcmCacheKey("aishell3-m", 40, 1.0f, 33, 24_000, "Hello", VoiceLanguage.DE)
-        val ruKey = SherpaTtsEngine.pcmCacheKey("aishell3-m", 40, 1.0f, 33, 24_000, "Hello", VoiceLanguage.RU)
+        val enKey = SherpaTtsEngine.pcmCacheKey("aishell3-32", 32, 1.0f, 33, 24_000, "Hello", VoiceLanguage.EN)
+        val deKey = SherpaTtsEngine.pcmCacheKey("aishell3-32", 32, 1.0f, 33, 24_000, "Hello", VoiceLanguage.DE)
+        val ruKey = SherpaTtsEngine.pcmCacheKey("aishell3-32", 32, 1.0f, 33, 24_000, "Hello", VoiceLanguage.RU)
 
         assertNotEquals(enKey, deKey)
         assertNotEquals(ruKey, enKey)
@@ -1018,7 +1018,7 @@ class SherpaTtsEngineTest {
         val mm = mockk<TtsModelManager> { every { isReady(any()) } returns true }
         val chineseEn = SherpaTtsEngine(
             mm,
-            selectedVoice = { TtsVoiceCatalog.byId("aishell3-m") },
+            selectedVoice = { TtsVoiceCatalog.byId("aishell3-32") },
             voiceLanguage = { VoiceLanguage.EN },
         )
         assertTrue(chineseEn.isReady())
@@ -1026,7 +1026,7 @@ class SherpaTtsEngineTest {
 
     @Test
     fun `effective language follows the selected voice when it does not speak the assistant one`() {
-        val chinese = TtsVoiceCatalog.byId("aishell3-m")
+        val chinese = TtsVoiceCatalog.byId("aishell3-32")
         assertEquals(VoiceLanguage.ZH, chinese.effectiveLanguage(VoiceLanguage.ZH))
         assertEquals(VoiceLanguage.ZH, chinese.effectiveLanguage(VoiceLanguage.EN))
     }

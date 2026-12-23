@@ -1064,14 +1064,20 @@
 
     <!-- Voice tuning: speed/liveliness sliders + preview (local voices only) -->
     <string name="settings_tts_rate_label">Speech rate</string>
-    <string name="settings_tts_rate_hint">Left - slower and clearer, right - faster</string>
+    <string name="settings_tts_rate_hint">Left is slower and clearer, right is faster; an offline voice is capped at 1.15x — beyond that it starts swallowing syllables</string>
     <string name="settings_tts_liveliness_label">Intonation liveliness</string>
     <string name="settings_tts_liveliness_hint">Left - flat \"announcer\" tone, right - more expressive, but may waver</string>
     <string name="settings_tts_preview_button">Play a sample</string>
 
     <!-- Agent identity: name + persona + gender -->
     <string name="settings_agent_name_label">Agent name</string>
-    <string name="settings_agent_name_hint">For example: Leo. 2-3 syllables, a distinct word works best</string>
+    <string name="settings_agent_name_hint">For example: Leo. The name is also the wake word — 2 to 4 syllables, clearly pronounced. Switch the wake word card back to a fixed phrase to keep «Hi Dika» instead.</string>
+    <string name="settings_voice_wake_word_follow_label">Wake word follows the name</string>
+    <string name="settings_voice_wake_word_follow_description">The name you give the agent is what it listens for: rename it and the wake word changes with it.</string>
+    <string name="settings_voice_wake_word_follow_active">Saying «%1$s» wakes it now.</string>
+    <string name="settings_voice_wake_word_follow_blank">The agent has no name yet, so «%1$s» stays the wake word. Name it and the wake word follows.</string>
+    <string name="settings_voice_wake_word_follow_unspelled">This build cannot pronounce «%1$s» in the name, so «%2$s» stays. Chinese names and common English ones work.</string>
+    <string name="settings_voice_wake_word_follow_too_long">That name is too long for a wake word to be reliable, so «%1$s» stays. Two to four syllables work best.</string>
     <string name="settings_agent_persona_label">Personality</string>
     <string name="settings_persona_snarky">Snarky sidekick</string>
     <string name="settings_persona_navigator">Navigator</string>

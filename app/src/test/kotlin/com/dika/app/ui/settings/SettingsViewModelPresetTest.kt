@@ -201,6 +201,7 @@ class SettingsViewModelPresetTest {
             llmConnectionCheck = LlmConnectionCheck(llmConnectionResolver, openRouterClient, settingsRepo),
             carProfile = com.dika.app.car.AppCarProfileSource(),
             voiceSettings = com.dika.app.data.settings.voiceSettingsRepositoryOf(ctx),
+            wakeLexicon = com.dika.voice.input.WakeLexicon.of(han = emptyMap()),
         )
     }
 

@@ -12,7 +12,10 @@ import com.dika.voice.core.VoiceGender
  *  to read digits out in words.
  *  [archiveRevision] goes up when [url] starts serving a different archive: an
  *  install holding an older revision fetches the new one (TtsModelManager.isOutdated).
- *  Voices sharing a [modelDirId] share one revision. */
+ *  Voices sharing a [modelDirId] share one revision.
+ *  Every voice of a multi-speaker archive is labeled by its speaker number, so [labelRes] is a
+ *  template formatted with [speakerId] and the voice pages name a voice the same way the listening
+ *  notes did. */
 data class TtsVoice(
     val id: String,
     val labelRes: Int,
@@ -48,17 +51,19 @@ fun TtsVoice.effectiveLanguage(requested: VoiceLanguage): VoiceLanguage =
         VoiceLanguage.entries.firstOrNull { it.code in languages } ?: requested
     }
 
-/** The offline TTS voices offered in Settings: 2 speakers (Xiaochuan, Xiaoai) of the Chinese
- *  AISHELL-3 archive. A fresh install gets [defaultFor]; non-Chinese interface languages are served
- *  by the online voices (see [com.dika.voice.tts.online.OnlineVoiceCatalog]). */
+/** The offline TTS voices offered in Settings: the five numbered speakers of the Chinese AISHELL-3
+ *  archive that survived a listening pass over all 174 of them. A fresh install gets [defaultFor];
+ *  non-Chinese interface languages are served by the online voices
+ *  (see [com.dika.voice.tts.online.OnlineVoiceCatalog]). */
 object TtsVoiceCatalog {
-    /** The voice a corrupted or retired pref value falls back to. This fork ships Chinese head
-     *  units only, and every retired id belonged to a foreign install, so a broken value returns to
-     *  the Chinese male voice -- no pref value can reach a voice this build no longer offers. */
-    const val DEFAULT_ID = "aishell3-m"
+    /** The voice a corrupted or retired pref value falls back to -- including the retired 小川/小艾 ids
+     *  (aishell3-m, aishell3-f) that installs made before this pick still carry. This fork ships Chinese
+     *  head units only, so a broken value returns to a Chinese voice: no pref value can reach a voice
+     *  this build no longer offers. */
+    const val DEFAULT_ID = "aishell3-1"
 
-    /** The offline voice of a fresh install, whatever [language] it speaks: always the Chinese male
-     *  speaker. A language with no local voice at all is served by the online voices
+    /** The offline voice of a fresh install, whatever [language] it speaks: always 编号 1. A language
+     *  with no local voice at all is served by the online voices
      *  (see [com.dika.voice.tts.online.OnlineVoiceCatalog]) rather than by a foreign offline one. */
     @Suppress("UnusedParameter") // part of the public catalog API; default is language-independent
     fun defaultFor(language: VoiceLanguage): TtsVoice = byId(DEFAULT_ID)
@@ -68,32 +73,38 @@ object TtsVoiceCatalog {
      *  (RTF 0.22 on two Cortex-A76 cores; Matcha-zh needs a second model and 130 MB). */
     private const val AISHELL3_URL =
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-icefall-zh-aishell3.tar.bz2"
-    /** Speakers of the AISHELL-3 archive, of which 36 of the 174 trained ones are male. sherpa-onnx
-     *  ships no sid -> gender table, but the corpus does: `spk-info.txt` of the AISHELL/AISHELL-3
-     *  release annotates gender per SSB id and the model's own `speakers.txt` maps sid -> SSB, so no
-     *  listening test is needed. sid 0 is SSB0005 (female), sid 40 is SSB0375 (male), and sid 66, whose
-     *  voice the upstream samples use, is SSB0594 and therefore female as well. Synthesized pitch backs
-     *  the table up on 172 of 174 ids (a pitch-only cut at 185 Hz): 254 Hz for sid 0, 286 Hz for sid 66
-     *  and 136 Hz for sid 40, which is also the steadiest of the 36 male voices. */
-    private const val AISHELL3_SPEAKER_FEMALE = 0
-    private const val AISHELL3_SPEAKER_MALE = 40
+    private const val AISHELL3_DIR = "vits-icefall-zh-aishell3"
+    private const val AISHELL3_SIZE_MB = 30
 
-    val ALL: List<TtsVoice> = listOf(
-        // Both are speakers of one AISHELL-3 archive: the download lands in the same directory and
-        // only the sid differs.
-        TtsVoice(
-            id = "aishell3-m", labelRes = R.string.settings_tts_voice_aishell3_m, url = AISHELL3_URL,
-            gender = VoiceGender.MALE,
-            modelDirId = "vits-icefall-zh-aishell3", speakerId = AISHELL3_SPEAKER_MALE, sizeMb = 30,
-            languages = setOf("zh"),
-        ),
-        TtsVoice(
-            id = "aishell3-f", labelRes = R.string.settings_tts_voice_aishell3_f, url = AISHELL3_URL,
-            gender = VoiceGender.FEMALE,
-            modelDirId = "vits-icefall-zh-aishell3", speakerId = AISHELL3_SPEAKER_FEMALE, sizeMb = 30,
-            languages = setOf("zh"),
-        ),
+    /** The five speakers kept out of the archive's 174, picked by ear over a render of every one of them
+     *  with the settings-page phrase. The gender is that same render's measured fundamental (a cut at
+     *  185 Hz, which splits 36 of the 174 as male and agrees with the corpus annotation on 172 of 174):
+     *  258 Hz for sid 1, 267 for sid 6, 258 for sid 16, 148 for sid 32 and 136 for sid 69. Both genders
+     *  stay represented on purpose -- [byGender] being empty for one of them is what hides the offline
+     *  source from an assistant of that gender. */
+    private val AISHELL3_KEEP = mapOf(
+        1 to VoiceGender.FEMALE,
+        6 to VoiceGender.FEMALE,
+        16 to VoiceGender.FEMALE,
+        32 to VoiceGender.MALE,
+        69 to VoiceGender.MALE,
     )
+
+    /** All five are speakers of one AISHELL-3 archive: the download lands in the same directory and only
+     *  the sid differs, so offering five of them still costs a single 30 MB fetch. [DEFAULT_ID] leads the
+     *  map, which is also what [counterpart] reaches for when leaving a male voice. */
+    val ALL: List<TtsVoice> = AISHELL3_KEEP.map { (speakerId, gender) ->
+        TtsVoice(
+            id = "aishell3-$speakerId",
+            labelRes = R.string.settings_tts_voice_numbered,
+            url = AISHELL3_URL,
+            gender = gender,
+            modelDirId = AISHELL3_DIR,
+            speakerId = speakerId,
+            sizeMb = AISHELL3_SIZE_MB,
+            languages = setOf("zh"),
+        )
+    }
 
     /** Unknown/corrupted pref value -- including any retired foreign id -- falls back to the
      *  default voice. This IS the prefs migration. */

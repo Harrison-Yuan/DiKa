@@ -1208,14 +1208,20 @@
 
     <!-- Voice tuning: speed/liveliness sliders + preview (local voices only) -->
     <string name="settings_tts_rate_label">Скорость речи</string>
-    <string name="settings_tts_rate_hint">Влево - медленнее и разборчивее, вправо - быстрее</string>
+    <string name="settings_tts_rate_hint">Влево - медленнее и разборчивее, вправо - быстрее; офлайн-голос ограничен 1.15x, дальше он начинает глотать слоги</string>
     <string name="settings_tts_liveliness_label">Живость интонации</string>
     <string name="settings_tts_liveliness_hint">Влево - ровный \"диктор\", вправо - выразительнее, но может дрожать</string>
     <string name="settings_tts_preview_button">Прослушать пример</string>
 
     <!-- Agent identity: name + persona + gender -->
     <string name="settings_agent_name_label">Имя агента</string>
-    <string name="settings_agent_name_hint">Например: Лео. Лучше 2-3 слога, отчётливое слово</string>
+    <string name="settings_agent_name_hint">Например: Лео. Это имя станет и словом пробуждения — лучше 2–4 слога, отчётливо. Готовую фразу (вроде «嗨迪卡») можно вернуть на карточке слова пробуждения.</string>
+    <string name="settings_voice_wake_word_follow_label">Слово пробуждения = имя агента</string>
+    <string name="settings_voice_wake_word_follow_description">Как назовёте агента, так он и слушает: переименуете — изменится и слово пробуждения.</string>
+    <string name="settings_voice_wake_word_follow_active">Теперь достаточно сказать «%1$s».</string>
+    <string name="settings_voice_wake_word_follow_blank">У агента ещё нет имени, поэтому слово пробуждения — «%1$s». Дайте имя, и оно подстроится.</string>
+    <string name="settings_voice_wake_word_follow_unspelled">Модель не умеет произнести «%1$s» из имени, поэтому остаётся «%2$s». Китайские и частые английские имена подходят.</string>
+    <string name="settings_voice_wake_word_follow_too_long">Имя слишком длинное, слово пробуждения будет срабатывать невнятно, поэтому остаётся «%1$s». Лучше 2–4 слога.</string>
     <string name="settings_agent_persona_label">Характер</string>
     <string name="settings_persona_snarky">Едкий напарник</string>
     <string name="settings_persona_navigator">Штурман</string>

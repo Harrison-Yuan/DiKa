@@ -8,6 +8,28 @@ Full releases with APK builds: <https://github.com/Harrison-Yuan/DiKa/releases>.
 
 ## [Unreleased]
 
+### Fixed
+- Fixed the crash that followed switching the wake word on: the keywords file was written with the phrase as text (`嗨迪卡 :2.0 #0.35 @嗨迪卡`), while none of the KWS model's 263 tokens is a Han character — sherpa-onnx answers an unknown token with `exit()`, so the process ended with no Java exception and no tombstone. The presets are now phoneme tokens (`h āi d í k ǎ`), and every phrase is checked token by token against tokens.txt before the spotter is built: an unspellable phrase is reported, never handed to native code.
+
+- Fixed the offline Chinese voice mumbling: `noiseScale` and `noiseScaleW` shared one 0.2–0.8 curve, so the default "liveliness" of 33 sat at 0.398 on both and squeezed phoneme durations flat. The two curves are now calibrated apart, and the default lands on the values the VITS authors publish (0.675 / 0.775 ≈ 0.667 / 0.8); the slider's default position moved to 50, and installs that stored 33 get fuller durations from the new curve too.
+
+### Added
+- The wake word follows the agent's name: rename the agent in the same field and that name becomes what wakes it. The name field and the wake-word card both show the phrase that is live right now, and say why it fell back to a preset when the name cannot be spelled (letters of another script, a character the table lacks, a phrase too long). Chinese uses the common reading, polyphones get at most four readings; English names come from a CMUdict-derived table; digits read in Chinese («小3» listens for «小三»).
+- `scripts/gen-wake-lexicon.py` regenerates the bundled `voice-input/src/main/assets/wake/` tables (Han→ppinyin, English→ARPAbet). Every entry is verified against the model's tokens.txt while it is generated, and a unit test re-checks the shipped data.
+
+- The TTS engine now hands sherpa-onnx the jieba word dictionary (`dict/`) when the voice archive ships one. Without segmentation there is no tone sandhi for 一/不, no third-tone pairing and no pause placement — a sentence was read as separate characters. Rule FSTs are likewise listed only for files that really exist on disk: a missing FST is sherpa's `exit(-1)`, not an exception.
+- Spoken Chinese text gets its units spoken as words: 22℃→22度, 15kWh→15度, 350km→350公里, 120 km/h→120公里每小时, 78%→百分之78, plus kPa/kW/h. Only a unit right after a number is rewritten, so "BMW" and "DM-i" stay intact.
+- The offline Chinese voice list is a fresh pick: every one of the archive's **174 speakers** was rendered and listened to, and only **Voice 1, 6, 16, 32 and 69** survived. The number is the speakerId, which is how the voices are labeled in the app. All five share the one 30 MB AISHELL-3 archive and differ only in that id, so the download stays a single download. Genders are the measured fundamentals of the same render (258/267/258 Hz for 1/6/16 against 148/136 Hz for 32/69), so a male and a female assistant both still have an offline voice to choose.
+
+### Changed
+- The offline synthesis speed is capped at 1.15x (online voices keep 1.4x): past that a small VITS checkpoint shortens vowels instead of pauses, and the rate slider's hint now says so.
+- Choosing a preset wake word now turns name-following off in the same write, so the wake loop cannot read a "follow the name, but with the old preset id" half state.
+- The wake path got its own `ModelLoadGuard` (separate `wake_load_guard` file, `interrupted_spotter_loads` counter): two deaths inside the spotter constructor stop further attempts and hand the car's own voice back. `BootScribe.noteStage` commits instead of applying, so a native `exit()` no longer loses the lifecycle breadcrumb.
+
+### Removed
+- The named offline Chinese voices Xiaochuan (sid 40) and Xiao'ai (sid 0) are gone, and the default offline voice is now Voice 1. An install that stored `tts_voice=aishell3-m` / `aishell3-f` falls back through the existing "unknown id returns the default" rule, so no migration code was needed; the model directory is unchanged and the downloaded 30 MB is reused.
+
+
 ## [1.3.0] - 2026-12-22
 
 ### Removed

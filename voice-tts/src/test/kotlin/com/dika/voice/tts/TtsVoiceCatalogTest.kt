@@ -2,7 +2,6 @@ package com.dika.voice.tts
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.dika.voice.core.VoiceLanguage
@@ -24,28 +23,46 @@ class TtsVoiceCatalogTest {
         TtsVoiceCatalog.ALL.forEach { v -> assertEquals(v.id, 1, v.archiveRevision) }
     }
 
-    @Test fun `catalog offers only the chinese aishell3 pair`() {
-        assertEquals(listOf("aishell3-m", "aishell3-f"), TtsVoiceCatalog.ALL.map { it.id })
+    // Five speakers out of the archive's 174 survived a listening pass. They are numbered by their sid,
+    // which is how they were picked, and one 30 MB download serves all of them.
+    @Test fun `catalog ships the five speakers that passed the listening pass`() {
+        assertEquals(
+            listOf("aishell3-1", "aishell3-6", "aishell3-16", "aishell3-32", "aishell3-69"),
+            TtsVoiceCatalog.ALL.map { it.id },
+        )
+        assertEquals(listOf(1, 6, 16, 32, 69), TtsVoiceCatalog.ALL.map { it.speakerId })
+        TtsVoiceCatalog.ALL.forEach { v ->
+            assertEquals(v.id, "vits-icefall-zh-aishell3", v.modelDirId)
+            assertEquals(v.id, 30, v.sizeMb)
+            assertEquals(v.id, R.string.settings_tts_voice_numbered, v.labelRes)
+            assertEquals(v.id, "aishell3-${v.speakerId}", v.id)
+        }
+        assertEquals(
+            "one download for the whole list", 1, TtsVoiceCatalog.ALL.map { it.modelDirId }.distinct().size,
+        )
     }
 
-    // A retired id belonged to a foreign install (including the removed mark/sofia voices), so it
-    // lands back on the Chinese voice; an install that never picked one gets the same Chinese
-    // default whatever its assistant language.
+    // A retired id belonged either to a foreign install (the removed mark/sofia voices) or to the
+    // speaker pick this build replaced (aishell3-m, aishell3-f), so it lands back on 编号 1; an install
+    // that never picked one gets the same Chinese default whatever its assistant language.
     @Test fun `retired ids and every language fall back to the chinese default`() {
-        listOf("mark", "sofia", "artem", "denis", "dmitri", "alena", "ruslan", "irina", "garbage").forEach { id ->
-            assertEquals(id, "aishell3-m", TtsVoiceCatalog.byId(id).id)
+        listOf(
+            "mark", "sofia", "artem", "denis", "dmitri", "alena", "ruslan", "irina",
+            "aishell3-m", "aishell3-f", "aishell3-0", "aishell3-40", "garbage",
+        ).forEach { id ->
+            assertEquals(id, "aishell3-1", TtsVoiceCatalog.byId(id).id)
         }
-        assertEquals("aishell3-m", TtsVoiceCatalog.DEFAULT_ID)
+        assertEquals("aishell3-1", TtsVoiceCatalog.DEFAULT_ID)
         assertEquals(TtsVoiceCatalog.DEFAULT_ID, TtsModelManager.DEFAULT_VOICE_ID)
         VoiceLanguage.entries.forEach { lang ->
-            assertEquals(lang.name, "aishell3-m", TtsVoiceCatalog.defaultFor(lang).id)
+            assertEquals(lang.name, "aishell3-1", TtsVoiceCatalog.defaultFor(lang).id)
         }
         assertTrue(TtsVoiceCatalog.defaultFor(VoiceLanguage.DEFAULT).speaks(VoiceLanguage.DEFAULT))
     }
 
-    @Test fun `counterpart swaps gender between the chinese pair`() {
-        assertEquals("aishell3-f", TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("aishell3-m")).id)
-        assertEquals("aishell3-m", TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("aishell3-f")).id)
+    @Test fun `counterpart swaps gender between speakers of the archive`() {
+        assertEquals("aishell3-32", TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("aishell3-1")).id)
+        assertEquals("aishell3-1", TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("aishell3-32")).id)
     }
 
     @Test fun `every catalog voice speaks Chinese`() {
@@ -55,69 +72,57 @@ class TtsVoiceCatalogTest {
         }
     }
 
-    @Test fun `voice languages are Chinese only`() {
-        listOf("aishell3-m", "aishell3-f").forEach { id ->
-            val v = TtsVoiceCatalog.byId(id)
-            assertEquals(id, setOf("zh"), v.languages)
-            assertTrue(v.speaks(VoiceLanguage.ZH))
-            assertFalse(v.speaks(VoiceLanguage.EN))
-        }
-    }
-
     @Test fun `every language a voice claims matches the Chinese archive`() {
         for (voice in TtsVoiceCatalog.ALL) {
+            assertEquals(voice.id, setOf("zh"), voice.languages)
+            assertTrue(voice.speaks(VoiceLanguage.ZH))
+            assertFalse(voice.speaks(VoiceLanguage.EN))
             for (code in voice.languages) {
                 assertEquals("${voice.id}/$code", "zh", code)
             }
         }
     }
 
-    @Test fun `chinese voices share the aishell3 archive and differ only by speaker`() {
-        val female = TtsVoiceCatalog.byId("aishell3-f")
-        val male = TtsVoiceCatalog.byId("aishell3-m")
-        assertEquals(female.url, male.url)
-        assertEquals(female.modelDirId, male.modelDirId)
-        assertEquals("vits-icefall-zh-aishell3", female.modelDirId)
-        assertNotEquals(female.speakerId, male.speakerId)
-        // The corpus annotates gender per speaker: SSB0005 is female, SSB0375 male, and SSB0594, whose
-        // sid 66 the upstream samples use, is female again. Measured pitch agrees (254 / 136 / 286 Hz).
-        assertEquals(0, female.speakerId)
-        assertEquals(40, male.speakerId)
-        assertEquals(30, female.sizeMb)
-        assertTrue(female.speaks(VoiceLanguage.ZH))
-        assertFalse(female.speaks(VoiceLanguage.RU))
-    }
-
-    @Test fun `byGender filters by language while preserving catalog order`() {
+    // The gender of every kept speaker is the measured fundamental of the shipped phrase: 258 / 267 /
+    // 258 Hz for sid 1, 6 and 16 against 148 and 136 Hz for sid 32 and 69. Neither list may be empty --
+    // ttsSourcesFor() hides the offline source entirely for a gender with no voice.
+    @Test fun `byGender splits the five speakers and every gender keeps one`() {
         assertEquals(
-            listOf("aishell3-m"),
+            listOf("aishell3-1", "aishell3-6", "aishell3-16"),
+            TtsVoiceCatalog.byGender(VoiceGender.FEMALE).map { it.id },
+        )
+        assertEquals(
+            listOf("aishell3-32", "aishell3-69"),
             TtsVoiceCatalog.byGender(VoiceGender.MALE).map { it.id },
         )
         assertEquals(
-            listOf("aishell3-f"),
             TtsVoiceCatalog.byGender(VoiceGender.FEMALE).map { it.id },
+            TtsVoiceCatalog.byGender(VoiceGender.FEMALE, VoiceLanguage.ZH).map { it.id },
         )
-        assertEquals(listOf("aishell3-m"), TtsVoiceCatalog.byGender(VoiceGender.MALE, VoiceLanguage.ZH).map { it.id })
-        assertEquals(listOf("aishell3-f"), TtsVoiceCatalog.byGender(VoiceGender.FEMALE, VoiceLanguage.ZH).map { it.id })
-        assertTrue(TtsVoiceCatalog.byGender(VoiceGender.MALE, VoiceLanguage.EN).isEmpty())
-        assertTrue(TtsVoiceCatalog.byGender(VoiceGender.FEMALE, VoiceLanguage.EN).isEmpty())
-        assertTrue(TtsVoiceCatalog.byGender(VoiceGender.MALE, VoiceLanguage.KK).isEmpty())
-        assertTrue(TtsVoiceCatalog.byGender(VoiceGender.FEMALE, VoiceLanguage.UZ).isEmpty())
+        assertEquals(
+            TtsVoiceCatalog.byGender(VoiceGender.MALE).map { it.id },
+            TtsVoiceCatalog.byGender(VoiceGender.MALE, VoiceLanguage.ZH).map { it.id },
+        )
+        VoiceLanguage.entries.filter { it != VoiceLanguage.ZH }.forEach { lang ->
+            assertTrue(lang.name, TtsVoiceCatalog.byGender(VoiceGender.MALE, lang).isEmpty())
+            assertTrue(lang.name, TtsVoiceCatalog.byGender(VoiceGender.FEMALE, lang).isEmpty())
+        }
     }
 
     @Test fun `counterpart picks opposite-gender voice speaking the language or falls back when none speaks it`() {
-        assertEquals("aishell3-f", TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("aishell3-m"), VoiceLanguage.ZH).id)
-        assertEquals("aishell3-m", TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("aishell3-f"), VoiceLanguage.ZH).id)
+        assertEquals("aishell3-32", TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("aishell3-1"), VoiceLanguage.ZH).id)
+        assertEquals("aishell3-1", TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("aishell3-69"), VoiceLanguage.ZH).id)
+        // No Chinese voice speaks Kazakh, so the language-aware swap degrades to the plain one.
         assertEquals(
-            TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("aishell3-m")),
-            TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("aishell3-m"), VoiceLanguage.KK),
+            TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("aishell3-1")),
+            TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("aishell3-1"), VoiceLanguage.KK),
         )
     }
 
     @Test fun `effective language and display name follow the chinese pack`() {
-        val male = TtsVoiceCatalog.byId("aishell3-m")
-        assertEquals(VoiceLanguage.ZH, male.effectiveLanguage(VoiceLanguage.ZH))
-        assertEquals(VoiceLanguage.ZH, male.effectiveLanguage(VoiceLanguage.EN))
-        assertEquals("简体中文", male.displayLanguages())
+        val first = TtsVoiceCatalog.byId("aishell3-1")
+        assertEquals(VoiceLanguage.ZH, first.effectiveLanguage(VoiceLanguage.ZH))
+        assertEquals(VoiceLanguage.ZH, first.effectiveLanguage(VoiceLanguage.EN))
+        assertEquals("简体中文", first.displayLanguages())
     }
 }

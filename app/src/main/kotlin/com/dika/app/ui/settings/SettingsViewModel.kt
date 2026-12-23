@@ -95,6 +95,7 @@ import com.dika.voice.tts.TtsVoiceCatalog
 import com.dika.voice.tts.effectiveLanguage
 import com.dika.voice.core.VoiceGender
 import com.dika.voice.core.VoiceSettingsKeys
+import com.dika.voice.core.VoiceConfig
 import com.dika.voice.core.VoiceSettingsRepository
 import com.dika.voice.asr.AsrModelManager
 import com.dika.voice.asr.ContinuousAsr
@@ -102,6 +103,10 @@ import com.dika.voice.core.VoiceLanguage
 import com.dika.app.voice.VoiceModelDownloads
 import com.dika.app.voice.VoiceSamples
 import com.dika.voice.input.KwsAssets
+import com.dika.voice.input.WakeCompile
+import com.dika.voice.input.WakeLexicon
+import com.dika.voice.input.WakePhraseCompiler
+import com.dika.voice.input.WakePhraseError
 import com.dika.voice.input.WakeWords
 import com.dika.voice.tts.online.OnlineVoiceCatalog
 import com.dika.voice.tts.online.TtsRouter
@@ -238,7 +243,7 @@ data class SettingsUiState(
     val ttsDownloadProgress: Map<String, Int> = emptyMap(),
     val ttsDownloadFailed: Set<String> = emptySet(),
     val ttsRate: Float = 1.0f,
-    val ttsLiveliness: Int = 33,
+    val ttsLiveliness: Int = VoiceSettingsKeys.DEFAULT_LIVELINESS,
     // Online TTS source: "offline" or "minimax"
     val ttsSource: String = TtsRouter.OFFLINE,
     /** Never expose the raw MiniMax key in state -- only whether one is saved. */
@@ -266,6 +271,14 @@ data class SettingsUiState(
     val wakeWordHits: Int = 0,
     /** True when the KWS model is in the build; without it the switch has nothing to run. */
     val wakeWordModelReady: Boolean = false,
+    /** 唤醒词跟随助手名字：改名即改唤醒词。 */
+    val wakeWordFollowsName: Boolean = VoiceSettingsKeys.DEFAULT_WAKE_WORD_FOLLOW_NAME,
+    /** 当前真正生效的唤醒词（名字拼不出来时是回退的预设词）。 */
+    val wakePhrase: String = "",
+    /** 名字没能变成唤醒词的原因；null 表示正在用名字，或跟随已关掉。 */
+    val wakePhraseIssue: WakePhraseError? = null,
+    /** [wakePhraseIssue] 为 UNSPELLABLE 时，名字里拼不出来的那几处。 */
+    val wakePhraseUnknown: List<String> = emptyList(),
     // Voice agent (Phase 1, hidden)
     val modelTestResult: String? = null,
     val modelTestRunning: Boolean = false,
@@ -308,6 +321,24 @@ data class SettingsUiState(
     val canShareLog: Boolean get() = lastLogPath != null && !isRecordingLogs
 }
 
+/**
+ * What a typed agent name means for the wake word, computed without any strings so the page can render
+ * it in the driver's language. [phrase] is what actually wakes DiKa right now; [issue] explains why that
+ * is not the name when it is not.
+ */
+internal data class WakePhrasePreview(
+    val follows: Boolean,
+    val phrase: String,
+    val issue: WakePhraseError?,
+    val unknown: List<String>,
+)
+
+internal fun SettingsUiState.withWakePreview(preview: WakePhrasePreview): SettingsUiState = copy(
+    wakePhrase = preview.phrase,
+    wakePhraseIssue = preview.issue,
+    wakePhraseUnknown = preview.unknown,
+)
+
 @HiltViewModel
 class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // Hilt-injected dependencies
     @ApplicationContext private val appContext: Context,
@@ -347,6 +378,8 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     private val windowMethod: com.dika.app.data.vehicle.WindowMethodChannel? = null,
     private val carProfile: com.dika.app.car.AppCarProfileSource,
     private val voiceSettings: VoiceSettingsRepository,
+    /** The generated name → token tables, so this page can show what a typed name wakes on. */
+    private val wakeLexicon: WakeLexicon,
 ) : ViewModel() {
 
     /** Per-vehicle opt-in for the method-level side window channel; the hint line reports the probe. */
@@ -631,6 +664,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             val wakeWordId = config.wakeWordId ?: ""
             val wakeWordHits = settingsRepository.getWakeWordHits()
             val wakeWordModelReady = runCatching { KwsAssets.isPresent(appContext.assets) }.getOrDefault(false)
+            val wakePreview = wakePreview(config)
             val voiceLanguage = VoiceLanguage.fromCode(config.language.value)
             // Resolve through the catalog so a legacy id (a retired foreign voice) shows its migrated
             // voice selected in the UI, same as playback already resolves it. An install that never
@@ -673,6 +707,10 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                     wakeWordId = wakeWordId,
                     wakeWordHits = wakeWordHits,
                     wakeWordModelReady = wakeWordModelReady,
+                    wakeWordFollowsName = wakePreview.follows,
+                    wakePhrase = wakePreview.phrase,
+                    wakePhraseIssue = wakePreview.issue,
+                    wakePhraseUnknown = wakePreview.unknown,
                     voiceEnabled = voiceEnabled,
                     voiceKeycode = voiceKeycode,
                     closeAfterCommand = closeAfterCommand,
@@ -850,8 +888,18 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     /** The phrase itself. An unknown id lands on the default, so the config can never hold a dead word. */
     fun setWakeWord(id: String) {
         val word = WakeWords.byId(id)
-        _uiState.update { it.copy(wakeWordId = word.id) }
-        voiceSettings.setWakeWordId(word.id)
+        voiceSettings.setWakeWordPreset(word.id)
+        val preview = wakePreview(voiceSettings.read())
+        _uiState.update {
+            it.copy(wakeWordId = word.id, wakeWordFollowsName = preview.follows).withWakePreview(preview)
+        }
+    }
+
+    /** «我的名字就是唤醒词» — the driver's own word for it, off means back to the presets. */
+    fun setWakeWordFollowsName(follows: Boolean) {
+        voiceSettings.setWakeWordFollowsName(follows)
+        val preview = wakePreview(voiceSettings.read())
+        _uiState.update { it.copy(wakeWordFollowsName = follows).withWakePreview(preview) }
     }
 
     /** Save battery capacity setting. */
@@ -1573,10 +1621,29 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
      * Persists the agent's wake/display name into SharedPreferences("voice") under
      * "agent_name", same access pattern as setTtsEnabled/setTtsVoice, so
      * VoiceModule.provideAgentIdentity() can read it without querying Room.
+     *
+     * The name is also what the wake word is compiled from, so the row under the field re-renders on
+     * every keystroke: the driver sees whether the word he is typing is one the model can be told to
+     * listen for, before he closes the page and finds out by shouting at the dashboard.
      */
     fun setAgentName(name: String) {
-        _uiState.update { it.copy(agentName = name) }
         voiceSettings.setAgentName(name)
+        val preview = wakePreview(voiceSettings.read())
+        _uiState.update { it.copy(agentName = name, wakeWordFollowsName = preview.follows).withWakePreview(preview) }
+    }
+
+    /** 名字 → 唤醒词的预览。跟随关掉、名字为空或拼不出来时，[WakePhrasePreview.phrase] 是回退的预设词。 */
+    private fun wakePreview(config: VoiceConfig): WakePhrasePreview {
+        val preset = WakeWords.byId(config.wakeWordId).display
+        if (!config.wakeWordFollowsName) {
+            return WakePhrasePreview(false, preset, null, emptyList())
+        }
+        val name = config.agentName.trim()
+        if (name.isEmpty()) return WakePhrasePreview(true, preset, WakePhraseError.BLANK, emptyList())
+        return when (val compiled = WakePhraseCompiler.compile(name, wakeLexicon)) {
+            is WakeCompile.Spelled -> WakePhrasePreview(true, compiled.phrase.display, null, emptyList())
+            is WakeCompile.Unspelled -> WakePhrasePreview(true, preset, compiled.error, compiled.unknown)
+        }
     }
 
     /**

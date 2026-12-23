@@ -32,6 +32,32 @@ object SpokenTextSanitizer {
         Regex("""\bDM-i\b""", RegexOption.IGNORE_CASE) to "гибрид",
     )
 
+    /**
+     * Chinese units, and they are only ever written in Latin: an offline Chinese voice has no entry for
+     * "kWh" or "℃", and the rule FSTs it does get (phone/date/number) cover digits, dates and phone
+     * numbers — not units. Left alone, «22℃» comes out as a number plus swallowed symbols, which is the
+     * single most common thing a car assistant says wrong about its own answer.
+     *
+     * Digit-anchored on purpose: bare "km" or "V" also occur inside names and English words in the reply,
+     * and a replacement there would misread the sentence.
+     */
+    private val ZH_UNIT_REPLACEMENTS: List<Pair<Regex, String>> = listOf(
+        Regex("""(\d+)\s*(?:km\s*/\s*h|公里/小时|公里每小时)""") to "$1公里每小时",
+        Regex("""(\d+)\s*kWh""", RegexOption.IGNORE_CASE) to "$1度",
+        Regex("""(\d+)\s*km""", RegexOption.IGNORE_CASE) to "$1公里",
+        Regex("""(\d+)\s*(?:℃|°\s*C)""") to "$1度",
+        Regex("""(\d+)\s*%""") to "百分之$1",
+        Regex("""(\d+)\s*kPa""", RegexOption.IGNORE_CASE) to "$1千帕",
+        Regex("""(\d+)\s*kW""", RegexOption.IGNORE_CASE) to "$1千瓦",
+        Regex("""(\d+)\s*(?:h|小时)""", RegexOption.IGNORE_CASE) to "$1小时",
+    )
+
+    private fun unitReplacements(language: VoiceLanguage): List<Pair<Regex, String>> = when (language) {
+        VoiceLanguage.RU -> RU_UNIT_REPLACEMENTS
+        VoiceLanguage.ZH -> ZH_UNIT_REPLACEMENTS
+        else -> emptyList()
+    }
+
     fun sanitize(
         text: String,
         language: VoiceLanguage = VoiceLanguage.RU,
@@ -49,8 +75,8 @@ object SpokenTextSanitizer {
             .replace(ITALIC_STAR, "$1")
             .replace(LEFTOVER_MD, "")
         out = stripEmoji(out)
-        if (expandUnits && language == VoiceLanguage.RU) {
-            for ((pattern, replacement) in RU_UNIT_REPLACEMENTS) {
+        if (expandUnits) {
+            for ((pattern, replacement) in unitReplacements(language)) {
                 out = out.replace(pattern, replacement)
             }
         }

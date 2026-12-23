@@ -23,6 +23,7 @@ object VoiceSettingsKeys {
     const val AGENT_GENDER = "agent_gender"
     const val WAKE_WORD_ENABLED = "wake_word_enabled"
     const val WAKE_WORD_ID = "wake_word_id"
+    const val WAKE_WORD_FOLLOW_NAME = "wake_word_follow_name"
     const val DISABLE_NATIVE_ASSISTANT = "disable_native_assistant"
 
     const val DEFAULT_LANGUAGE = "zh"
@@ -33,8 +34,17 @@ object VoiceSettingsKeys {
     const val LEGACY_SEED_TTS_SOURCE = "seed"
     val LEGACY_TTS_SOURCES = setOf(LEGACY_TTS_SOURCE, LEGACY_GEMINI_TTS_SOURCE, LEGACY_SEED_TTS_SOURCE)
     const val DEFAULT_SPEECH_RATE = 1.0f
-    const val DEFAULT_LIVELINESS = 33
+
+    /**
+     * 「活人感」滑杆的中位。50 不是随手取的：TtsTuning 把 noiseScale/noiseScaleW 的曲线中心放在这里，
+     * 对应的正是 VITS 作者发布默认值（0.667 / 0.8）。旧的 33 会把两个值压到 ~0.4，发音时长被压短，
+     * 8 kHz 的中文模型听着就是囫囵吞字（车主反馈 2026-12-23）。
+     */
+    const val DEFAULT_LIVELINESS = 50
     const val DEFAULT_WAKE_WORD_ENABLED = false
+
+    /** 改名即改唤醒词：默认跟随助手名字，选预设词时关掉。 */
+    const val DEFAULT_WAKE_WORD_FOLLOW_NAME = true
 }
 
 /** 配置存储端口；Android 端由 SharedPreferences("voice") 实现，测试用内存实现。 */
@@ -86,6 +96,10 @@ class VoiceSettings(private val store: VoiceKeyValueStore) {
             voiceCompanionsCsv = store.getString(VoiceSettingsKeys.VOICE_COMPANIONS, "") ?: "",
             wakeWordEnabled = store.getBoolean(VoiceSettingsKeys.WAKE_WORD_ENABLED, VoiceSettingsKeys.DEFAULT_WAKE_WORD_ENABLED),
             wakeWordId = store.getString(VoiceSettingsKeys.WAKE_WORD_ID, null),
+            wakeWordFollowsName = store.getBoolean(
+                VoiceSettingsKeys.WAKE_WORD_FOLLOW_NAME,
+                VoiceSettingsKeys.DEFAULT_WAKE_WORD_FOLLOW_NAME,
+            ),
             nativeAssistantDisabled = store.getBoolean(VoiceSettingsKeys.DISABLE_NATIVE_ASSISTANT, false),
         )
     }
@@ -117,7 +131,17 @@ class VoiceSettings(private val store: VoiceKeyValueStore) {
     fun setVoiceCompanionsCsv(csv: String) = store.putString(VoiceSettingsKeys.VOICE_COMPANIONS, csv)
     fun setWakeWordEnabled(enabled: Boolean) =
         store.putBoolean(VoiceSettingsKeys.WAKE_WORD_ENABLED, enabled)
-    fun setWakeWordId(id: String) = store.putString(VoiceSettingsKeys.WAKE_WORD_ID, id)
+    /**
+     * 选一条预设唤醒词。同时关掉「跟随助手名字」：这两键是一件事，分开写会让读侧看到
+     * 「跟随名字 + 旧预设 id」的中间态，唤醒词会闪一下才落到 driver 刚点的那条。
+     */
+    fun setWakeWordPreset(id: String) {
+        store.putBoolean(VoiceSettingsKeys.WAKE_WORD_FOLLOW_NAME, false)
+        store.putString(VoiceSettingsKeys.WAKE_WORD_ID, id)
+    }
+
+    fun setWakeWordFollowsName(follows: Boolean) =
+        store.putBoolean(VoiceSettingsKeys.WAKE_WORD_FOLLOW_NAME, follows)
     fun setNativeAssistantDisabled(disabled: Boolean) =
         store.putBoolean(VoiceSettingsKeys.DISABLE_NATIVE_ASSISTANT, disabled)
 
@@ -164,7 +188,8 @@ class VoiceSettingsRepository(
     fun setVoiceKeycode(keycode: Int) = update { settings.setVoiceKeycode(keycode) }
     fun setVoiceCompanionsCsv(csv: String) = update { settings.setVoiceCompanionsCsv(csv) }
     fun setWakeWordEnabled(enabled: Boolean) = update { settings.setWakeWordEnabled(enabled) }
-    fun setWakeWordId(id: String) = update { settings.setWakeWordId(id) }
+    fun setWakeWordPreset(id: String) = update { settings.setWakeWordPreset(id) }
+    fun setWakeWordFollowsName(follows: Boolean) = update { settings.setWakeWordFollowsName(follows) }
     fun setNativeAssistantDisabled(disabled: Boolean) =
         update { settings.setNativeAssistantDisabled(disabled) }
     fun putRaw(key: String, value: Any) = update { settings.putRaw(key, value) }

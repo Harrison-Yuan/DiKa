@@ -25,6 +25,7 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.core.VoiceSettingsKeys
 import com.dika.voice.models.ModelLoadGuard
 
 /** JNI-shape-pinned callback: sherpa-onnx native code looks up
@@ -51,7 +52,7 @@ class SherpaTtsEngine(
     // otherwise isReady() would be false for every engine built without explicit lambdas.
     private val selectedVoice: () -> TtsVoice = { TtsVoiceCatalog.defaultFor(VoiceLanguage.DEFAULT) },
     private val rate: () -> Float = { 1.0f },
-    private val liveliness: () -> Int = { 33 },
+    private val liveliness: () -> Int = { VoiceSettingsKeys.DEFAULT_LIVELINESS },
     private val loadGuard: ModelLoadGuard? = null,
     private val voiceLanguage: () -> VoiceLanguage = { VoiceLanguage.DEFAULT },
     private val legacyHeadUnit: () -> Boolean = { Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q },
@@ -179,7 +180,9 @@ class SherpaTtsEngine(
                     // No dictionary stress marking: the Chinese archive reads its text through its
                     // own lexicon.
                     val synthesisText = text
-                    val speed = TtsTuning.speed(rate())
+                    // Offline: the slider shortens the synthesis itself, and a small VITS checkpoint past
+                    // ~1.15x eats vowels instead of pauses. See TtsTuning.offlineSpeed.
+                    val speed = TtsTuning.offlineSpeed(rate())
                     val cacheKey = if (pcmCacheable(text)) {
                         pcmCacheKey(
                             voice.id, voice.speakerId, speed, liveliness(), engine.sampleRate(),
@@ -614,7 +617,7 @@ class SherpaTtsEngine(
                     _speaking.value = true
                     if (generation.get() != myGen) { _speaking.value = false; return@execute }
                     val synthesisText = text
-                    val speed = TtsTuning.speed(rate())
+                    val speed = TtsTuning.offlineSpeed(rate())
                     val samples = synthesized(synthesisText, voice.id) {
                         accumulateSentence(
                             generate = generateSentence(engine, synthesisText, voice, speed),
@@ -746,6 +749,10 @@ class SherpaTtsEngine(
                 // No espeak-ng-data: the Chinese archive phonemizes through its own lexicon.txt,
                 // and pointing sherpa-onnx at a directory it does not ship is an error.
                 dataDir = "",
+                // jieba's word dictionary, when the archive ships one: without it the frontend has no
+                // segmentation, so no tone sandhi and no pause placement — a sentence read as separate
+                // characters, which is what "发音不标准、囫囵" sounds like from the driver's seat.
+                dictDir = modelManager.dictDir(voice),
                 noiseScale = TtsTuning.noiseScale(livelinessValue),
                 noiseScaleW = TtsTuning.noiseScaleW(livelinessValue),
             ),

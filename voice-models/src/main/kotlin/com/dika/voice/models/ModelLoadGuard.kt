@@ -97,12 +97,18 @@ class ModelLoadGuard(private val prefs: SharedPreferences) {
         const val ASR_PREFS_NAME = "asr_load_guard"
         const val TTS_PREFS_NAME = "tts_load_guard"
 
+        /** The keyword spotter gets its own file: a wake-word trip must not read as a broken ASR model
+         *  to [ModelGuardRecovery], which quarantines downloadable files and has nothing to quarantine
+         *  in an APK. */
+        const val WAKE_PREFS_NAME = "wake_load_guard"
+
         const val ARTIFACT_RECOGNIZER = "interrupted_recognizer_loads"
         const val ARTIFACT_VAD = "interrupted_vad_loads"
         const val ARTIFACT_TTS = "interrupted_tts_loads"
+        const val ARTIFACT_SPOTTER = "interrupted_spotter_loads"
         private const val KEY_LAST_RECOGNIZER_SPEC = "last_recognizer_spec"
 
-        val ARTIFACTS = listOf(ARTIFACT_RECOGNIZER, ARTIFACT_VAD, ARTIFACT_TTS)
+        val ARTIFACTS = listOf(ARTIFACT_RECOGNIZER, ARTIFACT_VAD, ARTIFACT_TTS, ARTIFACT_SPOTTER)
 
         /** 2, not 1: a single interrupted load can be an unrelated mid-load process kill
          *  (LMK, force-stop); quarantining the 153 MiB model on one such event would be a

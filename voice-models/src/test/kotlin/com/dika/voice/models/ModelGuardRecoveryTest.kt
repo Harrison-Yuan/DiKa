@@ -123,7 +123,7 @@ class ModelGuardRecoveryTest {
         ModelGuardRecovery(trippedGuard(), FakeFiles(ModelIntegrity.INTACT), journal, now = { 0L }).run()
         assertEquals(
             "guard_recovery: kept_intact=2 kept_unverified=0 deleted=0 " +
-                "last=kept_intact integrity=intact recognizer=2 vad=0 tts=0",
+                "last=kept_intact integrity=intact recognizer=2 vad=0 tts=0 spotter=0",
             ModelGuardRecovery.dumpLine(journal),
         )
     }

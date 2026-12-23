@@ -1553,6 +1553,7 @@ class TrackingService : Service(), LocationListener {
         // load marks (a native abort never reaches onDestroy, so those stay counted).
         runCatching { asrLoadGuard.withdrawInFlight() }
         runCatching { ttsLoadGuard.withdrawInFlight() }
+        wakeWord.withdrawLoadMarks()
         Trace.event(TraceArea.APP, "service-stop")
         com.dika.app.ui.widget.WidgetController.detach("service_destroy")
         ChainLog.append(this, "TrackingService onDestroy")

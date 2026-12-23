@@ -35,6 +35,7 @@ import dagger.Lazy
 import com.dika.voice.input.DuckOutcome
 import com.dika.voice.input.DuckReply
 import com.dika.voice.input.MediaDuck
+import com.dika.voice.input.WakeLexicon
 import com.dika.voice.input.SelfEchoFilter
 import com.dika.app.util.appLocalizedContext
 import com.dika.voice.tts.SherpaTtsEngine
@@ -135,6 +136,17 @@ object VoiceModule {
     @Named("ttsLoadGuard") @Provides @Singleton
     fun provideTtsLoadGuard(@ApplicationContext ctx: Context): ModelLoadGuard =
         ModelLoadGuard(ctx.getSharedPreferences(ModelLoadGuard.TTS_PREFS_NAME, Context.MODE_PRIVATE))
+
+    /** The spotter's own guard file: a wake-word crash-loop must not read to [ModelGuardRecovery] as a
+     *  corrupt downloadable ASR model, which is a different thing with a different cure. */
+    @Named("wakeLoadGuard") @Provides @Singleton
+    fun provideWakeLoadGuard(@ApplicationContext ctx: Context): ModelLoadGuard =
+        ModelLoadGuard(ctx.getSharedPreferences(ModelLoadGuard.WAKE_PREFS_NAME, Context.MODE_PRIVATE))
+
+    /** The generated name → token tables behind "the wake word is the agent's name". One instance for
+     *  the wake loop and the settings page: each table is a few hundred kilobytes of text. */
+    @Provides @Singleton
+    fun provideWakeLexicon(@ApplicationContext ctx: Context): WakeLexicon = WakeLexicon.from(ctx.assets)
 
     // Enabled on every Android SDK so Silero VAD's onset latency never clips the first syllable.
     private const val SPEECH_PRE_ROLL_MS = 400
