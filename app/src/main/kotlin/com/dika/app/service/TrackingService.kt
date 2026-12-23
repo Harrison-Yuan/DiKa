@@ -23,6 +23,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
+import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
@@ -78,7 +79,6 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
 import javax.inject.Inject
@@ -170,6 +170,9 @@ class TrackingService : Service(), LocationListener {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wakeLockRenewer: WakeLockRenewer? = null
     private var locationManager: LocationManager? = null
+    // Location callbacks run on their own thread, never the main looper: a vendor LocationManager
+    // that throws or stalls must not take the UI thread (or the process) with it.
+    private var gpsThread: HandlerThread? = null
     private val bluetoothTracker = com.dika.app.data.automation.BluetoothConnectionTracker()
 
     // Widget session (ignition-on → ignition-off) — decoupled from TripTracker GPS state.
@@ -319,9 +322,6 @@ class TrackingService : Service(), LocationListener {
 
     companion object {
         private const val TAG = "TrackingService"
-        /** BISECT 542 kill-switch for the whole start-up GPS path; flip back after the Song Pro
-         *  crash is understood (see the note at [startLocationUpdates]). */
-        private const val GPS_AT_START = false
         private const val NOTIFICATION_ID = 1
         private const val A11Y_ATTEMPTS_ANDROID10 = 2
         private const val A11Y_RECOVERY_TRACE_FLUSH_MS = 500L
@@ -1598,13 +1598,15 @@ class TrackingService : Service(), LocationListener {
         HelperBinderHolder.installOnAccepted(null)
         serviceScope.cancel()
 
-        // Remove GPS listener to prevent leak
+        // Remove GPS listener to prevent leak, then let its callback thread finish.
         try {
             locationManager?.removeUpdates(this)
             Log.d(TAG, "Location updates removed")
         } catch (e: Exception) {
             Log.w(TAG, "Failed to remove location updates: ${e.message}")
         }
+        gpsThread?.quitSafely()
+        gpsThread = null
 
         wakeLockRenewer?.stop()
         instance = null
@@ -1668,6 +1670,11 @@ class TrackingService : Service(), LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
+        if (!isUsableGpsFix(location)) {
+            // AC-06: counts/quality only, never the coordinates.
+            Log.d(TAG, "GPS fix dropped (stale, imprecise or invalid)")
+            return
+        }
         lastLocationFix = LocationFix(location, isLive = true)
         _lastLocation.value = location
         val speedKmh = if (location.hasSpeed()) location.speed * 3.6 else null
@@ -2181,18 +2188,19 @@ class TrackingService : Service(), LocationListener {
         // Whatever this run manages below (no permission, GPS off, a throwing provider), a fix
         // kept from a previous run of this service in the same process is not this run's data.
         lastLocationFix = nextSnapshotOnRestart(lastLocationFix, lastKnown = null)
-        // BISECT 542 (field record 2026-12-19, Song Pro DM-i): build 540's daemon self-grant made
-        // this car execute the GPS registration path for the first time — on a vendor
-        // LocationManager whose listener family has a documented process-killing AbstractMethodError
-        // on Android 10 (see the overrides above) — and every app start crashed inside seconds.
-        // The whole start-up GPS path (grant AND register, so a car that already holds the grant
-        // is affected too) stays dormant until it is proven safe on that unit.
-        if (!GPS_AT_START) {
-            Log.w(TAG, "location updates disabled at start (bisect 542)")
-            return
-        }
+        // BISECT 542 (Song Pro DM-i, Android 10): the vendor LocationManager's listener family
+        // throws AbstractMethodError on a provider toggle unless the deprecated methods are
+        // declared and the callback runs off the main thread. Both are handled (the three
+        // no-op overrides below, registerGpsUpdates on a HandlerThread, all calls wrapped), so
+        // GPS is on at start again.
         if (hasLocationPermission()) {
             openGpsChannel()
+            return
+        }
+        if (hasApproximateLocationOnly()) {
+            // Android 12+ user picked "approximate location": GNSS needs precise location, and
+            // silently escalating would override the user's choice.
+            Log.w(TAG, "only approximate location granted; GNSS tracking requires precise location")
             return
         }
         // DiLink shows no runtime-permission dialog: a fresh install has to be granted by the
@@ -2209,10 +2217,9 @@ class TrackingService : Service(), LocationListener {
                 return@launch
             }
             Log.i(TAG, "location self-granted via daemon, registering updates")
-            // serviceScope carries no exception handler: a vendor LocationManager that throws on
-            // the Main dispatcher would take the whole process down. The GPS channel must never
-            // be able to crash the app it runs in.
-            runCatching { withContext(Dispatchers.Main) { openGpsChannel() } }
+            // serviceScope carries no exception handler: a vendor LocationManager that throws would
+            // take the whole process down. The GPS channel must never be able to crash the app.
+            runCatching { openGpsChannel() }
                 .onFailure {
                     Log.w(TAG, "GPS channel after self-grant failed: ${it.javaClass.simpleName}: ${it.message}")
                 }
@@ -2223,11 +2230,20 @@ class TrackingService : Service(), LocationListener {
         ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 
+    private fun hasApproximateLocationOnly(): Boolean =
+        !hasLocationPermission() &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
     private fun openGpsChannel() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) !=
             PackageManager.PERMISSION_GRANTED
         ) {
             Log.w(TAG, "openGpsChannel skipped: ACCESS_FINE_LOCATION not granted")
+            return
+        }
+        if (gpsThread != null) {
+            Log.i(TAG, "GPS channel already open")
             return
         }
         val lm = getSystemService(LOCATION_SERVICE) as LocationManager
@@ -2240,12 +2256,15 @@ class TrackingService : Service(), LocationListener {
         // kilometers yet report an optimistic accuracy, and they teleported the
         // track — while parked the GPS provider goes quiet (8 m filter) and only
         // network kept firing far-away points that got recorded into the route.
-        // Same params as TripInfo (2000ms, 8m, explicit MainLooper).
-        registerGpsUpdates(lm, this, Looper.getMainLooper())
+        // Same params as TripInfo (2000ms, 8m), delivered on a dedicated HandlerThread.
+        val thread = HandlerThread("dika-gps").apply { start() }
+        gpsThread = thread
+        registerGpsUpdates(lm, this, thread.looper)
 
         // Immediate fix from GPS last-known only (like TripInfo).
         try {
             val lastKnown = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                ?.takeIf { isUsableGpsFix(it) }
             // A seed is never live; with no fresh seed (GPS off, no fix yet), any snapshot kept
             // from a previous run of this service is demoted too, so a restart never keeps
             // serving a stale point as if the listener just delivered it.
@@ -2628,6 +2647,37 @@ internal fun nextSnapshotOnRestart(
     lastKnown: Location?,
 ): TrackingService.LocationFix? =
     lastKnown?.let { TrackingService.LocationFix(it, isLive = false) } ?: previous?.copy(isLive = false)
+
+/** A live GNSS fix older than this no longer describes the car's current position. */
+internal const val GPS_MAX_AGE_MS = 30_000L
+
+/** Fixes claiming worse accuracy than this are noise (urban canyon, cold start, bad sky view). */
+internal const val GPS_MAX_ACCURACY_M = 100.0f
+
+/**
+ * Gate for a GNSS fix before it may update [TrackingService.lastLocation],
+ * [TrackingService.recentTrack] or the trip recorder: current (monotonic clock, so an NTP
+ * step never makes a fix look stale), precise enough, and not the (0,0) Null Island a cold
+ * chip reports before its first solution. A fix without an accuracy figure is accepted —
+ * not every vendor provider fills it, and dropping those would disable GPS on that unit.
+ */
+internal fun isUsableGpsFix(
+    location: Location,
+    nowElapsedNanos: Long = SystemClock.elapsedRealtimeNanos(),
+): Boolean {
+    val lat = location.latitude
+    val lon = location.longitude
+    if (!lat.isFinite() || !lon.isFinite()) return false
+    if (lat == 0.0 && lon == 0.0) return false
+    if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return false
+    if (location.hasAccuracy() && location.accuracy > GPS_MAX_ACCURACY_M) return false
+    val fixNanos = location.elapsedRealtimeNanos
+    if (fixNanos > 0L) {
+        val ageNanos = nowElapsedNanos - fixNanos
+        if (ageNanos < 0L || ageNanos > GPS_MAX_AGE_MS * 1_000_000L) return false
+    }
+    return true
+}
 
 /**
  * Копия [telemetry] с GPS-полями. Базовый payload координат не содержит —
