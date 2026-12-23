@@ -7,9 +7,9 @@ import com.dika.voice.core.VoiceGender
  *  [modelDirId] is the on-disk dir under filesDir/tts/<modelDirId> and the
  *  archive filename -- several voices can share one [modelDirId] (a
  *  multispeaker archive), selected apart by [speakerId] at synthesis time.
- *  Every archive this build ships is a VITS model that phonemizes through its own lexicon.txt
- *  instead of espeak-ng-data (the Chinese AISHELL-3 model), and needs number/date/phone rule FSTs
- *  to read digits out in words.
+ *  Every archive this build ships is a [TtsModelKind.VITS_LEXICON] model that phonemizes through
+ *  its own lexicon.txt instead of espeak-ng-data, and needs number/date/phone rule FSTs to read
+ *  digits out in words.
  *  [archiveRevision] goes up when [url] starts serving a different archive: an
  *  install holding an older revision fetches the new one (TtsModelManager.isOutdated).
  *  Voices sharing a [modelDirId] share one revision.
@@ -25,6 +25,7 @@ data class TtsVoice(
     val speakerId: Int,
     val sizeMb: Int,
     val archiveRevision: Int = 1,
+    val kind: TtsModelKind = TtsModelKind.VITS_LEXICON,
     val languages: Set<String> = setOf("zh"),
 ) {
     fun speaks(language: VoiceLanguage): Boolean = language.code in languages
@@ -90,9 +91,43 @@ object TtsVoiceCatalog {
         69 to VoiceGender.MALE,
     )
 
-    /** All five are speakers of one AISHELL-3 archive: the download lands in the same directory and only
-     *  the sid differs, so offering five of them still costs a single 30 MB fetch. [DEFAULT_ID] leads the
-     *  map, which is also what [counterpart] reaches for when leaving a male voice. */
+    /** Piper zh_CN single-speaker VITS voices (22.05 kHz) from the same k2-fsa release. The int8
+     *  archives are ~13 MB each and carry the same lexicon + rule-FST frontend as AISHELL-3, so
+     *  they run through the existing [TtsModelKind.VITS_LEXICON] path unchanged. */
+    private const val PIPER_XIAOYA_URL =
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-zh_CN-xiao_ya-medium-int8.tar.bz2"
+    private const val PIPER_CHAOWEN_URL =
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-zh_CN-chaowen-medium-int8.tar.bz2"
+    private const val PIPER_XIAOYA_DIR = "vits-piper-zh_CN-xiao_ya-medium-int8"
+    private const val PIPER_CHAOWEN_DIR = "vits-piper-zh_CN-chaowen-medium-int8"
+    private const val PIPER_SIZE_MB = 13
+
+    private val PIPER_VOICES = listOf(
+        TtsVoice(
+            id = "piper-xiaoya",
+            labelRes = R.string.settings_tts_voice_piper_xiaoya,
+            url = PIPER_XIAOYA_URL,
+            gender = VoiceGender.FEMALE,
+            modelDirId = PIPER_XIAOYA_DIR,
+            speakerId = 0,
+            sizeMb = PIPER_SIZE_MB,
+            languages = setOf("zh"),
+        ),
+        TtsVoice(
+            id = "piper-chaowen",
+            labelRes = R.string.settings_tts_voice_piper_chaowen,
+            url = PIPER_CHAOWEN_URL,
+            gender = VoiceGender.MALE,
+            modelDirId = PIPER_CHAOWEN_DIR,
+            speakerId = 0,
+            sizeMb = PIPER_SIZE_MB,
+            languages = setOf("zh"),
+        ),
+    )
+
+    /** All five AISHELL-3 speakers share one 30 MB archive (only the sid differs, so [DEFAULT_ID]
+     *  leads the list, which [counterpart] also reaches for when leaving a male voice); each Piper
+     *  voice downloads its own single-speaker archive in parallel. */
     val ALL: List<TtsVoice> = AISHELL3_KEEP.map { (speakerId, gender) ->
         TtsVoice(
             id = "aishell3-$speakerId",
@@ -104,7 +139,7 @@ object TtsVoiceCatalog {
             sizeMb = AISHELL3_SIZE_MB,
             languages = setOf("zh"),
         )
-    }
+    } + PIPER_VOICES
 
     /** Unknown/corrupted pref value -- including any retired foreign id -- falls back to the
      *  default voice. This IS the prefs migration. */

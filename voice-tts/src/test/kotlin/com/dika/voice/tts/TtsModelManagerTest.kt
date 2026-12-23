@@ -99,6 +99,21 @@ class TtsModelManagerTest {
         assertEquals(File(dir, "lexicon.txt").absolutePath, m.lexiconPath(voice))
     }
 
+    @Test
+    fun `a piper voice loads the same layout from its own directory`() {
+        val filesDir = tmp.newFolder("files-piper")
+        val m = manager(filesDir)
+        val voice = TtsVoiceCatalog.byId("piper-xiaoya")
+        val dir = File(filesDir, "tts/${voice.modelDirId}").apply { mkdirs() }
+        // Piper's .onnx keeps its upstream name; only the extension matters.
+        File(dir, "zh_CN-xiao_ya-medium.onnx").writeText("x")
+        zhLayout.filter { it != "model.onnx" }.forEach { File(dir, it).writeText("x") }
+
+        assertTrue(m.isReady(voice))
+        assertEquals(File(dir, "lexicon.txt").absolutePath, m.lexiconPath(voice))
+        assertEquals(3, m.ruleFsts(voice).split(',').size)
+    }
+
     /** A rule FST the archive does not ship must never reach sherpa: an unloadable frontend is its
      *  `exit(-1)`, which kills the process instead of throwing. */
     @Test

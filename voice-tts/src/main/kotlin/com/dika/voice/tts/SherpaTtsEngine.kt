@@ -740,26 +740,7 @@ class SherpaTtsEngine(
         val voice = selectedVoice()
         val dir = modelManager.modelDirPath(voice.modelDirId)
         val onnx = modelManager.onnxFile(voice.modelDirId)?.absolutePath ?: return null
-        val livelinessValue = liveliness()
-        val modelConfig = OfflineTtsModelConfig(
-            vits = OfflineTtsVitsModelConfig(
-                model = onnx,
-                lexicon = modelManager.lexiconPath(voice),
-                tokens = "$dir/tokens.txt",
-                // No espeak-ng-data: the Chinese archive phonemizes through its own lexicon.txt,
-                // and pointing sherpa-onnx at a directory it does not ship is an error.
-                dataDir = "",
-                // jieba's word dictionary, when the archive ships one: without it the frontend has no
-                // segmentation, so no tone sandhi and no pause placement — a sentence read as separate
-                // characters, which is what "发音不标准、囫囵" sounds like from the driver's seat.
-                dictDir = modelManager.dictDir(voice),
-                noiseScale = TtsTuning.noiseScale(livelinessValue),
-                noiseScaleW = TtsTuning.noiseScaleW(livelinessValue),
-            ),
-            numThreads = 2,
-            // NEVER "nnapi" — crashes on non-standard firmwares (sherpa-onnx#3611)
-            provider = "cpu",
-        )
+        val modelConfig = offlineModelConfig(voice, dir, onnx, liveliness())
         loadGuard?.noteLoadBegin(ModelLoadGuard.ARTIFACT_TTS)
         // ruleFsts is what reads "22 度" as 二十二度 instead of two-two 度.
         val ttsInstance = try {
@@ -775,6 +756,35 @@ class SherpaTtsEngine(
         recordIntegrityIfMissing(voice)
         ttsInstance
     }.onFailure { Log.w(TAG, "tts init failed", it) }.getOrNull()
+
+    /** Per-kind sherpa-onnx model config. A new [TtsModelKind] plugs in by adding its branch here;
+     *  the synthesis, playback and queue paths above are model-family agnostic. */
+    private fun offlineModelConfig(
+        voice: TtsVoice,
+        dir: String,
+        onnx: String,
+        livelinessValue: Int,
+    ): OfflineTtsModelConfig = when (voice.kind) {
+        TtsModelKind.VITS_LEXICON -> OfflineTtsModelConfig(
+            vits = OfflineTtsVitsModelConfig(
+                model = onnx,
+                lexicon = modelManager.lexiconPath(voice),
+                tokens = "$dir/${TtsModelKind.TOKENS_FILE}",
+                // No espeak-ng-data: VITS_LEXICON archives phonemize through their own lexicon.txt,
+                // and pointing sherpa-onnx at a directory it does not ship is an error.
+                dataDir = "",
+                // jieba's word dictionary, when the archive ships one: without it the frontend has no
+                // segmentation, so no tone sandhi and no pause placement — a sentence read as separate
+                // characters, which is what "发音不标准、囫囵" sounds like from the driver's seat.
+                dictDir = modelManager.dictDir(voice),
+                noiseScale = TtsTuning.noiseScale(livelinessValue),
+                noiseScaleW = TtsTuning.noiseScaleW(livelinessValue),
+            ),
+            numThreads = 2,
+            // NEVER "nnapi" — crashes on non-standard firmwares (sherpa-onnx#3611)
+            provider = "cpu",
+        )
+    }
 
     private val integrityQueued = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
