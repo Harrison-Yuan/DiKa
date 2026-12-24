@@ -8,7 +8,11 @@ Full releases with APK builds: <https://github.com/Harrison-Yuan/DiKa/releases>.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
 ### Fixed
+- Fixed diagnostic upload noise and traffic: a historical CrashLog entry made every later boot upload the boot report again, so automatic upload now fires only on a fresh crash, early death or native speech death from this boot; the report carries the latest 40 Trace events and a wider logcat tail (80/16 lines). Log uploads are gzip-compressed, automatic uploads keep the first 64 KB diagnostic header plus the newest 4 MB and wait for Wi-Fi above 1 MB, while manual uploads stay complete.
+- Fixed vehicle-code stability: concurrent generation is locked and an existing valid code is never regenerated; a fresh install derives it deterministically from `ANDROID_ID`, so clearing data or reinstalling on the same unit keeps the same code.
 - Fixed the wake word still not listening on the car. Song Pro RAGJ76's log of 2026-12-23 shows three processes dying 1.5-2 s after `wake: spotter build start`, with neither `wake: started` nor `wake: start failed`, and the crash guard stuck at one interrupted load. Two causes:
   1. the spotter was the only engine in this app built through sherpa-onnx's **AssetManager** constructor, and that wrapper reports a refused config by returning a null pointer instead of throwing — the next native call takes the process with it. The four files under `assets/kws/` are now staged into `filesDir/kws-models/` and the spotter is built from absolute paths, exactly as ASR and TTS have always been.
   2. `ModelLoadGuard` was wiped at every process start: the "the phrase changed, so start over" test read `detectorWordId != word.id`, which is always true in a fresh process, so the evidence that the previous one died inside native code was erased, the guard could never reach its two-load threshold, and the app crash-looped instead of losing the wake word. Only a phrase switch observed **inside this process** now clears the marks (`phraseSwitch`); inherited counts survive, two interrupted loads retire the spotter, and the vehicle services stay up; a newly installed build gets its own allowance before that happens (`alignTo`), because an APK update keeps this prefs file.
@@ -22,6 +26,8 @@ Full releases with APK builds: <https://github.com/Harrison-Yuan/DiKa/releases>.
 - Fixed a download that spent the owner's mobile data. When the recognition archive is not on disk, the session started by the steering-wheel key provisions it on the spot — so a driver never has to hunt for a download button — but that path handed the downloader `wifiAvailable = true` as a constant. On a car whose only link is its built-in SIM, one press therefore started a 74 MB transfer (111 MB for the ten Whisper languages) straight off the owner's plan. The README and `VoiceModelDownloads`' own documentation both described the gate; only the implementation was missing it. The network is now asked when the download would start, and re-asked every session. The test is "any attached or configured network is Wi-Fi", not "the default network is Wi-Fi": a head unit commonly keeps cellular as the default while the owner's hotspot is what actually carries the big files. The other silent transfer on the same path — re-fetching a voice whose archive moved on, some 30 MB a piece — goes through the same gate now; skipping it is invisible, the old archive keeps speaking and the next session on Wi-Fi updates it.
 
 ### Added
+- The Assistant home header now shows a tappable six-letter unit code that copies to the clipboard, and the GitHub bug-report template asks for it.
+- The debug site at debug.cosvast.com is now a read-only Vue 3 + Vite + Naive UI page: the home page clusters logs by vehicle code and opens paginated vehicle logs and raw content in dialogs. The server validates the unit code and head-unit model, rejects phone/emulator uploads, cleans unlabelled, duplicate and non-head-unit records, merges old test codes, accepts gzip uploads and keeps logs for 7 days.
 - The wake word follows the agent's name: rename the agent in the same field and that name becomes what wakes it. The name field and the wake-word card both show the phrase that is live right now, and say why it fell back to a preset when the name cannot be spelled (letters of another script, a character the table lacks, a phrase too long). Chinese uses the common reading, polyphones get at most four readings; English names come from a CMUdict-derived table; digits read in Chinese («小3» listens for «小三»).
 - `scripts/gen-wake-lexicon.py` regenerates the bundled `voice-input/src/main/assets/wake/` tables (Han→ppinyin, English→ARPAbet). Every entry is verified against the model's tokens.txt while it is generated, and a unit test re-checks the shipped data.
 
@@ -529,7 +535,8 @@ From this version DiKa ships under its own brand: the version number restarts at
 - Maneuver arrow on HUD and cluster: clears properly after passing a turn and no longer disappears while stopped when the navigator is quiet (#294, #301).
 - Floating widget on cars where the cluster and projection displays run as separate apps (Leopard 8, DiLink 5.1): their background windows are no longer treated as foreground app switches on the center screen (#303).
 
-[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/Harrison-Yuan/DiKa/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.3...v1.3.0
 [1.2.3]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.1...v1.2.2
