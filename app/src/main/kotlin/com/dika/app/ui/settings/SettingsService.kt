@@ -680,13 +680,10 @@ internal fun DiagnosticsRows(
     if (state.logUploadStatus != null) {
         SettingHint(text = state.logUploadStatus!!)
     }
-    SettingToggleRow(
-        title = stringResource(R.string.settings_log_upload_auto_title),
-        traceId = "log_upload_auto",
-        description = stringResource(R.string.settings_log_upload_auto_desc),
-        checked = state.logAutoUpload,
-        onCheckedChange = { viewModel.setLogAutoUpload(it) },
-    )
+    // No auto-upload toggle here on purpose: diagnostics run on the anomaly-only policy in BootScribe
+    // and FaultBudget, so a working car uploads nothing and there is nothing to switch on. The stored
+    // `log_upload_auto` key stays authoritative for anyone who turned it off in an earlier version --
+    // see DiagnosticsConsent -- and such a unit remains opted out for good.
     // USB export: copy the newest recorded log straight onto a flash drive, so the driver can carry
     // it off the head unit without a file manager. Best effort — a removable volume may be read-only.
     SettingDivider()

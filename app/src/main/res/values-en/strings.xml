@@ -271,8 +271,6 @@
     <string name="settings_log_upload_failed">Upload failed: %1$s</string>
     <string name="settings_log_upload_too_big">The log is larger than %1$d MB and cannot be uploaded.</string>
     <string name="settings_log_upload_missing">Nothing to upload — record a log first.</string>
-    <string name="settings_log_upload_auto_title">Auto-upload logs after recording</string>
-    <string name="settings_log_upload_auto_desc">Upload to debug.cosvast.com when a recording stops so the developers can look into it.</string>
     <string name="settings_about_header">About</string>
     <string name="settings_copyright">© 2026 Harrison Yuan</string>
     <string name="settings_weather_attribution">Weather data by Open-Meteo.com</string>

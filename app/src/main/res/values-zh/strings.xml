@@ -212,8 +212,6 @@
     <string name="settings_log_upload_failed">上传失败：%1$s</string>
     <string name="settings_log_upload_too_big">日志超过 %1$d MB，无法上传。</string>
     <string name="settings_log_upload_missing">没有可上传的日志，请先录制。</string>
-    <string name="settings_log_upload_auto_title">录制结束后自动上传日志</string>
-    <string name="settings_log_upload_auto_desc">停止录制后自动上传到 debug.cosvast.com，便于开发者定位问题。</string>
     <string name="settings_about_header">关于</string>
     <string name="settings_copyright">© 2026 Harrison Yuan</string>
     <string name="settings_weather_attribution">天气数据来自 Open-Meteo.com</string>

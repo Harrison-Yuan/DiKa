@@ -51,7 +51,8 @@ sealed interface LogUploadResult {
 
 /**
  * Uploads a finished recorded log to our own debug site (debug.cosvast.com), replacing the removed
- * Telegram channel. The file stays in Download; the server returns an id and a shareable page URL.
+ * Telegram channel. The server returns an id and a shareable page URL, and once it has the file
+ * [LogFileCleanup] is free to drop the local copy -- see its rules for which copy survives.
  *
  * [run] is the automatic path: a recording that stopped for good goes up by itself unless the owner
  * turned auto-upload off. [upload] is the manual path behind the Settings button. One attempt per
@@ -72,6 +73,12 @@ class LogUploader internal constructor(
     private val profile: () -> CarProfile? = { null },
     /** Automatic-path policy: Wi-Fi gate plus the header/tail slice limits. */
     private val autoUpload: AutoUploadPolicy = AutoUploadPolicy(),
+    /** Called on Dispatchers.IO once the server stored [File]: hands the path to [LogFileCleanup] so
+     *  the local copy stops taking space. A seam so tests never touch Download or prefs. */
+    private val onUploaded: (File) -> Unit = {},
+    /** The daily ceiling on automatic sends. Manual uploads are an explicit request and never gated. */
+    private val faultBudgetAllows: (String, Boolean) -> Boolean = { _, _ -> true },
+    private val spendFaultBudget: (String, Long, Boolean) -> Unit = { _, _, _ -> },
 ) {
     @Inject
     constructor(
@@ -83,6 +90,12 @@ class LogUploader internal constructor(
     ) : this(
         recorder, settings, http, DEFAULT_BASE_URL, { DeviceCode.get(ctx) }, { carProfile.profile },
         AutoUploadPolicy(wifiAvailable = { WifiAvailability.hasWifi(ctx) }),
+        onUploaded = { file ->
+            LogFileCleanup.recordUpload(ctx, file)
+            LogFileCleanup.run(ctx)
+        },
+        faultBudgetAllows = { kind, wifi -> FaultBudget.allows(ctx, kind, wifi) },
+        spendFaultBudget = { kind, bytes, wifi -> FaultBudget.spend(ctx, kind, bytes, wifi) },
     )
 
     private val client: OkHttpClient = http.newBuilder()
@@ -122,13 +135,22 @@ class LogUploader internal constructor(
             val file = File(stopped.path)
             // A big finished log waits for Wi-Fi instead of spending the driver's cellular data.
             // Leaving handledPath unset lets a later service start retry it.
-            if (deferAutoUpload(file.length(), autoUpload.wifiAvailable())) {
+            val wifi = autoUpload.wifiAvailable()
+            if (deferAutoUpload(file.length(), wifi)) {
                 Log.i(TAG, "auto upload deferred: large file waits for Wi-Fi")
+                return@collect
+            }
+            if (!faultBudgetAllows(BUDGET_KIND, wifi)) {
+                handledPath = stopped.path
+                Log.i(TAG, "auto upload skipped: daily fault budget spent")
                 return@collect
             }
             handledPath = stopped.path
             Log.i(TAG, "auto upload")
-            uploadAuto(file)
+            if (uploadAuto(file) is LogUploadResult.Uploaded) {
+                // Charged as the whole file: what actually leaves is the trimmed gzip of it, always less.
+                spendFaultBudget(BUDGET_KIND, file.length(), wifi)
+            }
         }
     }
 
@@ -144,15 +166,18 @@ class LogUploader internal constructor(
     private suspend fun uploadInternal(file: File, trim: Boolean): LogUploadResult? {
         if (!busy.compareAndSet(false, true)) return null
         _sending.value = true
-        try {
-            val result = executeUpload(file, trim)
-            _results.tryEmit(result)
-            return result
+        val result = try {
+            executeUpload(file, trim).also { _results.tryEmit(it) }
         } finally {
             _sending.value = false
             busy.set(false)
         }
+        // Only the server confirming the upload makes the local copy disposable.
+        if (result is LogUploadResult.Uploaded) settleUploaded(file)
+        return result
     }
+
+    private suspend fun settleUploaded(file: File) = withContext(Dispatchers.IO) { onUploaded(file) }
 
     @Suppress("TooGenericExceptionCaught") // network, JSON and file errors all become one status line
     private suspend fun executeUpload(file: File, trim: Boolean): LogUploadResult = withContext(Dispatchers.IO) {
@@ -213,6 +238,9 @@ class LogUploader internal constructor(
         if (carProfile != null) {
             DebugUploadHeaders.of(carProfile).forEach { (name, value) -> builder.header(name, value) }
         }
+        // Brand, hardware platform and Android version, queryable without reading the log body.
+        DeviceIdentityHeaders.of(carProfile?.identity?.autoType)
+            .forEach { (name, value) -> builder.header(name, value) }
         return builder.post(
             GzipFileRequestBody(
                 file,
@@ -230,6 +258,9 @@ class LogUploader internal constructor(
 
         /** Automatic uploads above this size wait for Wi-Fi; manual uploads are never gated. */
         internal const val WIFI_GATE_BYTES = 1024L * 1024L
+
+        /** [FaultBudget] class of a finished recording sent by itself; boot reports use their own. */
+        internal const val BUDGET_KIND = "logrecord"
 
         /** Automatic uploads keep this much of the diagnostic header plus the newest 4 MB. */
         internal const val AUTO_HEADER_BYTES = 64L * 1024L

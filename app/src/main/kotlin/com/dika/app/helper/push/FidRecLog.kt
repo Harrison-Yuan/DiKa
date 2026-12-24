@@ -62,11 +62,14 @@ internal class FidRecLog(val file: File, private val nowMs: () -> Long = System:
         /** Directory the daemon writes into; the user finds the file in «Загрузки». */
         const val DIR = "/sdcard/Download"
 
+        /** Read by LogFileCleanup, which owns the retention rules for these recordings. */
+        internal const val NAME_PREFIX = "dika_fidrec_"
+
         private const val FLUSH_INTERVAL_MS = 2000L
 
         /** File name of a run started at [atMs]. */
         fun nameFor(atMs: Long): String =
-            "dika_fidrec_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(atMs))}.txt"
+            "$NAME_PREFIX${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(atMs))}.txt"
 
         /** Human-readable start time for the file header. */
         fun startedAtText(atMs: Long): String =

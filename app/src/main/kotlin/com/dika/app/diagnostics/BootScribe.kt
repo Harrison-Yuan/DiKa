@@ -33,6 +33,7 @@ import java.util.zip.GZIPOutputStream
 @Suppress("TooManyFunctions") // single diagnostics facade for boot, crash and wake reports
 object BootScribe {
     private const val TAG = "BootScribe"
+
     internal const val PREFS_NAME = "boot_watchdog"
     internal const val KEY_STABLE = "stable"
     internal const val KEY_DEATHS = "quick_deaths"
@@ -48,7 +49,8 @@ object BootScribe {
     /** APK `lastUpdateTime` of the build this history belongs to: re-installing a build with the
      * same versionCode (a quick rebuild sideloaded from USB) still starts with a clean slate. */
     internal const val KEY_LAST_INSTALLED_AT = "last_installed_at"
-    internal const val KEY_WAKE_REPORT_DAY = "last_wake_report_day"
+    // KEY_WAKE_REPORT_DAY is gone with the daily heartbeat: a wake snapshot is now sent only behind an
+    // abnormal boot, so the day it last went out decides nothing. Its stored value is harmless debris.
     internal const val KEY_WAKE_REPORT_STATE = "last_wake_report_state"
     internal const val KEY_WAKE_REPORT_AT = "last_wake_report_at"
     /** The pid of the process that started last: the id column its logcat lines carry, which is how the
@@ -114,24 +116,11 @@ object BootScribe {
      *  the voice path); the strike is cleared at the next onAppStart by the stable flag. */
     private const val STABLE_DELAY_MS = 120_000L
 
-    private const val DAY_MS = 86_400_000L
-
-    /** The boot report's logcat window: how many of our own lines and how many native/fatal ones it keeps. */
-    internal const val APP_TAIL_LINES = 80
-    internal const val FATAL_TAIL_LINES = 16
-
-    /** The width of the process id column in `logcat -v time` output. */
-    private const val PID_COLUMN = 5
-
     /** Shortest distance between two wake-state reports of a CHANGED state. The service re-posts on
      *  every profile publication and on a driver's switch, and a burst of profile revisions (fid
      *  catalog, kind monitor, autoType — all landing within seconds of each other) must stay one
      *  upload, not four. */
     internal const val WAKE_REPORT_MIN_GAP_MS = 5 * 60_000L
-
-    /** One wake-state report per process, whatever the throttles say: the boot snapshot is the line
-     *  that answers "did it even start listening today". */
-    @Volatile private var firstWakeReportOfProcess = false
 
     /** Serialises the wake-report gate + stamp so concurrent posters cannot both pass it. */
     private val wakeReportLock = Any()
@@ -202,20 +191,23 @@ object BootScribe {
     ): Boolean = freshCrash || (!cleanStop && quickDeath && isVoiceDeathStage(prevStage))
 
     /**
-     * Pure wake-report gate: does this snapshot go up? The first one of every process always does
-     * (it is the line that answers "did the wake loop even start today"), then a new day, a boot
-     * that followed a death, or a CHANGED state that is past the gap. The service re-posts on every
-     * profile publication and on a 60 s beat, so without the [changed] key a driver's two-minute
-     * test session would be a dozen uploads; without the first-of-process pass, a reboot into the
-     * same state would say nothing at all.
+     * Pure gate: is this wake snapshot worth recording locally at all? The service posts from two
+     * coroutines (the stability timer and the state collector) on every profile publication and on a
+     * 60 s beat, so an unchanged state -- or one that changed again inside the minimum gap -- is not
+     * worth another append (RXBNDF: identical 525 B wakereports every minute for hours).
      */
-    internal fun wakeReportDue(
-        firstOfProcess: Boolean,
-        abnormal: Boolean,
-        newDay: Boolean,
-        changed: Boolean,
-        due: Boolean,
-    ): Boolean = firstOfProcess || abnormal || newDay || (changed && due)
+    internal fun wakeRecordDue(changed: Boolean, due: Boolean): Boolean = changed && due
+
+    /**
+     * Pure gate: does this wake snapshot leave the car? Only a boot that followed a death.
+     *
+     * Normal operation is recorded and never uploaded. The old gate let the first snapshot of every
+     * process and the first of every day out unconditionally, as a "did the wake loop even start
+     * today" heartbeat -- with a live fleet that heartbeat is automatic traffic and site storage spent
+     * on cars that are working, and the question it answered is answered by the crash report the
+     * moment one of them actually stops working.
+     */
+    internal fun wakeUploadDue(abnormal: Boolean): Boolean = abnormal
 
     /**
      * The in-flight-speech line of the next boot's report, from the stamp [noteSpeechBegin] left
@@ -402,6 +394,10 @@ object BootScribe {
      * boot report — which also forces that report up to the site.
      */
     fun noteSpeechBegin(context: Context, chars: Int, voice: String) {
+        // In-memory only, so it costs nothing beside the commit() below: it marks this utterance's
+        // window for CaptureWindow, which decides whether a raw-logcat fault window would be worth
+        // having open at all.
+        CaptureWindow.noteSpeechBegin(System.currentTimeMillis())
         runCatching {
             prefs(context).edit()
                 .putInt(KEY_SPEECH_CHARS, chars)
@@ -413,6 +409,7 @@ object BootScribe {
 
     /** The synthesis call came back. Clears the in-flight stamp; a death after this is not the TTS. */
     fun noteSpeechDone(context: Context) {
+        CaptureWindow.noteSpeechEnd(System.currentTimeMillis())
         runCatching {
             prefs(context).edit()
                 .remove(KEY_SPEECH_CHARS).remove(KEY_SPEECH_VOICE).remove(KEY_SPEECH_AT)
@@ -478,30 +475,28 @@ object BootScribe {
         lastWakeSnapshot = snapshot
         val p = prefs(context)
         val now = System.currentTimeMillis()
-        val today = now / DAY_MS
         // The gate and the stamp are one critical section: the service posts from two coroutines
         // (the stability timer and the state collector), and a check-then-stamp race let both read
         // "not reported yet" and upload the same state twice in one second (RAGJ76, 01:04:41 ×3).
-        val spawn = synchronized(wakeReportLock) {
-            // 554: markStable zeroes deaths/skip moments before this runs, which made the abnormal
-            // bypass dead code — a stable boot after a rough one was throttled away (Song Pro
-            // 12:48:49: the surviving boot reported no wakereport at all). The flag is stamped at
-            // the start itself, when the truth is still in hand.
+        // 554: markStable zeroes deaths/skip moments before this runs, which made the abnormal bypass
+        // dead code -- a stable boot after a rough one was throttled away (Song Pro 12:48:49). The
+        // flag is therefore read here, at the start, while the truth is still in hand.
+        val (record, send) = synchronized(wakeReportLock) {
             val abnormal = p.getBoolean(KEY_ABNORMAL_BOOT, false)
-            val newDay = p.getLong(KEY_WAKE_REPORT_DAY, 0L) != today
             val changed = p.getString(KEY_WAKE_REPORT_STATE, "") != stateKey
             val due = now - p.getLong(KEY_WAKE_REPORT_AT, 0L) >= WAKE_REPORT_MIN_GAP_MS
-            if (!wakeReportDue(firstWakeReportOfProcess, abnormal, newDay, changed, due)) return
-            firstWakeReportOfProcess = true
-            val edit = p.edit().putLong(KEY_WAKE_REPORT_DAY, today).putString(KEY_WAKE_REPORT_STATE, stateKey)
-                .putLong(KEY_WAKE_REPORT_AT, now)
-            // The rough-boot bypass is for that boot's one report, not every 60 s beat afterwards
-            // (RXBNDF, 2026-12-24: identical 525 B wakereports every minute for hours).
-            if (abnormal) edit.putBoolean(KEY_ABNORMAL_BOOT, false)
-            edit.commit()
-            true
+            if (!wakeRecordDue(changed, due)) {
+                false to false
+            } else {
+                val edit = p.edit().putString(KEY_WAKE_REPORT_STATE, stateKey).putLong(KEY_WAKE_REPORT_AT, now)
+                // The rough-boot bypass is for that boot's one report, not every 60 s beat afterwards
+                // (RXBNDF, 2026-12-24: identical 525 B wakereports every minute for hours).
+                if (abnormal) edit.putBoolean(KEY_ABNORMAL_BOOT, false)
+                edit.commit()
+                true to wakeUploadDue(abnormal)
+            }
         }
-        if (!spawn) return
+        if (!record) return
         Thread({
             val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
                 .format(java.util.Date())
@@ -516,7 +511,9 @@ object BootScribe {
             } catch (e: Exception) {
                 Log.w(TAG, "wake snapshot file failed: ${e.javaClass.simpleName}")
             }
-            upload(context, body, "wakereport_${DeviceCode.get(context)}_${stamp}.txt", DeviceCode.get(context))
+            // A healthy car keeps this line in dika_boot.txt and sends nothing; it reaches the site
+            // only inside a log the owner records by hand.
+            if (send) upload(context, body, "wakereport_${DeviceCode.get(context)}_${stamp}.txt", DeviceCode.get(context))
         }, "wake-scribe").also { it.isDaemon = true }.start()
     }
 
@@ -542,7 +539,8 @@ object BootScribe {
                     else File("/storage/emulated/0/Download", KEY_REPORT_NAME)
                 file.appendText(text)
             }.onFailure { Log.w(TAG, "window report file failed: ${it.javaClass.simpleName}") }
-            upload(context, text, "windowreport_${code}_${stamp}.txt", code)
+            // Local only: this describes a window channel that resolved correctly, i.e. a car working
+            // as designed. It reaches the site inside a log the owner records when it does not.
         }.also { it.isDaemon = true }.start()
     }
 
@@ -566,7 +564,9 @@ object BootScribe {
                     else File("/storage/emulated/0/Download", KEY_REPORT_NAME)
                 file.appendText(text)
             }.onFailure { Log.w(TAG, "wake mic probe file failed: ${it.javaClass.simpleName}") }
-            upload(context, text, "wakeprobe_${code}_${stamp}.txt", code)
+            // Local only, for the same reason as windowReport: a probe of a microphone that is
+            // hearing is a car working as designed. The A-vs-C coexistence verdict now has to come
+            // from probes inside a hand-recorded log rather than from the fleet by itself.
         }.also { it.isDaemon = true }.start()
     }
 
@@ -596,6 +596,11 @@ object BootScribe {
             val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
                 .format(java.util.Date())
             val code = DeviceCode.get(context)
+            // Captured at the anomaly itself, so it can hold what this boot's fresh buffer no longer
+            // does: the BYD service's reason for refusing a write, or the audio stack's complaint
+            // mid-utterance. Costs no extra upload; read here so only a send that reached the server
+            // can retire it.
+            val snapshot = FaultSnapshot.read(context)
             val text = buildString {
                 appendLine("boot " +
                     java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
@@ -608,23 +613,13 @@ object BootScribe {
                     " data_free=${context.filesDir.usableSpace / (1024 * 1024)}MB" +
                     " data_total=${context.filesDir.totalSpace / (1024 * 1024)}MB" +
                     " cache_free=${context.cacheDir.usableSpace / (1024 * 1024)}MB")
+                // Which fault domain this boot landed in, and the running distribution of domains past
+                // anomalies did in. The second half is what turns the armed-window choice in
+                // CaptureWindow from a judgement call into a measured one.
+                appendLine(CaptureWindow.describe(CaptureWindow.phaseAt(System.currentTimeMillis())))
+                appendLine(FaultAttribution.summary())
                 appendLine(dirLine(File(context.filesDir, "asr")))
-                crash?.let {
-                    appendLine("--- last crash (Java) ---")
-                    it.lineSequence().take(25).forEach { line -> appendLine(line) }
-                } ?: appendLine("last crash: (none — native abort or clean kill)")
-                speech?.let {
-                    appendLine("--- sherpa-onnx ---")
-                    appendLine(it)
-                }
-                traceTail()?.let {
-                    appendLine("--- trace tail ---")
-                    appendLine(it)
-                }
-                logcatTail(context, prevPid)?.let {
-                    appendLine("--- logcat tail around death ---")
-                    appendLine(it)
-                }
+                append(evidence(context, crash, speech, prevPid, snapshot))
                 appendLine()
             }
             file.appendText(text)
@@ -633,11 +628,50 @@ object BootScribe {
             // worth its POST. Quiet boots stay local-only.
             if (shouldAutoUploadBootReport(deaths, freshCrash, speech != null)) {
                 val id = upload(context, text, "bootreport_${code}_${stamp}.txt", code)
-                if (id != null) file.appendText("site: ${LogUploader.DEFAULT_BASE_URL}/?log=$id\n\n")
+                if (id != null) stampSentBootReport(context, file, id, snapshot != null)
             }
         } catch (e: Exception) {
             Log.w(TAG, "boot report failed: ${e.javaClass.simpleName}")
         }
+    }
+
+    /** What the report explains, in the order a reader wants it: the exception, the native call that
+     *  never returned, the user actions before it, the raw buffer around the death, and — only when an
+     *  anomaly captured one — the fault-domain slice this boot's own buffer no longer holds. */
+    private fun evidence(
+        context: Context,
+        crash: String?,
+        speech: String?,
+        prevPid: Int,
+        snapshot: String?,
+    ): String = buildString {
+        crash?.let {
+            appendLine("--- last crash (Java) ---")
+            it.lineSequence().take(25).forEach { line -> appendLine(line) }
+        } ?: appendLine("last crash: (none — native abort or clean kill)")
+        speech?.let {
+            appendLine("--- sherpa-onnx ---")
+            appendLine(it)
+        }
+        traceTail()?.let {
+            appendLine("--- trace tail ---")
+            appendLine(it)
+        }
+        LogcatWindow.tail(context, prevPid)?.let {
+            appendLine("--- logcat tail around death ---")
+            appendLine(it)
+        }
+        snapshot?.let {
+            appendLine("--- fault-domain snapshot ---")
+            appendLine(it)
+        }
+    }
+
+    /** The report reached the server: leave its link in the local file, and let that send retire the
+     *  snapshot it carried. A quiet boot keeps the snapshot so the next report that does go out can. */
+    private fun stampSentBootReport(context: Context, file: File, id: String, carriedSnapshot: Boolean) {
+        file.appendText("site: ${LogUploader.DEFAULT_BASE_URL}/?log=$id\n\n")
+        if (carriedSnapshot) FaultSnapshot.retire(context)
     }
 
     /** The compact profile tag every local report line and upload carries. */
@@ -661,10 +695,30 @@ object BootScribe {
         return String(out)
     }
 
-    /** POST to the same endpoint LogUploader uses. Returns the stored id, null on any failure —
-     *  an identical report body for this unit is skipped before touching the network. */
+    /** The owner's one switch for everything that leaves the car, plus the daily ceiling that keeps a
+     *  crash loop from spending it. A report is not even fingerprinted once either gate closes. */
+    private fun upload(context: Context, body: String, name: String, code: String): String? {
+        if (!DiagnosticsConsent.uploadsAllowed(context)) {
+            Log.i(TAG, "upload skipped: diagnostics uploads off ($name)")
+            return null
+        }
+        val kind = name.substringBefore('_')
+        val wifi = runCatching { com.dika.app.platform.WifiAvailability.hasWifi(context) }.getOrDefault(true)
+        if (!FaultBudget.allows(context, kind, wifi)) {
+            Log.i(TAG, "upload skipped: fault budget spent ($kind)")
+            Trace.event(TraceArea.NET, "fault-budget-blocked", "kind" to kind, "wifi" to wifi)
+            return null
+        }
+        return uploadOnce(context, body, name, code)?.also {
+            // Charged only on a stored id: a duplicate or a failed POST cost nothing.
+            FaultBudget.spend(context, kind, body.length.toLong(), wifi)
+        }
+    }
+
+    /** POST to the same endpoint LogUploader uses; returns the stored id, null on any failure. An
+     *  identical report body for this unit and kind is skipped before touching the network. */
     @Suppress("TooGenericExceptionCaught") // any upload failure is a silent local-only fallback
-    private fun upload(context: Context, body: String, name: String, code: String): String? = try {
+    private fun uploadOnce(context: Context, body: String, name: String, code: String): String? = try {
         val prefsKey = "$KEY_LAST_UPLOAD_HASH${name.substringBefore('_')}_$code"
         val fingerprint = reportFingerprint(body)
         val duplicate = synchronized(uploadDedupeLock) {
@@ -702,6 +756,10 @@ object BootScribe {
         conn.setRequestProperty("Content-Encoding", "gzip")
         debugCarProfile(context)?.let { profile ->
             DebugUploadHeaders.of(profile).forEach { (key, value) -> conn.setRequestProperty(key, value) }
+            // The boot report is often the only thing a bricked unit ever sends, so it has to carry
+            // the same identity a log upload does: brand, hardware platform, Android version.
+            DeviceIdentityHeaders.of(profile.identity.autoType)
+                .forEach { (key, value) -> conn.setRequestProperty(key, value) }
         }
         GZIPOutputStream(conn.outputStream.buffered()).use { gzip ->
             gzip.write(body.toByteArray(Charsets.UTF_8))
@@ -711,77 +769,6 @@ object BootScribe {
         conn.disconnect()
         if (!ok) return null
         return org.json.JSONObject(reply).optString("id").takeIf { it.isNotBlank() }
-    }
-
-    /** The lines the boot report keeps, in buffer order: every native/fatal line first, then the last
-     *  [appKeep] lines about our own process.
-     *
-     *  Two windows, because one union window loses the only line that matters. A native death is recorded
-     *  by `libc`/`DEBUG` a moment before the framework brings us back up, and the fresh process fills the
-     *  buffer with start-up noise about itself within a second — the single filtered `takeLast(40)` of the
-     *  2026-12-23 Song Pro report was all WindowManager and ResourcesManager lines from the new pid, with
-     *  neither the fatal signal nor the wake loop's own last line in it.
-     *
-     *  [pid] is the process that died. Matching on it is what pulls its `WakeWord`/`SherpaTtsEngine` lines
-     *  in: those tags never say "dika", so the package-name filter saw none of the loop's last words. */
-    internal fun logcatLines(
-        lines: Sequence<String>,
-        pid: Int = 0,
-        appKeep: Int = APP_TAIL_LINES,
-        fatalKeep: Int = FATAL_TAIL_LINES,
-    ): List<String> {
-        val fatal = ArrayList<String>()
-        val app = ArrayDeque<String>()
-        lines.forEach { line ->
-            if (isFatalLine(line)) {
-                fatal += line
-                if (fatal.size > fatalKeep) fatal.removeAt(0)
-            }
-            if (isOurLine(line, pid)) {
-                app.addLast(line)
-                if (app.size > appKeep) app.removeFirst()
-            }
-        }
-        return (fatal + app).distinct()
-    }
-
-    /** The framework's own record of a native death, an abort or an uncaught Java throwable, as
-     *  `logcat -v time` prints it: priority, slash, tag. */
-    internal fun isFatalLine(line: String): Boolean =
-        "Fatal signal" in line || "Abort message" in line ||
-            "F/libc" in line || "F DEBUG" in line || "E/AndroidRuntime" in line
-
-    /** A line about this app: its package named in the text, the framework's note that its process ended,
-     *  or the process id column of the [pid] that died. */
-    internal fun isOurLine(line: String, pid: Int = 0): Boolean =
-        line.contains("dika", ignoreCase = true) || "has died: fore" in line ||
-            (pid > 0 && pidTag(pid) in line)
-
-    /** How `logcat -v time` prints a process id: right-aligned in the five columns after the tag. */
-    internal fun pidTag(pid: Int): String = "(${pid.toString().padStart(PID_COLUMN, ' ')})"
-
-    /** The lines around the previous death, from the still-uncleared logcat buffer. Needs the
-     *  READ_LOGS grant the daemon self-asserts on the car — and it only lands from the NEXT app
-     *  start after that grant, so the first crash-loop boot is local-stack-only and the later
-     *  ones carry the real signal: SIGSEGV/SIGABRT tombstone headers, lmkd and AMS kill reasons.
-     *
-     *  [prevPid] is the process this report explains, taken before [onAppStart] overwrote the stamp. */
-    @Suppress("TooGenericExceptionCaught", "SwallowedException") // best-effort excerpt
-    private fun logcatTail(context: Context, prevPid: Int = 0): String? = try {
-        if (androidx.core.content.ContextCompat.checkSelfPermission(
-                context, android.Manifest.permission.READ_LOGS
-            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            null
-        } else {
-            val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time"))
-            proc.inputStream.bufferedReader().use { reader ->
-                val wanted = logcatLines(reader.lineSequence(), prevPid).joinToString("\n") { it.take(220) }
-                wanted.takeIf { it.isNotBlank() }?.take(MAX_LOGCAT_CHARS)
-            }
-        }
-    } catch (e: Exception) {
-        null
     }
 
     private fun dirLine(dir: File): String =
@@ -800,7 +787,6 @@ object BootScribe {
     }
 
     private const val MAX_REPORT_BYTES = 512L * 1024L
-    private const val MAX_LOGCAT_CHARS = 16_000
     private const val TRACE_TAIL_LINES = 40
     private const val TRACE_SNAPSHOT_TIMEOUT_MS = 800L
 }

@@ -35,6 +35,17 @@ const CAR_HEADERS = [
   "X-Car-Profile",
   "X-Car-Fingerprint",
   "X-Car-Strategies",
+  "X-Car-Model",
+];
+// Fixed device attributes (DiKa DeviceIdentityHeaders). Non-identifying hardware/platform facts, so
+// "which head unit generation is failing" is answerable by filtering instead of log-by-log reading.
+const DEVICE_HEADERS = [
+  "X-Device-Brand",
+  "X-Device-Manufacturer",
+  "X-Device-Hardware",
+  "X-Android-Version",
+  "X-Android-Sdk",
+  "X-Head-Unit",
 ];
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -46,6 +57,7 @@ const CORS_HEADERS = {
     "X-Device-Model",
     "X-Device-Code",
     ...CAR_HEADERS,
+    ...DEVICE_HEADERS,
   ].join(", "),
 };
 
@@ -452,6 +464,17 @@ async function handleUpload(req, res) {
     carProfile: headerValue(req, "x-car-profile", 128),
     carFingerprint: headerValue(req, "x-car-fingerprint", 240),
     carStrategies: headerValue(req, "x-car-strategies", 240),
+    // ASCII preset key for the AutoType (CarPresetId.key); empty when the code is unmapped.
+    carModel: headerValue(req, "x-car-model", 64),
+    // Device identity, added in the same app release: older builds simply leave these empty.
+    deviceBrand: headerValue(req, "x-device-brand", 64),
+    deviceManufacturer: headerValue(req, "x-device-manufacturer", 64),
+    deviceHardware: headerValue(req, "x-device-hardware", 64),
+    androidVersion: headerValue(req, "x-android-version", 32),
+    androidSdk: headerValue(req, "x-android-sdk", 8),
+    // Inferred by the app from the SDK level, not reported by the firmware: keep it next to the raw
+    // androidSdk above so a reader can always check the inference rather than trusting it.
+    headUnit: headerValue(req, "x-head-unit", 32),
   };
   if (dedupeKey) meta.dedupeKey = dedupeKey;
 
@@ -595,7 +618,20 @@ async function handleList(req, res, url) {
   });
 }
 
-const VEHICLE_FIELDS = ["deviceModel", "carProfile", "carAutoType", "carPowertrain", "carStrategies"];
+const VEHICLE_FIELDS = [
+  "deviceModel",
+  "carProfile",
+  "carAutoType",
+  "carPowertrain",
+  "carStrategies",
+  "carModel",
+  "deviceBrand",
+  "deviceManufacturer",
+  "deviceHardware",
+  "androidVersion",
+  "androidSdk",
+  "headUnit",
+];
 
 /** GET /api/vehicles?limit=N&offset=M — one row per device code, newest upload first. */
 async function handleVehicles(req, res, url) {

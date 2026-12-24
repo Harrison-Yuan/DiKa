@@ -16,40 +16,31 @@ class BootScribeTest {
     }
 
     /**
-     * 557: the wake-state report re-fires on a changed state, not on the clock. RAGJ76 uploaded one
-     * snapshot per day, taken 120 s into the boot — before the car profile had published its block —
+     * 557: the wake-state line is recorded on a CHANGED state, not on the clock. RAGJ76 uploaded one
+     * snapshot per day, taken 120 s into the boot -- before the car profile had published its block --
      * so the site read `profile=- windows=FID_POSITION` next to a car that had long since applied
-     * `song-pro-dmi`, and a switch flipped after boot never reached us at all.
+     * `song-pro-dmi`.
      */
-    @Test fun `the wake snapshot goes up on the first post of a process`() {
-        assertTrue(BootScribe.wakeReportDue(
-            firstOfProcess = true, abnormal = false, newDay = false, changed = false, due = false,
-        ))
+    @Test fun `a changed wake state is recorded once the gap has passed`() {
+        assertFalse(BootScribe.wakeRecordDue(changed = true, due = false))
+        assertTrue(BootScribe.wakeRecordDue(changed = true, due = true))
     }
 
-    @Test fun `a repeated snapshot of the same state stays local`() {
-        // The 60 s beat and the profile revisions land constantly; an unchanged state must not upload.
-        assertFalse(BootScribe.wakeReportDue(
-            firstOfProcess = false, abnormal = false, newDay = false, changed = false, due = true,
-        ))
+    @Test fun `an unchanged wake state is not recorded again`() {
+        // The 60 s beat and the profile revisions land constantly (RXBNDF: identical 525 B
+        // wakereports every minute for hours).
+        assertFalse(BootScribe.wakeRecordDue(changed = false, due = true))
     }
 
-    @Test fun `a changed state reports once the gap has passed`() {
-        assertFalse(BootScribe.wakeReportDue(
-            firstOfProcess = false, abnormal = false, newDay = false, changed = true, due = false,
-        ))
-        assertTrue(BootScribe.wakeReportDue(
-            firstOfProcess = false, abnormal = false, newDay = false, changed = true, due = true,
-        ))
-    }
-
-    @Test fun `a rough boot or a new day always reports`() {
-        assertTrue(BootScribe.wakeReportDue(
-            firstOfProcess = false, abnormal = true, newDay = false, changed = false, due = false,
-        ))
-        assertTrue(BootScribe.wakeReportDue(
-            firstOfProcess = false, abnormal = false, newDay = true, changed = false, due = false,
-        ))
+    /**
+     * Normal operation sends nothing at all. The first snapshot of every process and the first of
+     * every day used to go up unconditionally as a "did the wake loop even start today" heartbeat --
+     * traffic and site storage spent on cars that are working, answering a question the crash report
+     * answers the moment one of them stops.
+     */
+    @Test fun `only a boot that followed a death sends the wake snapshot up`() {
+        assertFalse(BootScribe.wakeUploadDue(abnormal = false))
+        assertTrue(BootScribe.wakeUploadDue(abnormal = true))
     }
 
     @Test fun `only a fresh crash or death uploads the boot report automatically`() {
@@ -188,66 +179,6 @@ class BootScribeTest {
             assertFalse(skip)
         }
         assertEquals(0, deaths)
-    }
-
-    /**
-     * The boot report's logcat window had to be split in two. On Song Pro RAGJ76 (2026-12-23) the wake
-     * spotter killed three processes in a row, and every boot report that followed carried only the new
-     * pid's start-up chatter: one filtered window of 40 lines, taken a second after the death, is filled
-     * by the restart before the `F libc` line that names the signal reaches it.
-     */
-    @Test fun `native fatal lines survive a restarted process flooding the window`() {
-        val fatal = "12-23 23:32:29.001 F/libc    ( 8640): Fatal signal 11 (SIGSEGV), code 1, tid 8640"
-        // The wake loop's own last words, which name no package and are only findable by pid.
-        val ours = List(BootScribe.APP_TAIL_LINES + 20) {
-            "12-23 23:32:28.${(it % 1000).toString().padStart(3, '0')} I/WakeWord( 8640): wake: frame ${"%04d".format(it)}"
-        }
-        // What the fresh process writes in the same second: not ours, and not what the report is for.
-        val noise = List(60) { "12-23 23:32:30.$it D/WindowManager( 1582): debug_draw addWindow $it" }
-
-        val kept = BootScribe.logcatLines((noise + fatal + noise + ours + noise).asSequence(), pid = 8640)
-
-        assertTrue("the fatal line came first: ${kept.first()}", kept.first().contains("Fatal signal"))
-        assertEquals(1, kept.count { "Fatal signal" in it })
-        assertEquals(BootScribe.APP_TAIL_LINES, kept.count { "I/WakeWord" in it })
-        assertEquals(0, kept.count { "debug_draw" in it })
-    }
-
-    /** The wake loop's own last words name no package, so only the id column of the dead process finds them. */
-    @Test fun `the dead process speaks through its id column`() {
-        val lines = listOf(
-            "12-23 23:32:27.042 I/WakeWord( 8640): wake: spotter build start phrase=name-11c0b7 mode=asset",
-            "12-23 23:32:27.100 I/SomeOtherApp( 9999): nothing to see here",
-            "12-23 23:32:28.564 I/NluParser( 8640): dictionary loaded (zh): templates=196",
-            "12-23 23:32:29.012 I/ActivityManager( 1582): Process com.dika.app (pid 8640) has died: fore TOP",
-            "12-23 23:32:29.200 E/AndroidRuntime( 8640): FATAL EXCEPTION: main",
-        )
-
-        val kept = BootScribe.logcatLines(lines.asSequence(), pid = 8640)
-
-        assertEquals(
-            listOf(
-                "12-23 23:32:29.200 E/AndroidRuntime( 8640): FATAL EXCEPTION: main",
-                "12-23 23:32:27.042 I/WakeWord( 8640): wake: spotter build start phrase=name-11c0b7 mode=asset",
-                "12-23 23:32:28.564 I/NluParser( 8640): dictionary loaded (zh): templates=196",
-                "12-23 23:32:29.012 I/ActivityManager( 1582): Process com.dika.app (pid 8640) has died: fore TOP",
-            ),
-            kept,
-        )
-    }
-
-    @Test fun `the pid column is the five characters logcat prints`() {
-        assertEquals("( 8640)", BootScribe.pidTag(8640))
-        assertEquals("(12345)", BootScribe.pidTag(12345))
-        assertFalse("an unstamped pid matches nothing", BootScribe.isOurLine("I/WakeWord( 8640): wake: hit", 0))
-    }
-
-    @Test fun `the oldest fatal lines give way to the newest ones`() {
-        val lines = (1..20).map { "F DEBUG   (  684): frame $it" }
-
-        val kept = BootScribe.logcatLines(lines.asSequence())
-
-        assertEquals(lines.takeLast(BootScribe.FATAL_TAIL_LINES), kept)
     }
 
     @Test fun `device codes are six unambiguous letters`() {

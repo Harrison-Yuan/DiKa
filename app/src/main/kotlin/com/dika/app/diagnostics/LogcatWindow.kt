@@ -1,0 +1,155 @@
+package com.dika.app.diagnostics
+
+import android.content.Context
+
+/**
+ * Reading the system logcat buffer, and deciding which few KB of it a report is worth.
+ *
+ * Separated from [BootScribe] because two things want the same slice for different reasons: the boot
+ * report reads the buffer of the process that just died, and [FaultSnapshot] reads it the instant an
+ * anomaly happens while that process is still alive. The READ_LOGS grant, the `logcat -d` call and the
+ * per-line cap belong in one place, not in two copies of them.
+ *
+ * DiLink's ring buffer is only ~256 KB ([LogRecorder]), so what can be read is a function of when it is
+ * read, never of how much is asked for. [lines] therefore keeps three separate slices rather than one
+ * filtered tail: a union tail of a busy head unit is filled by whatever wrote last.
+ */
+object LogcatWindow {
+
+    /** The boot report's logcat window: how many of our own lines and how many native/fatal ones it keeps. */
+    internal const val APP_TAIL_LINES = 80
+    internal const val FATAL_TAIL_LINES = 16
+
+    /** Kept lines from the fault domains whose cause sits outside this process (see [isDomainLine]).
+     *  Small on purpose: the report is a few KB and travels on cellular, and 30 framework lines is
+     *  already enough to read a rejection reason. */
+    internal const val DOMAIN_TAIL_LINES = 30
+
+    /** Tag fragments identifying those domains. Every name here exists in this repository or in the
+     *  AOSP audio stack: `bydauto` is the vehicle service namespace (bydauto-stubs), the rest are the
+     *  classes that log from outside the app process or the framework audio path the TTS route uses.
+     *
+     *  Deliberately a starting point, not a proven-complete list — which is what the captured slices
+     *  will settle. Widening it blindly would put the whole buffer back into a few-KB report. */
+    internal val DOMAIN_TAGS = listOf(
+        "bydauto",
+        "HelperClient",
+        "AdbProtocolClient",
+        "AutoVoiceDuck",
+        "AudioFlinger",
+        "AudioPolicy",
+        "AudioTrack",
+        "AudioRecord",
+    )
+
+    /** The width of the process id column in `logcat -v time` output. */
+    private const val PID_COLUMN = 5
+
+    /** What a report pays for a raw window: enough to read a rejection, not enough to matter on cellular. */
+    private const val MAX_CHARS = 16_000
+
+    /** The lines around the previous death, from the still-uncleared logcat buffer. Needs the
+     *  READ_LOGS grant the daemon self-asserts on the car — and it only lands from the NEXT app
+     *  start after that grant, so the first crash-loop boot is local-stack-only and the later
+     *  ones carry the real signal: SIGSEGV/SIGABRT tombstone headers, lmkd and AMS kill reasons.
+     *
+     *  [prevPid] is the process this report explains, taken before [BootScribe.onAppStart] overwrote
+     *  the stamp. */
+    internal fun tail(context: Context, prevPid: Int = 0): String? =
+        excerpt(context, prevPid, APP_TAIL_LINES, FATAL_TAIL_LINES, DOMAIN_TAIL_LINES)
+
+    /** The buffer, filtered to [appKeep] own-process, [fatalKeep] native and [domainKeep] domain lines.
+     *  Null when the READ_LOGS grant has not landed yet (the first boot after install) or the buffer
+     *  cannot be read at all. */
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // best-effort excerpt
+    internal fun excerpt(
+        context: Context,
+        prevPid: Int,
+        appKeep: Int,
+        fatalKeep: Int,
+        domainKeep: Int,
+    ): String? = try {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.READ_LOGS
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            null
+        } else {
+            val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time"))
+            proc.inputStream.bufferedReader().use { reader ->
+                val wanted = lines(reader.lineSequence(), prevPid, appKeep, fatalKeep, domainKeep)
+                    .joinToString("\n") { it.take(220) }
+                wanted.takeIf { it.isNotBlank() }?.take(MAX_CHARS)
+            }
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    /** The lines a report keeps, in buffer order: every native/fatal line first, then the last
+     *  [domainKeep] lines of the fault domains, then the last [appKeep] lines about our own process.
+     *
+     *  Two windows, because one union window loses the only line that matters. A native death is recorded
+     *  by `libc`/`DEBUG` a moment before the framework brings us back up, and the fresh process fills the
+     *  buffer with start-up noise about itself within a second — the single filtered `takeLast(40)` of the
+     *  2026-12-23 Song Pro report was all WindowManager and ResourcesManager lines from the new pid, with
+     *  neither the fatal signal nor the wake loop's own last line in it.
+     *
+     *  [pid] is the process that died. Matching on it is what pulls its `WakeWord`/`SherpaTtsEngine` lines
+     *  in: those tags never say "dika", so the package-name filter saw none of the loop's last words. */
+    internal fun lines(
+        lines: Sequence<String>,
+        pid: Int = 0,
+        appKeep: Int = APP_TAIL_LINES,
+        fatalKeep: Int = FATAL_TAIL_LINES,
+        domainKeep: Int = DOMAIN_TAIL_LINES,
+    ): List<String> {
+        val fatal = ArrayList<String>()
+        val app = ArrayDeque<String>()
+        val domain = ArrayDeque<String>()
+        lines.forEach { line ->
+            if (isFatalLine(line)) {
+                fatal += line
+                if (fatal.size > fatalKeep) fatal.removeAt(0)
+            }
+            if (isOurLine(line, pid)) {
+                app.addLast(line)
+                if (app.size > appKeep) app.removeFirst()
+            }
+            // Ordered so a domain line is not duplicated into the app bucket by a shared tag.
+            else if (isDomainLine(line)) {
+                domain.addLast(line)
+                if (domain.size > domainKeep) domain.removeFirst()
+            }
+        }
+        return (fatal + domain + app).distinct()
+    }
+
+    /**
+     * Lines from the two fault domains a raw logcat window is armed for ([CapturePhase.SPEECH] and
+     * [CapturePhase.VEHICLE_WRITE]) whose cause the fatal and own-process buckets structurally cannot
+     * contain. Two reasons they are missed today:
+     *
+     * - a vehicle write leaves this process entirely: `VehicleApiImpl` hands the fid to the helper
+     *   daemon, which is a separate process, so neither the dead app's pid nor the "dika" package
+     *   match ever sees the BYD service's rejection;
+     * - an audio failure is reported by the framework's audio stack, not by us.
+     */
+    internal fun isDomainLine(line: String): Boolean =
+        DOMAIN_TAGS.any { tag -> line.contains(tag, ignoreCase = true) }
+
+    /** The framework's own record of a native death, an abort or an uncaught Java throwable, as
+     *  `logcat -v time` prints it: priority, slash, tag. */
+    internal fun isFatalLine(line: String): Boolean =
+        "Fatal signal" in line || "Abort message" in line ||
+            "F/libc" in line || "F DEBUG" in line || "E/AndroidRuntime" in line
+
+    /** A line about this app: its package named in the text, the framework's note that its process ended,
+     *  or the process id column of the [pid] that died. */
+    internal fun isOurLine(line: String, pid: Int = 0): Boolean =
+        line.contains("dika", ignoreCase = true) || "has died: fore" in line ||
+            (pid > 0 && pidTag(pid) in line)
+
+    /** How `logcat -v time` prints a process id: right-aligned in the five columns after the tag. */
+    internal fun pidTag(pid: Int): String = "(${pid.toString().padStart(PID_COLUMN, ' ')})"
+}

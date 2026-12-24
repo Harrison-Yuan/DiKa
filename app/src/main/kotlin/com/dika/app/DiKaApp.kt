@@ -77,6 +77,11 @@ class DiKaApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         Trace.install(traceJournal)
+        // Fault-domain attribution needs an application context down in the vehicle write path, which
+        // has none of its own; installed here alongside the trace journal for the same reason.
+        com.dika.app.diagnostics.FaultAttribution.install(this)
+        com.dika.app.diagnostics.FaultSnapshot.install(this)
+        com.dika.app.diagnostics.CaptureWindow.noteProcessStart(System.currentTimeMillis())
         Trace.event(TraceArea.APP, "start", "version" to BuildConfig.VERSION_CODE, "name" to BuildConfig.VERSION_NAME)
         // Rarely runs on Android (a killed process gets no hooks), but costs nothing when it does.
         Runtime.getRuntime().addShutdownHook(Thread { traceJournal.flushBlocking(TRACE_FLUSH_MS) })
@@ -145,6 +150,12 @@ class DiKaApp : Application(), Configuration.Provider {
                 android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
                 BuildConfig.VERSION_NAME,
             )
+            // A car driven in short trips may never stay up long enough for the daily Work below to
+            // fire, so the recorded-log sweep also runs on every start.
+            com.dika.app.diagnostics.LogFileCleanup.run(this@DiKaApp)
+            // BootScribe reports from a plain daemon thread that cannot await the Room-backed
+            // repository, so the stored consent is mirrored to prefs once per process here.
+            com.dika.app.diagnostics.DiagnosticsConsent.refresh(settingsRepository, this@DiKaApp)
         }
         registerActivityLifecycleCallbacks(WidgetLifecycleCallbacks(this, splitOverlayController))
         // Start split-screen overlay observers (mirrors WidgetController init pattern).

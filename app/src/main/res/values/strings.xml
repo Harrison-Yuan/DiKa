@@ -286,8 +286,6 @@
     <string name="settings_log_upload_failed">Ошибка загрузки: %1$s</string>
     <string name="settings_log_upload_too_big">Лог больше %1$d МБ, загрузить его нельзя.</string>
     <string name="settings_log_upload_missing">Нечего загружать — сначала запишите лог.</string>
-    <string name="settings_log_upload_auto_title">Автозагрузка логов после записи</string>
-    <string name="settings_log_upload_auto_desc">При остановке записи автоматически загружать лог на debug.cosvast.com, чтобы разработчики могли разобраться.</string>
     <string name="settings_about_header">О приложении</string>
     <string name="settings_copyright">© 2026 Harrison Yuan</string>
     <string name="settings_weather_attribution">Данные о погоде: Open-Meteo.com</string>

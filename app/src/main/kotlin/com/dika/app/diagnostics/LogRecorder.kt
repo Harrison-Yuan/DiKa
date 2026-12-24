@@ -429,7 +429,8 @@ class LogRecorder internal constructor(
         private const val PREFS_NAME = "log_recorder"
         private const val KEY_FILE_PATH = "file_path"
         private const val KEY_STARTED_AT_MS = "started_at_ms"
-        private const val LOG_FILE_PREFIX = "dika_logs_"
+        // Read by LogFileCleanup, which owns the retention rules for everything we leave in Download.
+        internal const val LOG_FILE_PREFIX = "dika_logs_"
         private const val LOG_FILE_SUFFIX = ".txt"
         private const val MAX_LOG_COLLISION_ATTEMPTS = 1_000
 

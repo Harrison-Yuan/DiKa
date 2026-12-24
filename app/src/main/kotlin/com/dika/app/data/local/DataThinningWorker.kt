@@ -7,16 +7,22 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.dika.app.data.local.dao.ChargePointDao
 import com.dika.app.data.local.dao.TripPointDao
+import com.dika.app.diagnostics.LogFileCleanup
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
- * Daily worker that thins old data points to save disk space.
+ * Daily worker that frees disk: thins old data points and sweeps the recorded diagnostic logs.
  *
  * Thinning tiers:
  * - trip points: full resolution for 30 days, then ~1 point per 5 sec (the trip window
  *   cursor needs dense points; energy stays exact through the cumulative counter)
  * - charge points: full resolution for 7 days, ~1 per 15 sec up to 30 days, then ~1 per 60 sec
+ *
+ * The log sweep covers a service that stays resident for weeks without a process restart;
+ * `DiKaApp.onCreate` runs the same sweep for a car that never stays awake long enough for this to fire.
  */
 @HiltWorker
 class DataThinningWorker @AssistedInject constructor(
@@ -60,6 +66,10 @@ class DataThinningWorker @AssistedInject constructor(
             if (tripsDeleted > 0 || chargesDeleted > 0) {
                 Log.i(TAG, "Thinned: trip_points $tripsBefore→$tripsAfter (-$tripsDeleted), charge_points $chargesBefore→$chargesAfter (-$chargesDeleted)")
             }
+
+            // Blocking file I/O off the worker's dispatcher; it never fails the work, so a log sweep
+            // cannot hold up the Room thinning above or force a retry.
+            withContext(Dispatchers.IO) { LogFileCleanup.run(applicationContext) }
 
             Result.success()
         } catch (e: Exception) {

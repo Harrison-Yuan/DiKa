@@ -1332,6 +1332,10 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         action: String, dev: Int, fid: Int, requested: Int, readback: Int?,
         ok: Boolean, error: String?, validated: Boolean,
     ) {
+        // In-memory only: marks this command's window as the vehicle-write fault domain, so a crash or
+        // a wedged helper right after a window/seat command is attributed to it. Costs nothing beside
+        // the DAO insert below.
+        com.dika.app.diagnostics.CaptureWindow.noteVehicleWrite(System.currentTimeMillis())
         runCatching {
             writeLogDao.insert(
                 VehicleWriteLogEntity(
@@ -1347,6 +1351,22 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
                 )
             )
         }.onFailure { Log.w(TAG, "logWrite DAO insert failed: ${it.message}") }
+        // A rejected write is an anomaly in its own right: vehicle_write_log keeps the outcome, but the
+        // BYD service's reason for refusing lives only in logcat, which is why this domain is one of
+        // the two worth arming a narrow capture window for.
+        if (!ok) {
+            val phase = com.dika.app.diagnostics.CaptureWindow.phaseAt(System.currentTimeMillis())
+            com.dika.app.diagnostics.FaultAttribution.note(phase, "write_$action")
+            // Only a refusal decided outside this process needs a capture: an allowlist miss or an
+            // out-of-range value is already explained by the line above, and a `logcat -d` for it would
+            // cost a process spawn and flash to record nothing new.
+            if (com.dika.app.diagnostics.FaultSnapshot.isExternalWriteFault(error)) {
+                // The rejection reason lives in the helper daemon's process, and DiLink's logcat ring is
+                // ~256 KB: seconds from now it is gone, and the next boot report will only find fresh
+                // start-up noise. Captured here instead, held for a report that goes out anyway.
+                com.dika.app.diagnostics.FaultSnapshot.capture("write_$action")
+            }
+        }
     }
 
     companion object {

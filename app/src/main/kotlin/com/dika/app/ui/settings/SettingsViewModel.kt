@@ -170,8 +170,10 @@ data class SettingsUiState(
     val logUploading: Boolean = false,
     /** Status line of the last upload (working, uploaded URL, failure); null before it ran. */
     val logUploadStatus: String? = null,
-    /** Upload every finished recording automatically (on unless the owner turns it off). */
-    val logAutoUpload: Boolean = true,
+    // There is deliberately no auto-upload toggle in the UI any more: diagnostics are anomaly-only, so
+    // a working car sends nothing and there is nothing for the owner to switch on. The stored
+    // `log_upload_auto` key stays the authority (default on) for a unit that opted out in an earlier
+    // version, which must not be silently re-enabled -- see DiagnosticsConsent.
     /** Engineering rows (fid recorder/dump, window method, journal, debug) show on -test/debug only. */
     val engineeringToolsVisible: Boolean = fidRecorderEnabled(BuildConfig.VERSION_NAME, BuildConfig.DEBUG),
     val fidRecorderRunning: Boolean = false,
@@ -680,7 +682,8 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             val webhookUrl = settingsRepository.getString(SettingsRepository.KEY_WEBHOOK_URL, "")
             val webhookSecret = settingsRepository.getString(SettingsRepository.KEY_WEBHOOK_SECRET, "")
             val webhookSendLocation = settingsRepository.getString(SettingsRepository.KEY_WEBHOOK_SEND_LOCATION, "false") == "true"
-            val logAutoUpload = settingsRepository.isLogUploadAutoEnabled()
+            // No logAutoUpload read: the row is gone from Settings, and DiagnosticsConsent refreshes
+            // the stored key's mirror once per process at app start.
             // Never chosen here (a reinstall after an uninstall with the toggle on): show what the
             // system has, so switching the toggle off brings the assistant back. The service's
             // reconcile still leaves the packages alone until the driver chooses.
@@ -741,7 +744,6 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                     webhookUrl = webhookUrl,
                     webhookSecret = webhookSecret,
                     webhookSendLocation = webhookSendLocation,
-                    logAutoUpload = logAutoUpload,
                     disableNativeAssistant = disableNativeAssistant,
                     wakeWordEnabled = wakeWordEnabled,
                     wakeWordId = wakeWordId,
@@ -2014,11 +2016,9 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         }
     }
 
-    /** Persists the auto-upload switch and updates the row immediately. */
-    fun setLogAutoUpload(enabled: Boolean) {
-        _uiState.update { it.copy(logAutoUpload = enabled) }
-        viewModelScope.launch { settingsRepository.setLogUploadAutoEnabled(enabled) }
-    }
+    // No setLogAutoUpload(): the row was dropped from Settings. The key is still written by a restored
+    // backup or adb, and read by DiagnosticsConsent at every app start, which is what keeps a unit
+    // that opted out in an earlier version opted out.
 
     /**
      * Copy the latest recorded diagnostic log onto a USB volume so the driver can carry it off the
