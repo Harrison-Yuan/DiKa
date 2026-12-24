@@ -275,9 +275,12 @@
     <string name="settings_usb_export_failed">Не удалось записать на USB.</string>
     <string name="settings_log_upload_title">Загрузить лог на debug.cosvast.com</string>
     <string name="settings_unit_code_hint">Код машины: %1$s — назовите эти шесть букв разработчику: по нему находятся все загруженные логи этого блока, флешка не нужна.</string>
+    <string name="assistant_vehicle_code_label">Код машины</string>
+    <string name="assistant_vehicle_code_copied">Код машины скопирован</string>
+    <string name="assistant_vehicle_code_desc">Код машины %1$s. Нажмите, чтобы скопировать; сообщите его разработчику, чтобы найти логи этой машины.</string>
     <string name="settings_log_upload_desc">Загрузить самый свежий записанный лог на наш сайт отладки и получить ссылку для разработчиков.</string>
     <string name="settings_log_upload_button">Загрузить</string>
-    <string name="settings_log_upload_help">Сначала остановите запись лога выше, затем нажмите «Загрузить». Лог отправится на debug.cosvast.com и будет храниться 90 дней для разбора проблемы; в нём могут быть модель устройства, версия приложения, диагностический дамп и распознанный текст речи — загружайте осознанно.</string>
+    <string name="settings_log_upload_help">Сначала остановите запись лога выше, затем нажмите «Загрузить». Лог отправится на debug.cosvast.com и будет храниться 7 дней для разбора проблемы; в нём могут быть модель устройства, версия приложения, диагностический дамп и распознанный текст речи — загружайте осознанно.</string>
     <string name="settings_log_upload_working">Загрузка…</string>
     <string name="settings_log_uploaded">Загружено: %1$s</string>
     <string name="settings_log_upload_failed">Ошибка загрузки: %1$s</string>

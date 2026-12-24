@@ -5,6 +5,7 @@ import android.util.Log
 import com.dika.app.BuildConfig
 import com.dika.app.car.CarProfileFormat
 import com.dika.app.data.repository.SettingsRepository
+import com.dika.app.platform.WifiAvailability
 import com.dika.car.CarProfile
 import com.dika.car.CarProfileSource
 import kotlinx.coroutines.CancellationException
@@ -17,12 +18,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody
+import okio.BufferedSink
+import okio.GzipSink
+import okio.buffer
+import okio.source
 import org.json.JSONObject
 import java.io.File
+import java.io.RandomAccessFile
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -53,6 +60,7 @@ sealed interface LogUploadResult {
  * Log tag `LogUpload` (in the recorded whitelist): sizes and verdicts only, never the log body.
  */
 @Singleton
+@Suppress("LongParameterList") // seams for tests: device code, profile and the automatic-upload policy
 class LogUploader internal constructor(
     private val recorder: LogRecorder,
     private val settings: SettingsRepository,
@@ -62,6 +70,8 @@ class LogUploader internal constructor(
     private val deviceCode: () -> String = { "" },
     /** The current car profile for the upload's car-identity headers; null when omitted in tests. */
     private val profile: () -> CarProfile? = { null },
+    /** Automatic-path policy: Wi-Fi gate plus the header/tail slice limits. */
+    private val autoUpload: AutoUploadPolicy = AutoUploadPolicy(),
 ) {
     @Inject
     constructor(
@@ -70,7 +80,10 @@ class LogUploader internal constructor(
         settings: SettingsRepository,
         http: OkHttpClient,
         carProfile: CarProfileSource,
-    ) : this(recorder, settings, http, DEFAULT_BASE_URL, { DeviceCode.get(ctx) }, { carProfile.profile })
+    ) : this(
+        recorder, settings, http, DEFAULT_BASE_URL, { DeviceCode.get(ctx) }, { carProfile.profile },
+        AutoUploadPolicy(wifiAvailable = { WifiAvailability.hasWifi(ctx) }),
+    )
 
     private val client: OkHttpClient = http.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -101,25 +114,38 @@ class LogUploader internal constructor(
         recorder.state.collect { state ->
             val stopped = state.lastStopped?.takeIf { it.finished } ?: return@collect
             if (stopped.path == handledPath) return@collect
-            handledPath = stopped.path
             if (!settings.isLogUploadAutoEnabled()) {
+                handledPath = stopped.path
                 Log.i(TAG, "auto upload skipped: disabled")
                 return@collect
             }
+            val file = File(stopped.path)
+            // A big finished log waits for Wi-Fi instead of spending the driver's cellular data.
+            // Leaving handledPath unset lets a later service start retry it.
+            if (deferAutoUpload(file.length(), autoUpload.wifiAvailable())) {
+                Log.i(TAG, "auto upload deferred: large file waits for Wi-Fi")
+                return@collect
+            }
+            handledPath = stopped.path
             Log.i(TAG, "auto upload")
-            upload(File(stopped.path))
+            uploadAuto(file)
         }
     }
 
     /**
-     * Uploads [file] once. Returns null when another upload is already running.
+     * Uploads [file] once in full. Returns null when another upload is already running.
      * The result is also emitted on [results] for the UI status line.
      */
-    suspend fun upload(file: File): LogUploadResult? {
+    suspend fun upload(file: File): LogUploadResult? = uploadInternal(file, trim = false)
+
+    /** Automatic path: a big file goes up as its header plus the newest tail. */
+    internal suspend fun uploadAuto(file: File): LogUploadResult? = uploadInternal(file, trim = true)
+
+    private suspend fun uploadInternal(file: File, trim: Boolean): LogUploadResult? {
         if (!busy.compareAndSet(false, true)) return null
         _sending.value = true
         try {
-            val result = executeUpload(file)
+            val result = executeUpload(file, trim)
             _results.tryEmit(result)
             return result
         } finally {
@@ -129,7 +155,7 @@ class LogUploader internal constructor(
     }
 
     @Suppress("TooGenericExceptionCaught") // network, JSON and file errors all become one status line
-    private suspend fun executeUpload(file: File): LogUploadResult = withContext(Dispatchers.IO) {
+    private suspend fun executeUpload(file: File, trim: Boolean): LogUploadResult = withContext(Dispatchers.IO) {
         if (!file.isFile || !file.canRead() || file.length() <= 0L) {
             Log.w(TAG, "upload missing file")
             return@withContext LogUploadResult.Missing
@@ -140,7 +166,7 @@ class LogUploader internal constructor(
             return@withContext LogUploadResult.TooLarge
         }
         val carProfile = profile()
-        val request = buildRequest(file, carProfile)
+        val request = buildRequest(file, carProfile, trim)
         try {
             client.newCall(request).execute().use { response ->
                 val body = response.body?.string().orEmpty()
@@ -173,7 +199,7 @@ class LogUploader internal constructor(
         }
     }
 
-    private fun buildRequest(file: File, carProfile: CarProfile?): Request {
+    private fun buildRequest(file: File, carProfile: CarProfile?, trim: Boolean): Request {
         val safeName = file.name.replace(HEADER_BREAKING_CHARS, "_")
         val builder = Request.Builder()
             .url("${baseUrl.trimEnd('/')}/api/logs")
@@ -183,10 +209,18 @@ class LogUploader internal constructor(
             .header("X-Device-Model", (Build.MODEL ?: "").replace(HEADER_BREAKING_CHARS, "_"))
             // Six letters the owner can read aloud; the site lists a unit's uploads by them.
             .header("X-Device-Code", deviceCode())
+            .header("Content-Encoding", "gzip")
         if (carProfile != null) {
             DebugUploadHeaders.of(carProfile).forEach { (name, value) -> builder.header(name, value) }
         }
-        return builder.post(file.asRequestBody(TEXT_MEDIA_TYPE)).build()
+        return builder.post(
+            GzipFileRequestBody(
+                file,
+                TEXT_MEDIA_TYPE,
+                trimHeaderBytes = if (trim) autoUpload.headerBytes else 0L,
+                trimTailBytes = if (trim) autoUpload.tailBytes else 0L,
+            ),
+        ).build()
     }
 
     companion object {
@@ -194,8 +228,93 @@ class LogUploader internal constructor(
         const val DEFAULT_BASE_URL = "https://debug.cosvast.com"
         const val MAX_UPLOAD_BYTES = 50L * 1024L * 1024L
 
+        /** Automatic uploads above this size wait for Wi-Fi; manual uploads are never gated. */
+        internal const val WIFI_GATE_BYTES = 1024L * 1024L
+
+        /** Automatic uploads keep this much of the diagnostic header plus the newest 4 MB. */
+        internal const val AUTO_HEADER_BYTES = 64L * 1024L
+        internal const val AUTO_TAIL_BYTES = 4L * 1024L * 1024L
+
+        internal fun deferAutoUpload(sizeBytes: Long, wifi: Boolean): Boolean =
+            sizeBytes > WIFI_GATE_BYTES && !wifi
+
         private const val HTTP_TOO_LARGE = 413
         private val TEXT_MEDIA_TYPE = "text/plain; charset=utf-8".toMediaType()
         private val HEADER_BREAKING_CHARS = Regex("[\\r\\n]")
+    }
+}
+
+/** Limits for the automatic upload path; tests shrink them to exercise trimming cheaply. */
+internal data class AutoUploadPolicy(
+    val wifiAvailable: () -> Boolean = { true },
+    val headerBytes: Long = LogUploader.AUTO_HEADER_BYTES,
+    val tailBytes: Long = LogUploader.AUTO_TAIL_BYTES,
+)
+
+/**
+ * Streams a file through gzip so a 50 MB log leaves the car as a few MB. In automatic mode a large
+ * file keeps its header plus a bounded tail, dropping the middle that no longer explains the issue.
+ */
+private class GzipFileRequestBody(
+    private val file: File,
+    private val mediaType: MediaType,
+    private val trimHeaderBytes: Long = 0L,
+    private val trimTailBytes: Long = 0L,
+) : RequestBody() {
+    private val trimmed: Boolean
+        get() = trimHeaderBytes > 0L && trimTailBytes > 0L &&
+            file.length() > trimHeaderBytes + trimTailBytes
+
+    override fun contentType(): MediaType = mediaType
+
+    override fun contentLength(): Long = -1L
+
+    override fun writeTo(sink: BufferedSink) {
+        val buffered = GzipSink(sink).buffer()
+        if (trimmed) writeTrimmed(buffered) else file.inputStream().source().use { buffered.writeAll(it) }
+        buffered.close()
+    }
+
+    private fun writeTrimmed(out: BufferedSink) {
+        val size = file.length()
+        RandomAccessFile(file, "r").use { raf ->
+            writeHeader(raf, out)
+            out.writeUtf8(
+                "\n--- [trimmed: first ${trimHeaderBytes / 1024} KB + last ${trimTailBytes / 1024 / 1024} MB " +
+                    "of ${size / 1024} KB] ---\n",
+            )
+            val tailStart = maxOf(trimHeaderBytes, size - trimTailBytes)
+            raf.seek(tailStart)
+            if (tailStart > trimHeaderBytes) skipPartialLine(raf)
+            copyTail(raf, out)
+        }
+    }
+
+    private fun writeHeader(raf: RandomAccessFile, out: BufferedSink) {
+        val header = ByteArray(trimHeaderBytes.toInt())
+        raf.readFully(header)
+        var end = header.size
+        while (end > 0 && header[end - 1] != '\n'.code.toByte()) end--
+        out.write(header, 0, if (end > 0) end else header.size)
+    }
+
+    private fun skipPartialLine(raf: RandomAccessFile) {
+        while (true) {
+            val b = raf.read()
+            if (b == -1 || b == '\n'.code) break
+        }
+    }
+
+    private fun copyTail(raf: RandomAccessFile, out: BufferedSink) {
+        val buffer = ByteArray(COPY_BUFFER_BYTES)
+        while (true) {
+            val read = raf.read(buffer)
+            if (read <= 0) break
+            out.write(buffer, 0, read)
+        }
+    }
+
+    private companion object {
+        const val COPY_BUFFER_BYTES = 16 * 1024
     }
 }

@@ -2,6 +2,7 @@ package com.dika.app.diagnostics
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,6 +50,29 @@ class BootScribeTest {
         assertTrue(BootScribe.wakeReportDue(
             firstOfProcess = false, abnormal = false, newDay = true, changed = false, due = false,
         ))
+    }
+
+    @Test fun `only a fresh crash or death uploads the boot report automatically`() {
+        assertFalse(BootScribe.shouldAutoUploadBootReport(deaths = 0, freshCrash = false, speechDeath = false))
+        assertTrue(BootScribe.shouldAutoUploadBootReport(deaths = 1, freshCrash = false, speechDeath = false))
+        assertTrue(BootScribe.shouldAutoUploadBootReport(deaths = 0, freshCrash = true, speechDeath = false))
+        assertTrue(BootScribe.shouldAutoUploadBootReport(deaths = 0, freshCrash = false, speechDeath = true))
+    }
+
+    /** RXBNDF, 2026-12-24: the same wakereport body uploaded dozens of times per hour, differing
+     *  only in the stamp. The fingerprint must collapse those while still separating real changes. */
+    @Test fun `report fingerprint ignores its own upload timestamp`() {
+        val first = "wake_state 20261224_070837 ver=1.3.0(566) code=RXBNDF\nwake_word: listening=false\n"
+        val later = "wake_state 20261224_070839 ver=1.3.0(566) code=RXBNDF\nwake_word: listening=false\n"
+        assertEquals(BootScribe.reportFingerprint(first), BootScribe.reportFingerprint(later))
+        val changed = "wake_state 20261224_070839 ver=1.3.0(566) code=RXBNDF\nwake_word: listening=true\n"
+        assertNotEquals(BootScribe.reportFingerprint(first), BootScribe.reportFingerprint(changed))
+    }
+
+    @Test fun `boot report fingerprint also normalises its timestamp`() {
+        val first = "boot 2026-12-24 07:08:37 ver=1.3.0(566) code=RXBNDF\nlast crash: none\n"
+        val later = "boot 2026-12-25 08:09:38 ver=1.3.0(566) code=RXBNDF\nlast crash: none\n"
+        assertEquals(BootScribe.reportFingerprint(first), BootScribe.reportFingerprint(later))
     }
 
     /**
@@ -175,7 +199,9 @@ class BootScribeTest {
     @Test fun `native fatal lines survive a restarted process flooding the window`() {
         val fatal = "12-23 23:32:29.001 F/libc    ( 8640): Fatal signal 11 (SIGSEGV), code 1, tid 8640"
         // The wake loop's own last words, which name no package and are only findable by pid.
-        val ours = List(60) { "12-23 23:32:28.$it I/WakeWord( 8640): wake: frame ${"%04d".format(it)}" }
+        val ours = List(BootScribe.APP_TAIL_LINES + 20) {
+            "12-23 23:32:28.${(it % 1000).toString().padStart(3, '0')} I/WakeWord( 8640): wake: frame ${"%04d".format(it)}"
+        }
         // What the fresh process writes in the same second: not ours, and not what the report is for.
         val noise = List(60) { "12-23 23:32:30.$it D/WindowManager( 1582): debug_draw addWindow $it" }
 
@@ -221,7 +247,7 @@ class BootScribeTest {
 
         val kept = BootScribe.logcatLines(lines.asSequence())
 
-        assertEquals((9..20).map { "F DEBUG   (  684): frame $it" }, kept)
+        assertEquals(lines.takeLast(BootScribe.FATAL_TAIL_LINES), kept)
     }
 
     @Test fun `device codes are six unambiguous letters`() {
@@ -232,5 +258,13 @@ class BootScribeTest {
         assertFalse("confusable O", DeviceCode.isValid("K7MNOQ"))
         assertFalse("confusable 1", DeviceCode.isValid("K7MNP1"))
         assertFalse("confusable I", DeviceCode.isValid("K7MNPI"))
+    }
+
+    @Test fun `a fresh device code is deterministic per unit seed`() {
+        val a = DeviceCode.codeFromSeed("android-id-1")
+        val b = DeviceCode.codeFromSeed("android-id-1")
+        assertEquals(a, b)
+        assertTrue(DeviceCode.isValid(a))
+        assertNotEquals(a, DeviceCode.codeFromSeed("android-id-2"))
     }
 }

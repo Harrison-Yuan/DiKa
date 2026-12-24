@@ -11,7 +11,9 @@ services:
       DEBUG_LOG_DIR: "/app/data"
       PUBLIC_BASE_URL: "https://debug.cosvast.com"
       MAX_LOG_BYTES: "52428800"
-      RETENTION_DAYS: "90"
+      RETENTION_DAYS: "7"
+      # 旧随机代码的历史日志并入当前车机代码，避免首页出现同一台车的多条记录。
+      VEHICLE_CODE_ALIASES: "2YNVNG:RAGJ76,RXBNDF:RAGJ76"
     volumes:
       - dika-debug-data:/app/data
 

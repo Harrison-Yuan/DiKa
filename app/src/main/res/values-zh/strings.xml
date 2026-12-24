@@ -201,9 +201,12 @@
     <string name="settings_usb_export_failed">写入 U 盘失败。</string>
     <string name="settings_log_upload_title">上传日志到 debug.cosvast.com</string>
     <string name="settings_unit_code_hint">车辆代码：%1$s —— 报问题时把这六个字母告诉开发者，这台车上传过的日志按它查找，不再需要 U 盘。</string>
+    <string name="assistant_vehicle_code_label">车辆代码</string>
+    <string name="assistant_vehicle_code_copied">已复制车辆代码</string>
+    <string name="assistant_vehicle_code_desc">车辆代码 %1$s，点击复制；报问题时告诉开发者即可按它查日志</string>
     <string name="settings_log_upload_desc">把最新录制的日志上传到我们自己的调试站，返回可分享给开发者的查看链接。</string>
     <string name="settings_log_upload_button">上传</string>
-    <string name="settings_log_upload_help">先把上方录制的日志停止或等待自动停止，再点击上传。日志会上传到 debug.cosvast.com 并保存 90 天，仅用于排查问题；内容可能包含设备型号、应用版本、诊断转储和语音识别文本，请在知情后上传。</string>
+    <string name="settings_log_upload_help">先把上方录制的日志停止或等待自动停止，再点击上传。日志会上传到 debug.cosvast.com 并保存 7 天，仅用于排查问题；内容可能包含设备型号、应用版本、诊断转储和语音识别文本，请在知情后上传。</string>
     <string name="settings_log_upload_working">正在上传…</string>
     <string name="settings_log_uploaded">已上传：%1$s</string>
     <string name="settings_log_upload_failed">上传失败：%1$s</string>

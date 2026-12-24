@@ -17,11 +17,14 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.util.zip.GZIPInputStream
 
 class LogUploaderTest {
 
@@ -71,7 +74,45 @@ class LogUploaderTest {
         assertEquals("/api/logs", recorded.path)
         assertEquals("text/plain; charset=utf-8", recorded.getHeader("Content-Type"))
         assertEquals("dika_logs_20261219_101112.txt", recorded.getHeader("X-File-Name"))
-        assertEquals("hello log\n", recorded.body.readUtf8())
+        assertEquals("gzip", recorded.getHeader("Content-Encoding"))
+        val plain = GZIPInputStream(recorded.body.inputStream()).use { it.readBytes().toString(Charsets.UTF_8) }
+        assertEquals("hello log\n", plain)
+    }
+
+    @Test fun `large automatic uploads wait for Wi-Fi, manual ones do not`() {
+        val limit = LogUploader.WIFI_GATE_BYTES
+        assertTrue(LogUploader.deferAutoUpload(limit + 1, wifi = false))
+        assertFalse(LogUploader.deferAutoUpload(limit + 1, wifi = true))
+        assertFalse(LogUploader.deferAutoUpload(limit, wifi = false))
+    }
+
+    @Test fun `an automatic upload keeps the header and newest tail of a big log`() = runTest {
+        server.enqueue(
+            MockResponse().setResponseCode(201).setBody(
+                """{"ok":true,"id":"abcd1234","url":"https://debug.cosvast.com/?log=abcd1234"}""",
+            ),
+        )
+        val recorder = mockk<LogRecorder>(relaxed = true) {
+            every { state } returns MutableStateFlow(LogRecorder.State())
+        }
+        val settings = SettingsRepository(FakeSettingsDao(), mockk(relaxed = true))
+        val trimUploader = LogUploader(
+            recorder, settings, OkHttpClient(), server.url("/").toString().trimEnd('/'),
+            autoUpload = AutoUploadPolicy(headerBytes = 20, tailBytes = 30),
+        )
+        val big = tmp.newFile("dika_logs_big.txt").also { file ->
+            file.writeText("HEADER\n" + (1..200).joinToString("") { "line-$it-xxxxxxxx\n" } + "TAIL-MARKER\n")
+        }
+
+        val result = trimUploader.uploadAuto(big)
+
+        assertTrue(result is LogUploadResult.Uploaded)
+        val recorded = server.takeRequest()
+        val plain = GZIPInputStream(recorded.body.inputStream()).use { it.readBytes().toString(Charsets.UTF_8) }
+        assertTrue(plain.startsWith("HEADER\n"))
+        assertTrue(plain.contains("--- [trimmed:"))
+        assertTrue(plain.endsWith("TAIL-MARKER\n"))
+        assertTrue(plain.length < big.readText().length)
     }
 
     @Test fun `upload carries the car profile headers`() = runTest {

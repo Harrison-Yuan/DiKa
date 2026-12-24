@@ -8,7 +8,11 @@ import android.os.SystemClock
 import android.util.Log
 import com.dika.app.BuildConfig
 import com.dika.app.util.CrashLog
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.security.MessageDigest
+import java.util.zip.GZIPOutputStream
 
 /**
  * Crash-loop lifeline, read at the very start of Application.onCreate.
@@ -113,8 +117,8 @@ object BootScribe {
     private const val DAY_MS = 86_400_000L
 
     /** The boot report's logcat window: how many of our own lines and how many native/fatal ones it keeps. */
-    internal const val APP_TAIL_LINES = 40
-    internal const val FATAL_TAIL_LINES = 12
+    internal const val APP_TAIL_LINES = 80
+    internal const val FATAL_TAIL_LINES = 16
 
     /** The width of the process id column in `logcat -v time` output. */
     private const val PID_COLUMN = 5
@@ -131,6 +135,13 @@ object BootScribe {
 
     /** Serialises the wake-report gate + stamp so concurrent posters cannot both pass it. */
     private val wakeReportLock = Any()
+
+    /** Serialises the upload fingerprint check + stamp so two report threads cannot both post it. */
+    private val uploadDedupeLock = Any()
+    private const val KEY_LAST_UPLOAD_HASH = "last_upload_hash_"
+    private const val HEX_CHARS = "0123456789abcdef"
+    private val UPLOAD_STAMP_RE = Regex("""\b\d{8}_\d{6}\b""")
+    private val BOOT_STAMP_RE = Regex("""\b\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\b""")
 
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -314,9 +325,14 @@ object BootScribe {
             edit.remove(KEY_SPEECH_CHARS).remove(KEY_SPEECH_VOICE).remove(KEY_SPEECH_AT)
         }
         edit.commit()
-        Thread({ report(context, prevStage, cleanStop, speech, prevPid) }, "boot-scribe")
+        Thread({ report(context, prevStage, cleanStop, speech, prevPid, prior.fresh) }, "boot-scribe")
             .also { it.isDaemon = true }.start()
     }
+
+    /** Only this boot's own anomaly pays for an automatic upload — a stale CrashLog line from
+     *  yesterday must not make every later boot upload the same report. */
+    internal fun shouldAutoUploadBootReport(deaths: Int, freshCrash: Boolean, speechDeath: Boolean): Boolean =
+        deaths >= 1 || freshCrash || speechDeath
 
     /**
      * 555: this process asked to be stopped (service onDestroy, cold-boot stop, or the Android 10
@@ -477,8 +493,12 @@ object BootScribe {
             val due = now - p.getLong(KEY_WAKE_REPORT_AT, 0L) >= WAKE_REPORT_MIN_GAP_MS
             if (!wakeReportDue(firstWakeReportOfProcess, abnormal, newDay, changed, due)) return
             firstWakeReportOfProcess = true
-            p.edit().putLong(KEY_WAKE_REPORT_DAY, today).putString(KEY_WAKE_REPORT_STATE, stateKey)
-                .putLong(KEY_WAKE_REPORT_AT, now).commit()
+            val edit = p.edit().putLong(KEY_WAKE_REPORT_DAY, today).putString(KEY_WAKE_REPORT_STATE, stateKey)
+                .putLong(KEY_WAKE_REPORT_AT, now)
+            // The rough-boot bypass is for that boot's one report, not every 60 s beat afterwards
+            // (RXBNDF, 2026-12-24: identical 525 B wakereports every minute for hours).
+            if (abnormal) edit.putBoolean(KEY_ABNORMAL_BOOT, false)
+            edit.commit()
             true
         }
         if (!spawn) return
@@ -552,13 +572,14 @@ object BootScribe {
 
     /** One appended block per start. Deliberately tiny and dependency-free: it must still be
      *  writable when the rest of the app is falling over. */
-    @Suppress("TooGenericExceptionCaught") // boot report is best-effort and must never crash the app
+    @Suppress("TooGenericExceptionCaught", "LongParameterList") // boot report inputs, best-effort never crash
     private fun report(
         context: Context,
         prevStage: String = "-",
         cleanStop: Boolean = false,
         speech: String? = null, // read/consumed by onAppStart so the strike decision sees it too
         prevPid: Int = 0, // the process the logcat tail below has to explain
+        freshCrash: Boolean = false, // this boot's own uncaught exception, not an old CrashLog entry
     ) {
         try {
             val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
@@ -596,6 +617,10 @@ object BootScribe {
                     appendLine("--- sherpa-onnx ---")
                     appendLine(it)
                 }
+                traceTail()?.let {
+                    appendLine("--- trace tail ---")
+                    appendLine(it)
+                }
                 logcatTail(context, prevPid)?.let {
                     appendLine("--- logcat tail around death ---")
                     appendLine(it)
@@ -604,9 +629,9 @@ object BootScribe {
             }
             file.appendText(text)
             // No USB round-trip needed to see a crash loop: a boot that follows a death (or carries
-            // a recorded crash, or died inside a native speech call) is small, rare and worth its
-            // POST. Quiet boots stay local-only.
-            if (deaths >= 1 || crash != null || speech != null) {
+            // this boot's fresh crash, or died inside a native speech call) is small, rare and
+            // worth its POST. Quiet boots stay local-only.
+            if (shouldAutoUploadBootReport(deaths, freshCrash, speech != null)) {
                 val id = upload(context, text, "bootreport_${code}_${stamp}.txt", code)
                 if (id != null) file.appendText("site: ${LogUploader.DEFAULT_BASE_URL}/?log=$id\n\n")
             }
@@ -619,10 +644,50 @@ object BootScribe {
     private fun profileTag(context: Context): String =
         debugCarProfile(context)?.let { com.dika.app.car.CarProfileFormat.summary(it) } ?: "profile=-"
 
+    /**
+     * SHA-256 of a report body with its own upload timestamps blanked. An unchanged state maps to
+     * the same key on every beat, while a changed state (or a new report kind) hashes differently.
+     */
+    internal fun reportFingerprint(body: String): String {
+        val normalized = body.replace(UPLOAD_STAMP_RE, "<ts>").replace(BOOT_STAMP_RE, "<ts>")
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(normalized.toByteArray(Charsets.UTF_8))
+        val out = CharArray(digest.size * 2)
+        for (i in digest.indices) {
+            val v = digest[i].toInt() and 0xFF
+            out[i * 2] = HEX_CHARS[v ushr 4]
+            out[i * 2 + 1] = HEX_CHARS[v and 0x0F]
+        }
+        return String(out)
+    }
+
     /** POST to the same endpoint LogUploader uses. Returns the stored id, null on any failure —
-     *  the boot path must never block or die on the network. */
+     *  an identical report body for this unit is skipped before touching the network. */
     @Suppress("TooGenericExceptionCaught") // any upload failure is a silent local-only fallback
     private fun upload(context: Context, body: String, name: String, code: String): String? = try {
+        val prefsKey = "$KEY_LAST_UPLOAD_HASH${name.substringBefore('_')}_$code"
+        val fingerprint = reportFingerprint(body)
+        val duplicate = synchronized(uploadDedupeLock) {
+            prefs(context).getString(prefsKey, null) == fingerprint
+        }
+        if (duplicate) {
+            Log.i(TAG, "duplicate upload skipped: $name")
+            null
+        } else {
+            val id = postReport(context, body, name, code)
+            if (id != null) {
+                synchronized(uploadDedupeLock) {
+                    prefs(context).edit().putString(prefsKey, fingerprint).apply()
+                }
+            }
+            id
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "boot upload failed: ${e.javaClass.simpleName}")
+        null
+    }
+
+    private fun postReport(context: Context, body: String, name: String, code: String): String? {
         val conn = java.net.URL("${LogUploader.DEFAULT_BASE_URL}/api/logs")
             .openConnection() as javax.net.ssl.HttpsURLConnection
         conn.connectTimeout = 8_000
@@ -634,17 +699,18 @@ object BootScribe {
         conn.setRequestProperty("X-App-Version", BuildConfig.VERSION_NAME)
         conn.setRequestProperty("X-Device-Model", Build.MODEL ?: "")
         conn.setRequestProperty("X-Device-Code", code)
+        conn.setRequestProperty("Content-Encoding", "gzip")
         debugCarProfile(context)?.let { profile ->
             DebugUploadHeaders.of(profile).forEach { (key, value) -> conn.setRequestProperty(key, value) }
         }
-        conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        GZIPOutputStream(conn.outputStream.buffered()).use { gzip ->
+            gzip.write(body.toByteArray(Charsets.UTF_8))
+        }
         val ok = conn.responseCode in 200..299
         val reply = if (ok) conn.inputStream.bufferedReader().use { it.readText() } else ""
         conn.disconnect()
-        if (!ok) null else org.json.JSONObject(reply).optString("id").takeIf { it.isNotBlank() }
-    } catch (e: Exception) {
-        Log.w(TAG, "boot upload failed: ${e.javaClass.simpleName}")
-        null
+        if (!ok) return null
+        return org.json.JSONObject(reply).optString("id").takeIf { it.isNotBlank() }
     }
 
     /** The lines the boot report keeps, in buffer order: every native/fatal line first, then the last
@@ -725,6 +791,16 @@ object BootScribe {
             "asr=${kb / 1024}MB files=${dir.list()?.sorted()?.joinToString(",") ?: "-"}"
         }
 
+    /** The user actions right before the death, from the in-memory event journal. */
+    private fun traceTail(): String? {
+        val lines = runCatching {
+            runBlocking { withTimeoutOrNull(TRACE_SNAPSHOT_TIMEOUT_MS) { Trace.lines() } }
+        }.getOrNull() ?: return null
+        return lines.takeLast(TRACE_TAIL_LINES).joinToString("\n").takeIf { it.isNotBlank() }
+    }
+
     private const val MAX_REPORT_BYTES = 512L * 1024L
-    private const val MAX_LOGCAT_CHARS = 9_000
+    private const val MAX_LOGCAT_CHARS = 16_000
+    private const val TRACE_TAIL_LINES = 40
+    private const val TRACE_SNAPSHOT_TIMEOUT_MS = 800L
 }

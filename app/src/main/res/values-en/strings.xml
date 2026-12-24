@@ -260,9 +260,12 @@
     <string name="settings_usb_export_failed">Failed to write to the USB drive.</string>
     <string name="settings_log_upload_title">Upload log to debug.cosvast.com</string>
     <string name="settings_unit_code_hint">Unit code: %1$s — give these six letters to the developer; every log this car uploaded is listed under them, no flash drive needed.</string>
+    <string name="assistant_vehicle_code_label">Unit code</string>
+    <string name="assistant_vehicle_code_copied">Unit code copied</string>
+    <string name="assistant_vehicle_code_desc">Unit code %1$s, tap to copy. Give it to the developer to find the logs from this car.</string>
     <string name="settings_log_upload_desc">Upload the newest recorded log to our own debug site and get a link you can share with the developers.</string>
     <string name="settings_log_upload_button">Upload</string>
-    <string name="settings_log_upload_help">Stop the recording above first, then tap Upload. The log is sent to debug.cosvast.com and kept for 90 days for troubleshooting; it may contain the device model, app version, diagnostic dump and recognized speech text, so upload it knowingly.</string>
+    <string name="settings_log_upload_help">Stop the recording above first, then tap Upload. The log is sent to debug.cosvast.com and kept for 7 days for troubleshooting; it may contain the device model, app version, diagnostic dump and recognized speech text, so upload it knowingly.</string>
     <string name="settings_log_upload_working">Uploading…</string>
     <string name="settings_log_uploaded">Uploaded: %1$s</string>
     <string name="settings_log_upload_failed">Upload failed: %1$s</string>

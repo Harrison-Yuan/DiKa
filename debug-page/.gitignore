@@ -1,2 +1,4 @@
 data/
 build-push.sh
+node_modules/
+dist/
