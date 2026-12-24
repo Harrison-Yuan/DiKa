@@ -26,6 +26,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Collections
 import java.util.concurrent.BlockingQueue
 import java.util.concurrent.CountDownLatch
@@ -691,6 +693,27 @@ class TtsRouterTest {
         override suspend fun voiceIdentity(gender: VoiceGender) = identity
     }
 
+    /** Stands in for Edge/MiniMax: a whole-sentence backend that still holds the container bytes. */
+    private class EncodedBackend : OnlineTtsBackend {
+        override val id = "edge"
+        val synthesized: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        override suspend fun synthesize(text: String, gender: VoiceGender) = synthesizePhrase(text, gender).pcm
+        override suspend fun synthesizePhrase(text: String, gender: VoiceGender): SynthPhrase {
+            synthesized += text
+            return SynthPhrase(
+                AudioChunk(FloatArray(2_000) { 0.1f }, 24_000),
+                EncodedAudio(EncodedAudio.CODEC_MP3, 24_000, ByteArray(64) { (it % 251).toByte() }),
+            )
+        }
+        override suspend fun configured() = true
+        override suspend fun voiceIdentity(gender: VoiceGender) = "edge|zh|xiaoxiao|mp3-64k"
+    }
+
+    /** A JVM-safe "decoder": 64 payload bytes come back as 64 samples, which no PCM read could give. */
+    private val mp3Stub = mapOf(
+        EncodedAudio.CODEC_MP3 to { bytes: ByteArray -> AudioChunk(FloatArray(bytes.size) { 0.1f }, 24_000) },
+    )
+
     /** Waits until nothing launched on [scope] is left, including the detached disk writes that
      *  finished jobs launch on their way out. */
     private fun awaitQuiet(scope: CoroutineScope) {
@@ -822,5 +845,54 @@ class TtsRouterTest {
         speakAndSettle(VoicedBackend(samples = FloatArray(0)), dir, "Готово.")
         PhraseDiskCache(dir).write("key", AudioChunk(FloatArray(0), 24_000))
         assertTrue(dir.listFiles().isNullOrEmpty())
+    }
+
+    /** Reads the layout magic out of a persisted phrase file: 16-byte header is crc32 + magic. */
+    private fun magicOf(file: File): Int =
+        ByteBuffer.wrap(file.readBytes(), 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
+
+    @Test
+    fun `an encoded payload is what lands on disk and a new router replays it without the network`() {
+        val dir = tmp.newFolder()
+        val scope = testScope()
+        val first = EncodedBackend()
+        val played = FakeTtsEngine()
+        TtsRouter(
+            delegate = played, backends = listOf(first), selectedSource = { "edge" },
+            scope = scope, phraseDir = dir, phraseDecoders = mp3Stub,
+        ).speak("Готово.")
+        awaitTrue { played.playPcmCalls.size == 1 }
+        awaitQuiet(scope)
+
+        val file = phraseFiles(dir).single()
+        assertEquals(PhraseDiskCache.MAGIC_ENCODED, magicOf(file))
+        // The decoded phrase alone would cost 4016 bytes; the payload plus header is a fraction.
+        assertTrue("stored ${file.length()} bytes", file.length() < 1_000)
+        assertEquals(1, first.synthesized.size)
+
+        val second = EncodedBackend()
+        val replay = FakeTtsEngine()
+        TtsRouter(
+            delegate = replay, backends = listOf(second), selectedSource = { "edge" },
+            scope = testScope(), phraseDir = dir, phraseDecoders = mp3Stub,
+        ).speak("Готово.")
+        awaitTrue { replay.playPcmCalls.size == 1 }
+        assertEquals("a persisted payload must replay from disk, not re-synthesize", 0, second.synthesized.size)
+    }
+
+    @Test
+    fun `a device without the codec still caches the phrase as pcm`() {
+        val dir = tmp.newFolder()
+        val scope = testScope()
+        val backend = EncodedBackend()
+        val played = FakeTtsEngine()
+        TtsRouter(
+            delegate = played, backends = listOf(backend), selectedSource = { "edge" },
+            scope = scope, phraseDir = dir, phraseDecoders = emptyMap(),
+        ).speak("Готово.")
+        awaitTrue { played.playPcmCalls.size == 1 }
+        awaitQuiet(scope)
+
+        assertEquals(PhraseDiskCache.MAGIC_PCM16, magicOf(phraseFiles(dir).single()))
     }
 }

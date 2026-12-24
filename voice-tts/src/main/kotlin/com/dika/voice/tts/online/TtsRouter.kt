@@ -46,6 +46,9 @@ class TtsRouter @Suppress("LongParameterList") constructor( // DI-provided lambd
     private val synthTimeoutMs: Long = SYNTH_TIMEOUT_MS,
     /** App-private directory for the persisted phrase cache; null keeps phrases in memory only. */
     phraseDir: File? = null,
+    /** Codecs the persisted cache may store payloads with. Null uses this device's own set; tests
+     *  pass a stub, since MediaCodec -- which the MP3 payload needs to read back -- is absent there. */
+    phraseDecoders: Map<String, (ByteArray) -> AudioChunk>? = null,
     /** Called once per reply the online voice failed (never for the background precache). */
     private val onOnlineFailure: (OnlineTtsFailure) -> Unit = {},
     /** Diagnostics hook: synthesis failures and slow first-audio streams. */
@@ -83,7 +86,9 @@ class TtsRouter @Suppress("LongParameterList") constructor( // DI-provided lambd
     // round-trip every time. The key carries source + gender + voice identity + text, so a switch
     // of voice or source never replays the old voice; LRU-bounded so stray short replies cannot
     // grow it. Disk is the second level: a phrase survives restarts and is synthesized once per voice.
-    private val phraseDisk = phraseDir?.let(::PhraseDiskCache)
+    private val phraseDisk = phraseDir?.let { file ->
+        if (phraseDecoders != null) PhraseDiskCache(file, decoders = phraseDecoders) else PhraseDiskCache(file)
+    }
     private val phraseCache = object : LinkedHashMap<String, AudioChunk>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, AudioChunk>) =
             size > PHRASE_CACHE_ENTRIES
@@ -282,8 +287,8 @@ class TtsRouter @Suppress("LongParameterList") constructor( // DI-provided lambd
         val tookMs = elapsedMs(startNs)
         Log.i(TAG, "online synth: backend=${backend.id} chars=${text.length} ms=$tookMs ok=${result.isSuccess}")
         traceTts(backend, "synth", result.isSuccess, tookMs, tookMs)
-        result.onSuccess { cacheIfKeyStable(backend, gender, text, key, it) }
-        return result
+        result.onSuccess { cacheIfKeyStable(backend, gender, text, key, it.pcm, it.encoded) }
+        return result.map { it.pcm }
     }
 
     /** [persist] is false when the backend cannot describe its voice: such a phrase could replay
@@ -302,13 +307,20 @@ class TtsRouter @Suppress("LongParameterList") constructor( // DI-provided lambd
     // of the OLD voice under a key that, from now on, names the NEW voice -- permanently, since the
     // disk file survives restarts. Recomputing the key right after synthesis and requiring both to
     // match closes that window; a mismatch only skips caching, the audio just synthesized still plays.
-    private suspend fun cacheIfKeyStable(backend: OnlineTtsBackend, gender: VoiceGender, text: String, before: PhraseKey, pcm: AudioChunk) {
+    private suspend fun cacheIfKeyStable(
+        backend: OnlineTtsBackend,
+        gender: VoiceGender,
+        text: String,
+        before: PhraseKey,
+        pcm: AudioChunk,
+        encoded: EncodedAudio? = null,
+    ) {
         val after = phraseKey(backend, gender, text)
         if (after.value != before.value) {
             Log.w(TAG, "voice identity changed mid-synthesis; not caching '${backend.id}' chars=${text.length}")
             return
         }
-        cachePhrase(before, pcm)
+        cachePhrase(before, pcm, encoded)
     }
 
     // Memory first; a disk hit (one small file read, on the router's IO scope) is promoted to memory.
@@ -327,13 +339,15 @@ class TtsRouter @Suppress("LongParameterList") constructor( // DI-provided lambd
 
     // Empty audio (a provider "success" without samples) is never cached: it would pin silence.
     // The disk write runs detached, so it never delays the playback of the phrase just synthesized.
-    private fun cachePhrase(key: PhraseKey, pcm: AudioChunk) {
+    // [encoded] is the provider's own payload when the backend kept it: ~8x the PCM the memory tier
+    // needs, so only that tier pays for the decoded form.
+    private fun cachePhrase(key: PhraseKey, pcm: AudioChunk, encoded: EncodedAudio? = null) {
         if (key.text.length > PHRASE_CACHE_MAX_CHARS || pcm.samples.isEmpty()) return
         synchronized(phraseCache) { phraseCache[key.value] = pcm }
         val disk = phraseDisk ?: return
         // Detached on a scope without an exception handler: an escaping throwable would crash the app.
         if (key.persist) scope.launch {
-            runCatching { disk.write(key.value, pcm) }.onFailure { Log.w(TAG, "phrase disk write failed", it) }
+            runCatching { disk.write(key.value, pcm, encoded) }.onFailure { Log.w(TAG, "phrase disk write failed", it) }
         }
     }
 
@@ -420,8 +434,8 @@ class TtsRouter @Suppress("LongParameterList") constructor( // DI-provided lambd
         return if (samples != null) null else SentenceFailure(result.exceptionOrNull() ?: streamError, heard = false)
     }
 
-    private suspend fun synthesizeCatching(backend: OnlineTtsBackend, text: String, gender: VoiceGender): Result<AudioChunk> =
-        catchingWithTimeout { backend.synthesize(text, gender) }
+    private suspend fun synthesizeCatching(backend: OnlineTtsBackend, text: String, gender: VoiceGender): Result<SynthPhrase> =
+        catchingWithTimeout { backend.synthesizePhrase(text, gender) }
             .onFailure { Log.w(TAG, "online tts synth failed for '${backend.id}'", it) }
 
     // Timeouts and ordinary failures come back as a failed Result (the caller switches to the

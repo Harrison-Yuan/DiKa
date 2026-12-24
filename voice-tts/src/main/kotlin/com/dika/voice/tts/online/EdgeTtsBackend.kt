@@ -51,10 +51,19 @@ class EdgeTtsBackend(
         EdgeTtsVoices.voiceFor(language(), gender)?.let { "edge|$it|mp3-24k" }
 
     override suspend fun synthesize(text: String, gender: VoiceGender): AudioChunk =
+        synthesizePhrase(text, gender).pcm
+
+    /** Edge replies with a complete MP3 body even though it arrives over many WebSocket frames, so
+     *  the whole sentence can be persisted as ~8x fewer bytes than PCM and decoded on the next
+     *  start instead of re-fetched. Edge never streams per chunk (no [streamSampleRate]), so this
+     *  covers every phrase the router caches for it. */
+    override suspend fun synthesizePhrase(text: String, gender: VoiceGender): SynthPhrase =
         withContext(Dispatchers.IO) {
             val voice = EdgeTtsVoices.voiceFor(language(), gender)
                 ?: throw IOException("Edge TTS: unsupported language ${language().code}")
-            decodeMp3(synthesizeMp3(text, voice))
+            val mp3 = synthesizeMp3(text, voice)
+            val pcm = decodeMp3(mp3)
+            SynthPhrase(pcm, EncodedAudio(EncodedAudio.CODEC_MP3, pcm.sampleRate, mp3))
         }
 
     private suspend fun synthesizeMp3(text: String, voice: String): ByteArray {

@@ -3,7 +3,6 @@ package com.dika.voice.tts.online
 import android.util.Log
 import com.dika.voice.core.AudioChunk
 import com.dika.voice.core.VoiceLanguage
-import com.dika.voice.core.WavCodec
 
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -27,7 +26,12 @@ import com.dika.voice.core.VoiceGender
 /**
  * MiniMax speech-2.8-turbo TTS over MiniMax's domestic API (`api.minimax.cn`, reached directly
  * from China). The old fal.ai / Replicate proxy transports went with them being unreachable from
- * China; official renders raw PCM at a fixed sample rate and streams it as SSE.
+ * China.
+ *
+ * The request asks for MP3, not raw PCM: PCM at 24 kHz mono arrives hex-encoded inside SSE JSON,
+ * which is 192 kbit/s of base64-ish text for every second of speech, against MP3's 64. The `audio`
+ * field is hex whatever the format, so only the payload changes -- [Mp3Stream] decodes it, the same
+ * platform decoder Edge uses, so nothing outside this file knows the container.
  */
 class MiniMaxTtsBackend(
     private val http: OkHttpClient,
@@ -36,6 +40,8 @@ class MiniMaxTtsBackend(
     private val officialBaseUrl: String = "https://api.minimax.cn",
     /** Fire-and-forget connection prewarm hook wired by the host (see HttpPrewarm). */
     private val prewarmHost: (String) -> Unit = {},
+    /** MP3 -> PCM, injected because MediaCodec is absent on the JVM (same seam as EdgeTtsBackend). */
+    private val openMp3: () -> Mp3Stream = { Mp3PcmDecoder.openStream() },
 ) : OnlineTtsBackend {
 
     override val id: String = "minimax"
@@ -47,24 +53,42 @@ class MiniMaxTtsBackend(
         prewarmHost(officialBaseUrl)
     }
 
-    // Official renders raw PCM at a fixed rate, so the format is part of the identity.
+    // The transport renders MP3 at a fixed rate, so the format is part of the identity. Changing
+    // it invalidates every persisted phrase of this voice, which is what we want: an MP3 payload
+    // cached under a PCM identity would decode as the wrong container.
     // language_boost depends only on the text, which the cache key carries.
     override suspend fun voiceIdentity(gender: VoiceGender): String =
-        "official|$MODEL|${if (gender == VoiceGender.MALE) MALE_VOICE else FEMALE_VOICE}|pcm$OFFICIAL_SAMPLE_RATE"
+        "official|$MODEL|${if (gender == VoiceGender.MALE) MALE_VOICE else FEMALE_VOICE}|mp3-${MP3_BITRATE / 1000}k"
 
     override suspend fun synthesize(text: String, gender: VoiceGender): AudioChunk =
+        synthesizePhrase(text, gender).pcm
+
+    /** The whole-sentence transport keeps the MP3 bytes it decoded, so the router can cache ~8x
+     *  fewer bytes than PCM; the streaming transport below cannot, and its phrases stay PCM. */
+    override suspend fun synthesizePhrase(text: String, gender: VoiceGender): SynthPhrase =
         withContext(Dispatchers.IO) {
             val key = apiKey()
             if (key.isBlank()) throw IOException("MiniMax TTS: connection not configured")
             val voice = if (gender == VoiceGender.MALE) MALE_VOICE else FEMALE_VOICE
-            synthesizeOfficial(key, text, voice)
+            val mp3 = synthesizeOfficialMp3(key, text, voice)
+            val stream = openMp3()
+            val (samples, rate) = try {
+                stream.decodeWhole(mp3)
+            } finally {
+                stream.close()
+            }
+            if (samples.isEmpty()) throw IOException("MiniMax TTS: MP3 decode produced no audio")
+            SynthPhrase(
+                AudioChunk(samples, rate),
+                EncodedAudio(EncodedAudio.CODEC_MP3, rate, mp3),
+            )
         }
 
     override suspend fun streamSampleRate(): Int? = OFFICIAL_SAMPLE_RATE
 
 
     /** Official transport with `stream: true`: the response is SSE, one `data: {json}` event per
-     *  hex PCM chunk, so the first chunk can play while the rest is still being synthesized. */
+     *  hex MP3 chunk, so the first audio can play while the rest is still being synthesized. */
     override suspend fun synthesizeStream(text: String, gender: VoiceGender, onChunk: (FloatArray) -> Unit) {
         if (streamSampleRate() == null) {
             onChunk(synthesize(text, gender).samples)
@@ -111,24 +135,28 @@ class MiniMaxTtsBackend(
     }
 
     private fun readAudioStream(source: BufferedSource, onChunk: (FloatArray) -> Unit) {
-        val pcm = Pcm16Chunker(onChunk)
+        val mp3 = Mp3Chunker(openMp3(), onChunk)
         val plain = StringBuilder()
         var done = false
         var eof = false
-        while (!done && !eof) {
-            val line = source.readUtf8Line()
-            when {
-                line == null -> eof = true
-                line.startsWith("data:") -> done = onStreamEvent(JSONObject(line.removePrefix("data:").trim()), pcm)
-                else -> plain.append(line.trim())
+        try {
+            while (!done && !eof) {
+                val line = source.readUtf8Line()
+                when {
+                    line == null -> eof = true
+                    line.startsWith("data:") -> done = onStreamEvent(JSONObject(line.removePrefix("data:").trim()), mp3)
+                    else -> plain.append(line.trim())
+                }
             }
+            if (done) mp3.finish()
+        } finally {
+            mp3.close()
         }
-        if (pcm.carried > 0) Log.w(TAG, "stream ended with ${pcm.carried} unpaired PCM byte(s), dropped")
-        if (done && pcm.delivered > 0) return
-        // Only status 2 confirms the sentence is complete: a connection closed after some audio
-        // is a cut-off sentence, a mid-stream failure (never cached, rest of the reply silent).
-        if (pcm.delivered > 0) {
-            Log.w(TAG, "stream ended without status 2 after ${pcm.delivered} chunk(s)")
+        if (done && mp3.samplesDelivered > 0) return
+        // Only status 2 confirms the sentence is complete: audio that arrived without it is a
+        // cut-off sentence, a mid-stream failure (never cached, rest of the reply silent).
+        if (mp3.bytesReceived > 0 || mp3.samplesDelivered > 0) {
+            Log.w(TAG, "stream ended without status 2 after ${mp3.bytesReceived} MP3 byte(s)")
             throw IOException("MiniMax TTS: stream ended before synthesis completed")
         }
         // HTTP 200 with a plain JSON body instead of SSE: an API error.
@@ -139,41 +167,49 @@ class MiniMaxTtsBackend(
     /** Handles one SSE event; true once synthesis completed (status 2). When
      *  exclude_aggregated_audio is not honoured that final event repeats the WHOLE sentence,
      *  so its audio is never played. */
-    private fun onStreamEvent(event: JSONObject, pcm: Pcm16Chunker): Boolean {
+    private fun onStreamEvent(event: JSONObject, mp3: Mp3Chunker): Boolean {
         event.optJSONObject("base_resp")?.let(::checkBaseResp)
         val data = event.optJSONObject("data") ?: return false
         if (data.optInt("status") == STREAM_STATUS_DONE) return true
-        data.optString("audio").takeIf { it.isNotEmpty() }?.let { pcm.feed(hexToBytes(it)) }
+        data.optString("audio").takeIf { it.isNotEmpty() }?.let { mp3.feed(hexToBytes(it)) }
         return false
     }
 
-    /** Decodes PCM16 chunk by chunk; a sample straddling two events keeps its first byte here
-     *  until the next one arrives. */
-    private class Pcm16Chunker(private val onChunk: (FloatArray) -> Unit) {
-        private var carry = ByteArray(0)
-        var delivered = 0
+    /** Feeds MP3 as it arrives and plays whatever the decoder releases. Unlike the old PCM16
+     *  chunker this needs no carry for a sample split across events: MP3 frames are
+     *  self-delimiting and the decoder session keeps the partial state. */
+    private class Mp3Chunker(private val stream: Mp3Stream, private val onChunk: (FloatArray) -> Unit) : AutoCloseable {
+        var bytesReceived = 0
             private set
-        val carried: Int get() = carry.size
+        var samplesDelivered = 0
+            private set
 
         fun feed(bytes: ByteArray) {
-            val all = carry + bytes
-            val even = all.size - all.size % 2
-            carry = all.copyOfRange(even, all.size)
-            if (even == 0) return
-            onChunk(WavCodec.decodePcm16(all.copyOf(even), OFFICIAL_SAMPLE_RATE).samples)
-            delivered++
+            bytesReceived += bytes.size
+            emit(stream.feed(bytes))
         }
+
+        fun finish() = emit(stream.finish())
+
+        private fun emit(samples: FloatArray) {
+            if (samples.isEmpty()) return
+            samplesDelivered += samples.size
+            onChunk(samples)
+        }
+
+        override fun close() = runCatching { stream.close() }.onFailure {
+            Log.w(TAG, "MP3 stream close failed: ${it.message}")
+        }.getOrDefault(Unit)
     }
 
-    private suspend fun synthesizeOfficial(key: String, text: String, voice: String): AudioChunk {
+    private suspend fun synthesizeOfficialMp3(key: String, text: String, voice: String): ByteArray {
         val call = http.newCall(officialRequest(key, officialPayload(text, voice, stream = false)))
         return callWithCancelWatcher(call) {
             call.execute().use { resp ->
                 if (!resp.isSuccessful) throw IOException("MiniMax TTS HTTP ${resp.code}")
                 val body = JSONObject(resp.body?.string() ?: throw IOException("MiniMax TTS: empty body"))
                 checkBaseResp(body.getJSONObject("base_resp"))
-                val bytes = hexToBytes(body.getJSONObject("data").getString("audio"))
-                WavCodec.decodePcm16(bytes, OFFICIAL_SAMPLE_RATE)
+                hexToBytes(body.getJSONObject("data").getString("audio"))
             }
         }
     }
@@ -188,7 +224,10 @@ class MiniMaxTtsBackend(
         put(
             "audio_setting",
             JSONObject().apply {
-                put("format", "pcm")
+                // `bitrate` is honoured for mp3 only, and 64000 is the lowest value MiniMax
+                // documents above the 32000 tier that starts losing consonants on Chinese.
+                put("format", "mp3")
+                put("bitrate", MP3_BITRATE)
                 put("sample_rate", OFFICIAL_SAMPLE_RATE)
                 put("channel", 1)
             },
@@ -231,6 +270,11 @@ class MiniMaxTtsBackend(
         private val JSON_MEDIA = "application/json".toMediaType()
         private const val OFFICIAL_SAMPLE_RATE = 24_000
         private const val STREAM_STATUS_DONE = 2
+
+        /** MiniMax mp3 bitrates are 32000 / 64000 / 128000 / 256000; 64k mono is the smallest one
+         *  that stays clean on Chinese consonants, and 8 KB/s against PCM's 48 KB/s (96 KB/s once
+         *  hex-wrapped on the wire). */
+        private const val MP3_BITRATE = 64_000
 
         // MiniMax speech-2.8-turbo voice/model ids -- verify against provider docs on first on-car smoke.
         const val MALE_VOICE = "Russian_ReliableMan"

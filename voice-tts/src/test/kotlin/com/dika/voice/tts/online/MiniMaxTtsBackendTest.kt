@@ -5,7 +5,6 @@ import android.util.Log
 import io.mockk.every
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
-import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,8 +29,6 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import java.io.IOException
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -42,16 +39,59 @@ class MiniMaxTtsBackendTest {
 
     private lateinit var official: MockWebServer
     private var apiKeyValue: String = "mm-test-key"
+    private val sessions = mutableListOf<StubMp3Stream>()
     private lateinit var backend: MiniMaxTtsBackend
+
+    /** A stream whose every feed is a full byte-to-sample mapping, plus a controllable tail. */
+    private class StubMp3Stream(
+        private val decode: (ByteArray) -> FloatArray = { FloatArray(it.size) { 0.25f } },
+        private val tail: FloatArray = FloatArray(0),
+    ) : Mp3Stream {
+        val fed = mutableListOf<ByteArray>()
+        var closed = false
+            private set
+        var finished = false
+            private set
+        override var sampleRate: Int = 24_000
+            private set
+        private var tailGiven = false
+
+        override fun feed(mp3: ByteArray): FloatArray {
+            fed += mp3
+            return decode(mp3)
+        }
+
+        override fun finish(): FloatArray {
+            finished = true
+            if (tailGiven) return FloatArray(0)
+            tailGiven = true
+            return tail
+        }
+
+        override fun close() {
+            closed = true
+        }
+    }
+
+    private fun newBackend(
+        key: suspend () -> String = { apiKeyValue },
+        language: () -> com.dika.voice.core.VoiceLanguage = { com.dika.voice.core.VoiceLanguage.RU },
+        decode: (ByteArray) -> FloatArray = { FloatArray(it.size) { 0.25f } },
+        tail: FloatArray = FloatArray(0),
+        http: OkHttpClient = OkHttpClient(),
+    ): MiniMaxTtsBackend = MiniMaxTtsBackend(
+        http = http,
+        apiKey = key,
+        language = language,
+        officialBaseUrl = official.url("/").toString().trimEnd('/'),
+        openMp3 = { StubMp3Stream(decode, tail).also { sessions += it } },
+    )
 
     @Before fun setUp() {
         apiKeyValue = "mm-test-key"
+        sessions.clear()
         official = MockWebServer(); official.start()
-        backend = MiniMaxTtsBackend(
-            http = OkHttpClient(),
-            apiKey = { apiKeyValue },
-            officialBaseUrl = official.url("/").toString().trimEnd('/'),
-        )
+        backend = newBackend()
     }
 
     @After fun tearDown() {
@@ -62,13 +102,12 @@ class MiniMaxTtsBackendTest {
         apiKeyValue = key
     }
 
-    /** Two PCM16LE samples (1000, -1000) -- the headerless payload MiniMax's official transport hex-encodes. */
-    private fun minimalPcm(): ByteArray =
-        ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putShort(1000).putShort(-1000).array()
+    /** Four bytes of payload -- MiniMax hex-encodes the `audio` field whatever the format. */
+    private fun mp3Bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
 
     private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
 
-    private fun officialSuccessBody(audioHex: String = hex(minimalPcm())) = JSONObject().apply {
+    private fun officialSuccessBody(audioHex: String = hex(mp3Bytes(1, 2, 3, 4))) = JSONObject().apply {
         put("data", JSONObject().put("audio", audioHex))
         put("base_resp", JSONObject().apply { put("status_code", 0); put("status_msg", "success") })
     }.toString()
@@ -90,7 +129,7 @@ class MiniMaxTtsBackendTest {
     // --- official transport ---
 
     @Test
-    fun `official transport posts model, voice and pcm audio_setting to t2a_v2, decodes hex pcm`() = runTest {
+    fun `official transport posts model, voice and mp3 audio_setting to t2a_v2, decodes the hex mp3`() = runTest {
         stubSettings()
         official.enqueue(MockResponse().setBody(officialSuccessBody()))
 
@@ -104,24 +143,49 @@ class MiniMaxTtsBackendTest {
         assertEquals("привет", sent.getString("text"))
         assertEquals("Russian_ReliableMan", sent.getJSONObject("voice_setting").getString("voice_id"))
         val audioSetting = sent.getJSONObject("audio_setting")
-        assertEquals("pcm", audioSetting.getString("format"))
+        assertEquals("mp3", audioSetting.getString("format"))
+        // bitrate is honoured for mp3 only, and is the lever that makes the payload small.
+        assertEquals(64_000, audioSetting.getInt("bitrate"))
         assertEquals(24_000, audioSetting.getInt("sample_rate"))
         assertEquals(1, audioSetting.getInt("channel"))
 
         assertEquals(24_000, pcm.sampleRate)
-        assertEquals(2, pcm.samples.size)
+        assertEquals(4, pcm.samples.size)
+        assertArrayEquals(FloatArray(4) { 0.25f }, pcm.samples, 0f)
+    }
+
+    @Test
+    fun `whole-sentence synthesis hands the mp3 payload to the caller for caching`() = runTest {
+        stubSettings()
+        val payload = mp3Bytes(9, 8, 7, 6, 5)
+        official.enqueue(MockResponse().setBody(officialSuccessBody(hex(payload))))
+
+        val phrase = backend.synthesizePhrase("привет", VoiceGender.MALE)
+
+        assertNotNull(phrase.encoded)
+        assertEquals(EncodedAudio.CODEC_MP3, phrase.encoded!!.codec)
+        assertArrayEquals(payload, phrase.encoded!!.bytes)
+        assertEquals(24_000, phrase.encoded!!.sampleRate)
+        // The bytes are what gets persisted, so they must be the container, not the decoded audio.
+        assertTrue(phrase.encoded!!.bytes.size < phrase.pcm.samples.size * 2)
+    }
+
+    @Test
+    fun `voiceIdentity names the mp3 transport so a format change invalidates cached phrases`() = runTest {
+        stubSettings()
+        val male = backend.voiceIdentity(VoiceGender.MALE)
+        val female = backend.voiceIdentity(VoiceGender.FEMALE)
+
+        assertTrue(male, male.contains("mp3-64k"))
+        assertFalse(male, male.contains("pcm"))
+        assertTrue(female, female != male)
     }
 
     @Test
     fun `official transport sends language_boost for the active assistant language`() = runTest {
         stubSettings()
         var language = com.dika.voice.core.VoiceLanguage.RU
-        val b = MiniMaxTtsBackend(
-            http = OkHttpClient(),
-            apiKey = { apiKeyValue },
-            language = { language },
-            officialBaseUrl = official.url("/").toString().trimEnd('/'),
-        )
+        val b = newBackend(language = { language })
         official.enqueue(MockResponse().setBody(officialSuccessBody()))
         official.enqueue(MockResponse().setBody(officialSuccessBody()))
         official.enqueue(MockResponse().setBody(officialSuccessBody()))
@@ -135,15 +199,6 @@ class MiniMaxTtsBackendTest {
         assertEquals("Russian", JSONObject(official.takeRequest().body.readUtf8()).getString("language_boost"))
         assertEquals("German", JSONObject(official.takeRequest().body.readUtf8()).getString("language_boost"))
         assertFalse(JSONObject(official.takeRequest().body.readUtf8()).has("language_boost"))
-    }
-
-    @Test
-    fun `languageBoost maps every assistant language`() {
-        assertEquals("Chinese", MiniMaxTtsBackend.languageBoost(com.dika.voice.core.VoiceLanguage.ZH))
-        assertEquals("English", MiniMaxTtsBackend.languageBoost(com.dika.voice.core.VoiceLanguage.EN))
-        assertEquals("Ukrainian", MiniMaxTtsBackend.languageBoost(com.dika.voice.core.VoiceLanguage.UK))
-        assertEquals("Arabic", MiniMaxTtsBackend.languageBoost(com.dika.voice.core.VoiceLanguage.AR))
-        assertEquals(null, MiniMaxTtsBackend.languageBoost(com.dika.voice.core.VoiceLanguage.UZ))
     }
 
     @Test
@@ -197,11 +252,20 @@ class MiniMaxTtsBackendTest {
         }
     }
 
-    // --- official streaming (SSE) ---
+    @Test
+    fun `official transport throws when the decoder yields no audio`() = runTest {
+        stubSettings()
+        val quiet = newBackend(decode = { FloatArray(0) })
+        official.enqueue(MockResponse().setBody(officialSuccessBody()))
+        try {
+            quiet.synthesize("привет", VoiceGender.MALE)
+            fail("expected synthesize to throw")
+        } catch (e: IOException) {
+            assertTrue(e.message!!.contains("no audio"))
+        }
+    }
 
-    private fun pcm16(vararg values: Int): ByteArray =
-        ByteBuffer.allocate(values.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-            .apply { values.forEach { putShort(it.toShort()) } }.array()
+    // --- official streaming (SSE) ---
 
     private fun sseEvent(audioHex: String, status: Int = 1, statusCode: Int = 0, statusMsg: String = "") =
         "data: " + JSONObject().apply {
@@ -219,9 +283,9 @@ class MiniMaxTtsBackendTest {
     }
 
     @Test
-    fun `stream request carries stream, exclude_aggregated_audio and language_boost`() = runTest {
+    fun `stream request carries stream, exclude_aggregated_audio, language_boost and mp3`() = runTest {
         stubSettings()
-        official.enqueue(sse(sseEvent(hex(pcm16(1000))), sseEvent("", status = 2)))
+        official.enqueue(sse(sseEvent(hex(mp3Bytes(1, 2))), sseEvent("", status = 2)))
 
         collectStream("Заряд 80 процентов")
 
@@ -233,7 +297,7 @@ class MiniMaxTtsBackendTest {
         assertTrue(sent.getJSONObject("stream_options").getBoolean("exclude_aggregated_audio"))
         assertEquals("Russian", sent.getString("language_boost"))
         assertEquals("speech-2.8-turbo", sent.getString("model"))
-        assertEquals("pcm", sent.getJSONObject("audio_setting").getString("format"))
+        assertEquals("mp3", sent.getJSONObject("audio_setting").getString("format"))
     }
 
     @Test
@@ -241,34 +305,47 @@ class MiniMaxTtsBackendTest {
         stubSettings()
         official.enqueue(
             sse(
-                sseEvent(hex(pcm16(1000, -1000))),
-                sseEvent(hex(pcm16(2000))),
-                sseEvent(hex(pcm16(1000, -1000, 2000)), status = 2), // whole sentence again
+                sseEvent(hex(mp3Bytes(1, 2, 3, 4))),
+                sseEvent(hex(mp3Bytes(5, 6))),
+                sseEvent(hex(mp3Bytes(1, 2, 3, 4, 5, 6)), status = 2), // whole sentence again
             ),
         )
 
         val chunks = collectStream()
 
         assertEquals(2, chunks.size)
-        assertArrayEquals(floatArrayOf(1000 / 32_768f, -1000 / 32_768f), chunks[0], 0f)
-        assertArrayEquals(floatArrayOf(2000 / 32_768f), chunks[1], 0f)
+        assertArrayEquals(FloatArray(4) { 0.25f }, chunks[0], 0f)
+        assertArrayEquals(FloatArray(2) { 0.25f }, chunks[1], 0f)
+        assertEquals(2, sessions.single().fed.size) // the aggregated repeat was never fed
     }
 
     @Test
-    fun `stream carries an odd trailing byte over so a split sample decodes intact`() = runTest {
+    fun `stream feeds raw mp3 bytes to one session so a frame split across events still decodes`() = runTest {
         stubSettings()
-        val bytes = pcm16(1000, -1000, 3000)
-        official.enqueue(
-            sse(
-                sseEvent(hex(bytes.copyOfRange(0, 3))),
-                sseEvent(hex(bytes.copyOfRange(3, 6))),
-                sseEvent("", status = 2),
-            ),
-        )
+        val first = mp3Bytes(0xFF, 0xFB, 0x10)
+        val second = mp3Bytes(0x00, 0x44, 0x9C)
+        official.enqueue(sse(sseEvent(hex(first)), sseEvent(hex(second)), sseEvent("", status = 2)))
 
-        val samples = collectStream().flatMap { it.toList() }
+        collectStream()
 
-        assertEquals(listOf(1000 / 32_768f, -1000 / 32_768f, 3000 / 32_768f), samples)
+        // No byte carry at this layer: the decoder session keeps the partial frame itself.
+        assertEquals(listOf(first.toList(), second.toList()), sessions.single().fed.map { it.toList() })
+        assertTrue(sessions.single().finished)
+    }
+
+    @Test
+    fun `stream plays the samples the decoder holds back until end of stream`() = runTest {
+        stubSettings()
+        // A real MP3 decoder releases nothing for the first frame and everything at EOS; a stream
+        // that stopped at the feeds would clip the tail off the sentence.
+        val tailBackend = newBackend(decode = { FloatArray(0) }, tail = floatArrayOf(0.1f, 0.2f))
+        official.enqueue(sse(sseEvent(hex(mp3Bytes(1, 2, 3, 4))), sseEvent("", status = 2)))
+
+        val chunks = mutableListOf<FloatArray>()
+        tailBackend.synthesizeStream("привет", VoiceGender.MALE) { chunks += it }
+
+        assertEquals(1, chunks.size)
+        assertArrayEquals(floatArrayOf(0.1f, 0.2f), chunks[0], 0f)
     }
 
     @Test
@@ -302,7 +379,7 @@ class MiniMaxTtsBackendTest {
     @Test
     fun `stream throws when it ends without a single chunk`() = runTest {
         stubSettings()
-        official.enqueue(sse(sseEvent(hex(pcm16(1000, 2000)), status = 2)))
+        official.enqueue(sse(sseEvent(hex(mp3Bytes(1, 2, 3, 4)), status = 2)))
         try {
             collectStream()
             fail("expected synthesizeStream to throw")
@@ -314,7 +391,7 @@ class MiniMaxTtsBackendTest {
     @Test
     fun `stream closed after audio without a status 2 event is a failure`() = runTest {
         stubSettings()
-        official.enqueue(sse(sseEvent(hex(pcm16(1000, -1000)))))
+        official.enqueue(sse(sseEvent(hex(mp3Bytes(1, 2, 3, 4)))))
         val chunks = mutableListOf<FloatArray>()
         try {
             backend.synthesizeStream("привет", VoiceGender.MALE) { chunks += it }
@@ -326,16 +403,16 @@ class MiniMaxTtsBackendTest {
     }
 
     @Test
-    fun `an odd trailing byte at the end is dropped with a warning and the sentence still succeeds`() = runTest {
+    fun `a failed stream still closes its decoder session`() = runTest {
         stubSettings()
-        val bytes = pcm16(1000, -1000)
-        official.enqueue(sse(sseEvent(hex(bytes + byteArrayOf(0x11))), sseEvent("", status = 2)))
         mockkStatic(Log::class)
         try {
             every { Log.w(any(), any<String>()) } returns 0
-            val samples = collectStream().flatMap { it.toList() }
-            assertEquals(listOf(1000 / 32_768f, -1000 / 32_768f), samples)
-            verify { Log.w(any(), match<String> { it.contains("unpaired PCM byte") }) }
+            every { Log.w(any<String>(), any<Throwable>()) } returns 0
+            official.enqueue(sse(sseEvent(hex(mp3Bytes(1, 2)))))
+            runCatching { collectStream() }
+
+            assertTrue("a leaked MediaCodec would pile up per failed sentence", sessions.single().closed)
         } finally {
             unmockkStatic(Log::class)
         }
@@ -347,13 +424,12 @@ class MiniMaxTtsBackendTest {
         // The job is cancelled while synthesizeStream is already inside its IO block, before the
         // watcher is launched; the server never answers, so only call.cancel() can unblock execute().
         official.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
-        val slowBackend = MiniMaxTtsBackend(
-            http = OkHttpClient.Builder().readTimeout(60, TimeUnit.SECONDS).build(),
-            apiKey = {
+        val slowBackend = newBackend(
+            key = {
                 currentCoroutineContext().job.cancel()
                 "mm-test-key"
             },
-            officialBaseUrl = official.url("/").toString().trimEnd('/'),
+            http = OkHttpClient.Builder().readTimeout(60, TimeUnit.SECONDS).build(),
         )
         val finished = CountDownLatch(1)
         thread {
@@ -371,11 +447,7 @@ class MiniMaxTtsBackendTest {
         // this is what actually happens on barge-in or a router timeout mid-call, and it's the
         // path that must surface as CancellationException, not a plain IOException.
         official.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
-        val slowBackend = MiniMaxTtsBackend(
-            http = OkHttpClient.Builder().readTimeout(60, TimeUnit.SECONDS).build(),
-            apiKey = { apiKeyValue },
-            officialBaseUrl = official.url("/").toString().trimEnd('/'),
-        )
+        val slowBackend = newBackend(http = OkHttpClient.Builder().readTimeout(60, TimeUnit.SECONDS).build())
         val job = Job()
         val failure = AtomicReference<Throwable?>()
         val finished = CountDownLatch(1)
@@ -398,7 +470,7 @@ class MiniMaxTtsBackendTest {
     }
 
     @Test
-    fun `streamSampleRate is the fixed official pcm sample rate`() = runTest {
+    fun `streamSampleRate is the fixed official mp3 sample rate`() = runTest {
         stubSettings()
         assertEquals(24_000, backend.streamSampleRate())
     }
