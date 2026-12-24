@@ -1,21 +1,17 @@
 package com.dika.voice.asr
 
-import com.dika.voice.core.VoiceLanguage
-
 /**
  * Which sherpa-onnx offline recognizer family a model feeds: the config block the recognizer is
  * built with, and which files inside the unpacked archive have to be present.
  */
-enum class AsrModelKind { SENSE_VOICE, PARAFORMER, WHISPER }
+enum class AsrModelKind { SENSE_VOICE, PARAFORMER }
 
 /**
- * On-device speech-recognition model descriptor (sherpa-onnx SenseVoice, Paraformer or Whisper
- * archive). Each spec unpacks into `filesDir/asr/<dirName>` and shares
- * `filesDir/asr/silero_vad.onnx`.
+ * On-device speech-recognition model descriptor (sherpa-onnx SenseVoice or Paraformer archive).
+ * Each spec unpacks into `filesDir/asr/<dirName>` and shares `filesDir/asr/silero_vad.onnx`.
  *
- * The catalog holds Chinese/English archives plus one multilingual Whisper archive: the Chinese
- * pair serves zh/en, and Whisper transcribes the other ten languages on the head unit with no
- * cloud key and no network.
+ * The catalog holds Chinese/English archives: the bilingual Paraformer is the default and
+ * SenseVoice is the upgrade once installed on disk.
  */
 @Suppress("LongParameterList")
 data class AsrModelSpec(
@@ -50,10 +46,9 @@ data class AsrModelSpec(
         )
 
         /**
-         * Small bilingual Chinese + English archive (74 MB download), the default for both interface
-         * languages: it is the tier that fits a head unit which cannot free the space SenseVoice
-         * needs, so [runnableForLanguage] runs it until the better model arrives. Also covers
-         * Sichuan / Tianjin / Henan accents.
+         * Small bilingual Chinese + English archive (74 MB download), the default: it is the tier
+         * that fits a head unit which cannot free the space SenseVoice needs, so [runnable] runs
+         * it until the better model arrives. Also covers Sichuan / Tianjin / Henan accents.
          */
         val PARAFORMER_ZH_SMALL = AsrModelSpec(
             id = "paraformer-zh-small",
@@ -67,67 +62,27 @@ data class AsrModelSpec(
             kind = AsrModelKind.PARAFORMER,
         )
 
-        /**
-         * Multilingual Whisper tiny (int8, ~103 MB of weights, 111 MB archive): the local
-         * recogniser for the ten languages that have no Chinese/English sherpa archive. It runs
-         * the encoder and decoder with the active assistant language code, so every language
-         * outside zh/en is transcribed on the head unit without a cloud key.
-         */
-        val WHISPER_MULTILINGUAL = AsrModelSpec(
-            id = "whisper-tiny",
-            dirName = "whisper-tiny",
-            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" +
-                "sherpa-onnx-whisper-tiny.tar.bz2",
-            archiveBytes = 116_204_861L,
-            archiveSha256 = null,
-            sizeMb = 111,
-            requiredFreeBytes = 350L * 1024 * 1024,
-            kind = AsrModelKind.WHISPER,
-        )
-
         val ALL: List<AsrModelSpec> = listOf(
             SENSEVOICE_ZH,
             PARAFORMER_ZH_SMALL,
-            WHISPER_MULTILINGUAL,
         )
+
+        /** Default recognition model: the bilingual Chinese + English Paraformer archive. */
+        val DEFAULT: AsrModelSpec = PARAFORMER_ZH_SMALL
+
+        /** Optional better recogniser, offered as an upgrade once on disk. */
+        val UPGRADE: AsrModelSpec = SENSEVOICE_ZH
 
         fun byId(id: String?): AsrModelSpec? = ALL.firstOrNull { it.id == id }
 
         /**
-         * Target recognition model for [language]. English gets the same bilingual Chinese + English
-         * archive as Chinese: one 74 MB model serves both interface languages, which beats shipping
-         * a second archive. Every other language uses the multilingual Whisper archive.
+         * Recognition model to run given what is ready on disk: the upgrade archive once it is on
+         * disk, the smaller default model until then.
          */
-        fun forLanguage(language: VoiceLanguage): AsrModelSpec = when (language) {
-            VoiceLanguage.ZH, VoiceLanguage.EN -> PARAFORMER_ZH_SMALL
-            else -> WHISPER_MULTILINGUAL
-        }
-
-        /**
-         * The better recogniser for [language], offered as an upgrade rather than the default: it is
-         * twice the download and needs twice the free space, which a head unit should not have to
-         * give up before it can answer its first command. SenseVoice hears English as well, so the
-         * English upgrade target is the same archive.
-         */
-        fun upgradeForLanguage(language: VoiceLanguage): AsrModelSpec? = when (language) {
-            VoiceLanguage.ZH, VoiceLanguage.EN -> SENSEVOICE_ZH
-            else -> null
-        }
-
-        /**
-         * Recognition model to run for [language] given what is ready on disk: the upgrade archive
-         * once it is on disk, the smaller target model until then.
-         */
-        fun runnableForLanguage(
-            language: VoiceLanguage,
-            isReady: (AsrModelSpec) -> Boolean,
-        ): AsrModelSpec {
-            val target = forLanguage(language)
+        fun runnable(isReady: (AsrModelSpec) -> Boolean): AsrModelSpec =
             // The upgrade is probed first because it beats the default outright. Readiness checks
             // hit the disk, and callers poll them per session, so nothing further is probed once
-            // one of the two answers.
-            val upgrade = upgradeForLanguage(language)
-            return if (upgrade != null && isReady(upgrade)) upgrade else target
-        }
+            // it answers.
+            if (isReady(UPGRADE)) UPGRADE else DEFAULT
     }
 }

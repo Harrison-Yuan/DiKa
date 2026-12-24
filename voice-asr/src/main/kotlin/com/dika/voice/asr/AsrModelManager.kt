@@ -17,7 +17,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
 import java.io.IOException
-import com.dika.voice.core.VoiceLanguage
 
 /** Downloads and unpacks an ASR model described by [spec] (sherpa-onnx archive: SenseVoice and
  *  Paraformer ship model.int8.onnx + tokens.txt under one top-level dir) plus the shared standalone
@@ -69,27 +68,15 @@ class AsrModelManager(
     /** Marker for VAD-only recovery (online languages with no offline recognition model). */
     private fun vadUnverifiedMarker() = File(context.filesDir, "asr/.unverified_kept-vad")
 
-    fun modelPath(): String = File(baseDir(), modelFileName()).absolutePath
+    fun modelPath(): String = File(baseDir(), MODEL_FILE).absolutePath
 
-    /** Whisper decoder path; unused by the single-file SenseVoice/Paraformer archives. */
-    fun decoderPath(): String = File(baseDir(), WHISPER_DECODER_FILE).absolutePath
-
-    fun tokensPath(): String = File(baseDir(), tokensFileName()).absolutePath
+    fun tokensPath(): String = File(baseDir(), TOKENS_FILE).absolutePath
 
     fun modelKind(): AsrModelKind = spec.kind
 
     fun vadPath(): String = vadFile().absolutePath
 
-    private fun modelFileName(): String =
-        if (spec.kind == AsrModelKind.WHISPER) WHISPER_ENCODER_FILE else MODEL_FILE
-
-    private fun tokensFileName(): String =
-        if (spec.kind == AsrModelKind.WHISPER) WHISPER_TOKENS_FILE else TOKENS_FILE
-
-    private fun requiredModelFiles(): List<String> = when (spec.kind) {
-        AsrModelKind.WHISPER -> listOf(WHISPER_ENCODER_FILE, WHISPER_DECODER_FILE, WHISPER_TOKENS_FILE)
-        AsrModelKind.SENSE_VOICE, AsrModelKind.PARAFORMER -> listOf(MODEL_FILE, TOKENS_FILE)
-    }
+    private fun requiredModelFiles(): List<String> = listOf(MODEL_FILE, TOKENS_FILE)
 
     private fun isModelComplete(dir: File): Boolean =
         requiredModelFiles().all { name ->
@@ -401,9 +388,6 @@ class AsrModelManager(
         private val sharedDiskMutex = Mutex()
         private const val MODEL_FILE = "model.int8.onnx"
         private const val TOKENS_FILE = "tokens.txt"
-        private const val WHISPER_ENCODER_FILE = "tiny-encoder.int8.onnx"
-        private const val WHISPER_DECODER_FILE = "tiny-decoder.int8.onnx"
-        private const val WHISPER_TOKENS_FILE = "tiny-tokens.txt"
         private const val VAD_KEY = "silero_vad.onnx"
         private const val MODEL_MANIFEST = ModelManifest.FILE_NAME
         private const val LOADED_OK_MARKER = ".loaded_ok"
@@ -456,7 +440,7 @@ class AsrModels(
     /** Manager owning the shared VAD file (the default archive). */
     fun vadManager(): AsrModelManager = manager(AsrModelSpec.PARAFORMER_ZH_SMALL)
 
-    /** Spec to load and run for [language]: the upgrade archive once ready, the target model until then. */
-    fun runnableSpec(language: VoiceLanguage): AsrModelSpec =
-        AsrModelSpec.runnableForLanguage(language) { manager(it).isReady() }
+    /** Spec to load and run: the upgrade archive once ready, the default model until then. */
+    fun runnableSpec(): AsrModelSpec =
+        AsrModelSpec.runnable { manager(it).isReady() }
 }

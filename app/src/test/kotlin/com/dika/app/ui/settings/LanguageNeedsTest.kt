@@ -11,7 +11,6 @@ class LanguageNeedsTest {
 
     private val sense = AsrModelSpec.SENSEVOICE_ZH.id
     private val small = AsrModelSpec.PARAFORMER_ZH_SMALL.id
-    private val whisper = AsrModelSpec.WHISPER_MULTILINGUAL.id
 
     @Suppress("LongParameterList")
     private fun needs(
@@ -60,19 +59,24 @@ class LanguageNeedsTest {
     }
 
     @Test
-    fun `other languages require the multilingual Whisper archive`() {
+    fun `other languages use the same bilingual archive`() {
         val all = listOf(VoiceLanguage.PL, VoiceLanguage.RO, VoiceLanguage.UK, VoiceLanguage.KK,
             VoiceLanguage.UZ, VoiceLanguage.AR, VoiceLanguage.DE, VoiceLanguage.TR, VoiceLanguage.RU, VoiceLanguage.ES)
         for (lang in all) {
             assertEquals(
                 lang.name,
-                listOf(LanguageNeed.RECOGNITION_MODEL),
-                needs(lang, setOf(sense, small)),
+                emptyList<LanguageNeed>(),
+                needs(lang, setOf(sense)),
             )
             assertEquals(
                 lang.name,
                 emptyList<LanguageNeed>(),
-                needs(lang, setOf(whisper)),
+                needs(lang, setOf(small)),
+            )
+            assertEquals(
+                lang.name,
+                listOf(LanguageNeed.RECOGNITION_MODEL),
+                needs(lang, emptySet()),
             )
         }
     }
@@ -85,7 +89,7 @@ class LanguageNeedsTest {
             assertEquals(
                 lang.name,
                 listOf(LanguageNeed.LLM_KEY),
-                needs(lang, setOf(whisper), llmConfigured = false),
+                needs(lang, setOf(small), llmConfigured = false),
             )
             assertEquals(
                 lang.name,
@@ -95,7 +99,7 @@ class LanguageNeedsTest {
         }
         // RU and ES have offline phrase tables, so they work without a key.
         for (lang in listOf(VoiceLanguage.RU, VoiceLanguage.ES)) {
-            assertEquals(lang.name, emptyList<LanguageNeed>(), needs(lang, setOf(whisper), llmConfigured = false))
+            assertEquals(lang.name, emptyList<LanguageNeed>(), needs(lang, setOf(small), llmConfigured = false))
         }
     }
 
@@ -108,7 +112,7 @@ class LanguageNeedsTest {
         // Non-Chinese languages have no offline voice at all, so no voice row is asked for.
         assertEquals(
             emptyList<LanguageNeed>(),
-            needs(VoiceLanguage.DE, setOf(whisper), ttsReady = emptySet()),
+            needs(VoiceLanguage.DE, setOf(small), ttsReady = emptySet()),
         )
     }
 
@@ -130,7 +134,7 @@ class LanguageNeedsTest {
             assertEquals(
                 source,
                 emptyList<LanguageNeed>(),
-                needs(VoiceLanguage.DE, setOf(whisper), ttsSource = source, ttsReady = emptySet()),
+                needs(VoiceLanguage.DE, setOf(small), ttsSource = source, ttsReady = emptySet()),
             )
         }
     }

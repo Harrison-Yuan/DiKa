@@ -9,12 +9,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import com.dika.voice.core.VoiceLanguage
-import com.dika.voice.asr.AsrModelManager
-import com.dika.voice.asr.AsrModelSpec
-import com.dika.voice.asr.AsrModels
-import com.dika.voice.asr.downloadRecognitionFor
-import com.dika.voice.asr.recognitionReadyFor
 
 class AsrModelSelectionTest {
 
@@ -23,62 +17,24 @@ class AsrModelSelectionTest {
     }
 
     @Test
-    fun `english checks the running model only and downloads the bilingual paraformer`() = runTest {
+    fun `readiness checks the running model and download targets the default`() = runTest {
         val small = mockk<AsrModelManager>(relaxed = true)
         val sense = mockk<AsrModelManager>(relaxed = true)
         every { small.isReady() } returnsMany listOf(false, true)
         coEvery { small.download(any()) } returns Result.success(Unit)
         val models = modelsWith(small, sense)
 
-        assertFalse(recognitionReadyFor(VoiceLanguage.EN, models))
-        assertTrue(recognitionReadyFor(VoiceLanguage.EN, models))
+        assertFalse(recognitionReadyFor(models))
+        assertTrue(recognitionReadyFor(models))
         // The upgrade archive is probed first (once per check), but the download still targets the default.
         verify(exactly = 2) { sense.isReady() }
         verify(exactly = 0) { sense.isVadReady() }
 
-        val result = downloadRecognitionFor(VoiceLanguage.EN, models) { _: AsrModelManager.Phase, _: Int -> }
+        val result = downloadRecognitionFor(models) { _: AsrModelManager.Phase, _: Int -> }
 
         assertTrue(result.isSuccess)
         coVerify(exactly = 1) { small.download(any()) }
         coVerify(exactly = 0) { sense.download(any()) }
         coVerify(exactly = 0) { small.downloadVad(any()) }
-    }
-
-    @Test
-    fun `chinese checks the running model only and downloads the bilingual paraformer`() = runTest {
-        val small = mockk<AsrModelManager>(relaxed = true)
-        val sense = mockk<AsrModelManager>(relaxed = true)
-        coEvery { small.download(any()) } returns Result.success(Unit)
-        val models = modelsWith(small, sense)
-
-        every { small.isReady() } returns false
-        assertFalse(recognitionReadyFor(VoiceLanguage.ZH, models))
-
-        every { small.isReady() } returns true
-        assertTrue(recognitionReadyFor(VoiceLanguage.ZH, models))
-
-        val result = downloadRecognitionFor(VoiceLanguage.ZH, models) { _: AsrModelManager.Phase, _: Int -> }
-
-        assertTrue(result.isSuccess)
-        coVerify(exactly = 1) { small.download(any()) }
-        coVerify(exactly = 0) { sense.download(any()) }
-        coVerify(exactly = 0) { small.downloadVad(any()) }
-    }
-
-    @Test
-    fun `other languages use the whisper archive for readiness and download`() = runTest {
-        val whisper = mockk<AsrModelManager>(relaxed = true)
-        every { whisper.isReady() } returnsMany listOf(false, true)
-        coEvery { whisper.download(any()) } returns Result.success(Unit)
-        val models = AsrModels { whisper }
-
-        assertFalse(recognitionReadyFor(VoiceLanguage.PL, models))
-        assertTrue(recognitionReadyFor(VoiceLanguage.PL, models))
-        verify(exactly = 2) { whisper.isReady() }
-
-        val result = downloadRecognitionFor(VoiceLanguage.PL, models) { _: AsrModelManager.Phase, _: Int -> }
-
-        assertTrue(result.isSuccess)
-        coVerify(exactly = 1) { whisper.download(any()) }
     }
 }

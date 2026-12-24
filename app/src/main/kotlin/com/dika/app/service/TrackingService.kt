@@ -854,13 +854,13 @@ class TrackingService : Service(), LocationListener {
         serviceScope.launch(Dispatchers.IO) {
             runCatching {
                 val voiceLang = com.dika.voice.core.VoiceLanguage.fromCode(voiceSettings.current().language.value)
-                val spec = asrModels.runnableSpec(voiceLang)
+                val spec = asrModels.runnableSpec()
                 val selectedManager = asrModels.manager(spec)
                 val vadManager = asrModels.vadManager()
                 // The assistant is on from the first launch, so the files that make it able to hear
                 // have to arrive without the owner asking for them. Gated on Wi-Fi: 74 MB is not a
                 // transfer to start on the head unit's cellular link, where it hits their data plan.
-                voiceModelDownloads.autoProvision(voiceLang, onWifi())
+                voiceModelDownloads.autoProvision(onWifi())
                 // A tripped guard means the last ASR model loads did not finish: a corrupt .onnx
                 // aborting the process from native code (SIGABRT, no Java exception), or just a
                 // process kill mid-load. The files are checked against their known-good hashes

@@ -7,10 +7,9 @@ import com.dika.voice.core.VoiceLanguage
  * Everything this fork assumes about where the car is sold.
  *
  * The upstream project targets Russian and Belarusian owners; this build is for Chinese owners and
- * does not attempt to serve anyone else. Most values below are a DEFAULT, never a restriction: the
- * assistant languages other than the interface default all stay selectable, because deleting them
- * buys nothing (the speech models are downloaded at runtime, not bundled) and keeping them is what
- * lets this fork still pull upstream commits.
+ * does not attempt to serve anyone else. The assistant language picker is limited to Chinese and
+ * English — the two languages with on-device recognition archives — and any other stored or preset
+ * code falls back to the default (see [VoiceLanguage.SELECTABLE]).
  *
  * The navigation deep links are the exception: the foreign ones (Yandex Navigator, Yandex Maps,
  * 2GIS, Waze) are gone, because no Chinese DiLink unit has those apps and every one of them needed

@@ -1656,14 +1656,12 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     fun downloadAsrModel(spec: AsrModelSpec) = voiceModelDownloads.downloadAsr(spec)
 
     fun downloadLanguageAsrModel() {
-        val spec = AsrModelSpec.forLanguage(VoiceLanguage.fromCode(_uiState.value.voiceLanguage))
-        voiceModelDownloads.downloadAsr(spec)
+        voiceModelDownloads.downloadAsr(AsrModelSpec.DEFAULT)
     }
 
     fun deleteLanguageAsrModel() {
         val state = _uiState.value
-        val lang = VoiceLanguage.fromCode(state.voiceLanguage)
-        val spec = AsrModelSpec.runnableForLanguage(lang) { it.id in state.asrReady }
+        val spec = AsrModelSpec.runnable { it.id in state.asrReady }
         voiceModelDownloads.deleteAsr(spec)
     }
 
@@ -1689,7 +1687,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             ttsVoice = s.ttsVoice,
             ttsReady = s.ttsReadyVoices,
         )
-        val asrSpec = AsrModelSpec.forLanguage(language)
+        val asrSpec = AsrModelSpec.DEFAULT
         if (LanguageNeed.RECOGNITION_MODEL in needs) {
             voiceModelDownloads.downloadAsr(asrSpec)
         } else if (LanguageNeed.SPEECH_DETECTOR in needs) {

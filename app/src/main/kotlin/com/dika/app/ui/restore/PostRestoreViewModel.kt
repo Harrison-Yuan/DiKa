@@ -1,21 +1,17 @@
 package com.dika.app.ui.restore
 
-import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dika.app.data.backup.PostRestoreCheck
 import com.dika.app.data.backup.PostRestoreReport
-import com.dika.app.data.settings.voiceSettingsOf
 import com.dika.app.ui.settings.SpaceShortfall
 import com.dika.voice.asr.AsrModels
 import com.dika.voice.asr.ContinuousAsr
 import com.dika.voice.asr.AsrModelManager
 import com.dika.voice.tts.TtsModelManager
 import com.dika.voice.tts.TtsVoiceCatalog
-import com.dika.voice.core.VoiceLanguage
 import com.dika.voice.asr.downloadRecognitionFor
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,7 +31,6 @@ data class PostRestoreDownload(
 /** Glue between [PostRestoreCheck] and the dialog in MainActivity. */
 @HiltViewModel
 class PostRestoreViewModel @Inject constructor(
-    @ApplicationContext private val appContext: Context,
     private val check: PostRestoreCheck,
     private val asrModels: AsrModels,
     private val ttsModelManager: TtsModelManager,
@@ -56,24 +51,18 @@ class PostRestoreViewModel @Inject constructor(
 
     fun dismiss() = check.dismiss()
 
-    private val voiceSettings = voiceSettingsOf(appContext)
-
-    private fun activeVoiceLanguage(): VoiceLanguage =
-        VoiceLanguage.fromCode(voiceSettings.read().language.value)
-
-    /** Approximate download size in MB for the active voice language's missing ASR model (or VAD-only). */
+    /** Approximate download size in MB for the missing ASR model (or VAD-only). */
     fun asrDownloadMb(): Int {
-        val spec = asrModels.runnableSpec(activeVoiceLanguage())
+        val spec = asrModels.runnableSpec()
         return if (asrModels.manager(spec).isModelReady()) VAD_APPROX_MB else spec.sizeMb
     }
 
-    /** Downloads the recognition model (or VAD for online-only languages) matching the active voice language. */
+    /** Downloads the recognition model (or VAD when the model is already on disk). */
     fun downloadAsr() {
         if (_asr.value.percent != null) return
-        val language = activeVoiceLanguage()
         _asr.value = PostRestoreDownload(percent = 0)
         viewModelScope.launch {
-            val result = downloadRecognitionFor(language, asrModels) { phase, pct ->
+            val result = downloadRecognitionFor(asrModels) { phase, pct ->
                 _asr.value = PostRestoreDownload(percent = pct, unpacking = phase == AsrModelManager.Phase.UNPACK)
             }
             _asr.value = PostRestoreDownload(

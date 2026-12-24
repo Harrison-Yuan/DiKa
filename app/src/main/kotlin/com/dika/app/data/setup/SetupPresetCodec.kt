@@ -647,7 +647,7 @@ private object SetupFieldValidators {
     )
 
     private fun vehicleAndAssistantParsers(): Map<SetupField, (Any?) -> SetupValue?> {
-        val voiceLanguages = VoiceLanguage.entries.map { it.code }.toSet()
+        val voiceLanguages = VoiceLanguage.SELECTABLE.map { it.code }.toSet()
         val personas = AgentPersona.entries.map { it.id }.toSet()
         return mapOf(
             SetupField.HUD_ENABLED to boolParser,

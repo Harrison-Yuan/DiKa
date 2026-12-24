@@ -237,7 +237,6 @@ object SettingsSearchIndex {
                 "播报",
                 "识别",
                 "deepseek",
-                "whisper",
                 "模型",
                 "voice",
                 "assistant",

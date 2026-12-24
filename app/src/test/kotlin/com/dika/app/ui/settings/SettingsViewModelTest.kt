@@ -2294,7 +2294,7 @@ class SettingsViewModelTest {
         vm.setMinimaxKey("mm-key")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.setVoiceLanguage("de")
+        vm.setVoiceLanguage("en")
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(OnlineVoiceCatalog.MINIMAX, vm.uiState.value.ttsSource)
@@ -2367,10 +2367,10 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `listenOnlineVoice minimax while language is DE with key selects minimax and speaks DE preview live`() = runTest {
+    fun `listenOnlineVoice minimax while language is EN with key selects minimax and speaks EN preview live`() = runTest {
         val prefs = voicePrefs()
         prefs.edit().clear()
-            .putString(VoiceLanguage.PREF_KEY, "de")
+            .putString(VoiceLanguage.PREF_KEY, "en")
             .putString("tts_source", TtsRouter.OFFLINE)
             .commit()
         val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
@@ -2385,14 +2385,14 @@ class SettingsViewModelTest {
 
         assertEquals(OnlineVoiceCatalog.MINIMAX, vm.uiState.value.ttsSource)
         assertEquals(OnlineVoiceCatalog.MINIMAX, prefs.getString("tts_source", null))
-        verify(exactly = 1) { ttsEngine.speak(VoiceLanguage.DE.previewPhrase) }
+        verify(exactly = 1) { ttsEngine.speak(VoiceLanguage.EN.previewPhrase) }
     }
 
     @Test
-    fun `listenOnlineVoice minimax while language is DE without key is a no-op`() = runTest {
+    fun `listenOnlineVoice minimax while language is EN without key is a no-op`() = runTest {
         val prefs = voicePrefs()
         prefs.edit().clear()
-            .putString(VoiceLanguage.PREF_KEY, "de")
+            .putString(VoiceLanguage.PREF_KEY, "en")
             .putString("tts_source", TtsRouter.OFFLINE)
             .commit()
         val ttsEngine = mockk<com.dika.voice.tts.TtsEngine>(relaxed = true)
@@ -2437,27 +2437,27 @@ class SettingsViewModelTest {
     @Test
     fun `setVoiceLanguage persists the active language to prefs and uiState`() = runTest {
         val prefs = voicePrefs()
-        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "zh").commit()
 
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.setVoiceLanguage("de")
+        vm.setVoiceLanguage("en")
         testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals("de", vm.uiState.value.voiceLanguage)
-        assertEquals("de", prefs.getString(VoiceLanguage.PREF_KEY, null))
+        assertEquals("en", vm.uiState.value.voiceLanguage)
+        assertEquals("en", prefs.getString(VoiceLanguage.PREF_KEY, null))
 
-        vm.setVoiceLanguage("ru")
+        vm.setVoiceLanguage("zh")
         testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals("ru", vm.uiState.value.voiceLanguage)
-        assertEquals("ru", prefs.getString(VoiceLanguage.PREF_KEY, null))
+        assertEquals("zh", vm.uiState.value.voiceLanguage)
+        assertEquals("zh", prefs.getString(VoiceLanguage.PREF_KEY, null))
     }
 
     @Test
-    fun `setVoiceLanguage to language with no offline voice keeps the offline source`() = runTest {
+    fun `setVoiceLanguage to English keeps the offline source`() = runTest {
         val prefs = voicePrefs()
         prefs.edit().clear()
-            .putString(VoiceLanguage.PREF_KEY, "ru")
+            .putString(VoiceLanguage.PREF_KEY, "zh")
             .putString("agent_gender", "m")
             .putString("tts_voice", "aishell3-32")
             .putString("tts_source", TtsRouter.OFFLINE)
@@ -2466,7 +2466,7 @@ class SettingsViewModelTest {
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.setVoiceLanguage("kk")
+        vm.setVoiceLanguage("en")
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
@@ -2507,13 +2507,13 @@ class SettingsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
         verify(exactly = 1) { zhDownloads.deleteAsr(com.dika.voice.asr.AsrModelSpec.PARAFORMER_ZH_SMALL) }
 
-        // PL -> the multilingual Whisper archive
+        // PL uses the same default model as ZH and EN
         val (plVm, plDownloads) = buildWithSpy("pl")
         plVm.downloadLanguageAsrModel()
         plVm.deleteLanguageAsrModel()
         testDispatcher.scheduler.advanceUntilIdle()
-        verify(exactly = 1) { plDownloads.downloadAsr(com.dika.voice.asr.AsrModelSpec.WHISPER_MULTILINGUAL) }
-        verify(exactly = 1) { plDownloads.deleteAsr(com.dika.voice.asr.AsrModelSpec.WHISPER_MULTILINGUAL) }
+        verify(exactly = 1) { plDownloads.downloadAsr(com.dika.voice.asr.AsrModelSpec.PARAFORMER_ZH_SMALL) }
+        verify(exactly = 1) { plDownloads.deleteAsr(com.dika.voice.asr.AsrModelSpec.PARAFORMER_ZH_SMALL) }
     }
 
     @Test
@@ -2570,23 +2570,23 @@ class SettingsViewModelTest {
     @Test
     fun `setVoiceLanguage warms up continuousAsr only when language changes`() = runTest {
         val prefs = voicePrefs()
-        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "pl").commit()
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "zh").commit()
         val asr = mockk<com.dika.voice.asr.ContinuousAsr>(relaxed = true)
         val vm = buildViewModel(continuousAsr = asr).apply { ioDispatcher = testDispatcher }
         testDispatcher.scheduler.advanceUntilIdle()
 
         // Same language -> no warm-up
-        vm.setVoiceLanguage("pl")
+        vm.setVoiceLanguage("zh")
         testDispatcher.scheduler.advanceUntilIdle()
         verify(exactly = 0) { asr.warmUp() }
 
-        // Switch pl -> ru -> warm-up once
-        vm.setVoiceLanguage("ru")
+        // Switch zh -> en -> warm-up once
+        vm.setVoiceLanguage("en")
         testDispatcher.scheduler.advanceUntilIdle()
         verify(exactly = 1) { asr.warmUp() }
 
         // Same language again -> no second warm-up
-        vm.setVoiceLanguage("ru")
+        vm.setVoiceLanguage("en")
         testDispatcher.scheduler.advanceUntilIdle()
         verify(exactly = 1) { asr.warmUp() }
     }

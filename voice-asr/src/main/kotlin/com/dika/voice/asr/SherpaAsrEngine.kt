@@ -11,7 +11,6 @@ import com.k2fsa.sherpa.onnx.OfflineParaformerModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
-import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
@@ -56,22 +55,20 @@ private const val MIN_FBANK_SAMPLES = 400
 private const val DEFAULT_LANGUAGE = "zh"
 
 /**
- * Which model families read the assistant language out of the request: Whisper serves ten languages
- * from one archive and SenseVoice five from one, so both must be rebuilt when the language changes.
- * The bilingual Paraformer takes no language at all, and rebuilding it would cost a model load for
- * nothing.
+ * Which model families read the assistant language out of the request: SenseVoice serves five
+ * languages from one archive, so it must be rebuilt when the language changes. The bilingual
+ * Paraformer takes no language at all, and rebuilding it would cost a model load for nothing.
  */
 internal fun languageSensitive(kind: AsrModelKind): Boolean =
-    kind == AsrModelKind.WHISPER || kind == AsrModelKind.SENSE_VOICE
+    kind == AsrModelKind.SENSE_VOICE
 
 /**
  * SenseVoice's request language for the assistant's [code].
  *
  * Mandarin is the model's own default, and the library's docs read "leave it empty to use auto" — but
- * leaving it at "zh" was the bug: this archive is also the upgrade target for the English interface
- * ([AsrModelSpec.upgradeForLanguage]), so an English driver got his speech decoded on the Mandarin
- * branch. Anything the archive does not speak ('' lets the model decide, which is what the library
- * recommends for an unset language.
+ * leaving it at "zh" was the bug: this archive is also the upgrade target for the English interface,
+ * so an English driver got his speech decoded on the Mandarin branch. Anything the archive does not
+ * speak ('' lets the model decide, which is what the library recommends for an unset language.
  */
 internal fun senseVoiceLanguage(code: String): String = if (code == "zh" || code == "en") code else ""
 
@@ -111,25 +108,13 @@ private class RealRecognizerHandle(
                     numThreads = threads,
                     provider = "cpu",
                 )
-                AsrModelKind.WHISPER -> OfflineModelConfig(
-                    whisper = OfflineWhisperModelConfig(
-                        encoder = modelManager.modelPath(),
-                        decoder = modelManager.decoderPath(),
-                        language = lang,
-                        task = "transcribe",
-                    ),
-                    tokens = modelManager.tokensPath(),
-                    numThreads = threads,
-                    provider = "cpu",
-                )
             },
             decodingMethod = "greedy_search",
         ),
     )
 
-    /** Archives that take the language in the request: one Whisper archive serves ten languages,
-     *  and SenseVoice covers five of them with a branch per language. The cached engine is keyed by
-     *  model spec, not by language, so both have to be rebuilt when the assistant language changes. */
+    /** SenseVoice takes the language in the request with a branch per language, so the cached
+     *  engine has to be rebuilt when the assistant language changes. */
     private fun ensureLanguage() {
         if (!languageSensitive(modelManager.modelKind())) return
         val want = language()
@@ -291,7 +276,7 @@ class SherpaAsrEngine @Suppress("LongParameterList") constructor(
      */
     private val commandComplete: ((String) -> Boolean)? = null,
     private val telemetry: AsrTelemetry = AsrTelemetry.NONE,
-    /** Active assistant language code, read by the multilingual Whisper recognizer. */
+    /** Active assistant language code, read by the SenseVoice recognizer. */
     private val language: () -> String = { "zh" },
 ) : ContinuousAsr {
     private val recognizerFactory: () -> RecognizerHandle =

@@ -288,7 +288,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             // Medium gate: the driver just tried to use voice and the offline model is not there —
             // start provisioning it now, so the next attempt works without hunting for the settings
             // page. autoProvision no-ops without Wi-Fi and dedupes an already-running download.
-            assets.autoProvision(identity.language)
+            assets.autoProvision()
             val msg = strings.get(SessionText.MODEL_MISSING)
             // The message is in the UI language; only Russian speaks it verbatim, other voice
             // languages speak their own terse failed phrase.

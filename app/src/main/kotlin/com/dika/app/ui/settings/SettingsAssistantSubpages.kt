@@ -130,7 +130,6 @@ internal fun AssistantLanguagePage(
             needs.forEach { need ->
                 LanguageNeedRow(
                     need = need,
-                    language = selectedLang,
                     state = state,
                     viewModel = viewModel,
                     onOpenConnection = onOpenConnection,
@@ -143,14 +142,13 @@ internal fun AssistantLanguagePage(
 @Composable
 private fun LanguageNeedRow(
     need: LanguageNeed,
-    language: VoiceLanguage,
     state: SettingsUiState,
     viewModel: SettingsViewModel,
     onOpenConnection: () -> Unit,
 ) {
     when (need) {
         LanguageNeed.RECOGNITION_MODEL -> {
-            val spec = AsrModelSpec.forLanguage(language)
+            val spec = AsrModelSpec.DEFAULT
             val progress = state.asrDownloadProgress[spec.id] ?: -1
             val phase = state.asrDownloadPhase[spec.id]
             val failed = spec.id in state.asrDownloadFailed
@@ -691,9 +689,7 @@ internal fun AssistantMoreContent(
     SectionHeader(text = stringResource(R.string.settings_voice_wake_word_header))
     WakeWordCard(state = state, viewModel = viewModel)
 
-    val asrSpec = AsrModelSpec.runnableForLanguage(VoiceLanguage.fromCode(state.voiceLanguage)) {
-        it.id in state.asrReady
-    }
+    val asrSpec = AsrModelSpec.runnable { it.id in state.asrReady }
     SectionHeader(text = stringResource(R.string.settings_asr_gigaam_title))
     AsrModelCard(spec = asrSpec, state = state, viewModel = viewModel)
     AsrUpgradeCard(state = state, viewModel = viewModel)
@@ -755,7 +751,6 @@ private fun AsrModelCard(spec: AsrModelSpec, state: SettingsUiState, viewModel: 
     val title = when (spec.kind) {
         AsrModelKind.SENSE_VOICE -> "SenseVoice"
         AsrModelKind.PARAFORMER -> "Paraformer"
-        AsrModelKind.WHISPER -> "Whisper"
     }
     val sizeLabel = stringResource(R.string.settings_asr_size_mb, spec.sizeMb)
     Card(
@@ -829,8 +824,7 @@ private fun AsrModelCard(spec: AsrModelSpec, state: SettingsUiState, viewModel: 
 @Composable
 private fun AsrUpgradeCard(state: SettingsUiState, viewModel: SettingsViewModel) {
     val colors = BydTheme.colors
-    val language = VoiceLanguage.fromCode(state.voiceLanguage)
-    val spec = AsrModelSpec.upgradeForLanguage(language) ?: return
+    val spec = AsrModelSpec.UPGRADE
     if (spec.id in state.asrReady) return
     val progress = state.asrDownloadProgress[spec.id] ?: -1
     val phase = state.asrDownloadPhase[spec.id]

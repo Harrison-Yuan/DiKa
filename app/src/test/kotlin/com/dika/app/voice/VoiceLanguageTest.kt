@@ -37,6 +37,11 @@ class VoiceLanguageTest {
     }
 
     @Test
+    fun `only ZH and EN are selectable assistant languages`() {
+        assertEquals(listOf(VoiceLanguage.ZH, VoiceLanguage.EN), VoiceLanguage.SELECTABLE)
+    }
+
+    @Test
     fun `offline is true only for RU, EN, ES, and ZH`() {
         assertEquals(
             setOf(VoiceLanguage.RU, VoiceLanguage.EN, VoiceLanguage.ES, VoiceLanguage.ZH),

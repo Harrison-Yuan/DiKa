@@ -1,7 +1,6 @@
 package com.dika.voice.session
 
 import com.dika.voice.agent.AgentIdentity
-import com.dika.voice.core.VoiceLanguage
 import com.dika.voice.nlu.VehicleReadings
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
@@ -164,13 +163,13 @@ interface SessionNavigation {
 interface SessionAssets {
     fun updateOutdatedTts()
     fun stopSamples()
-    fun autoProvision(language: VoiceLanguage)
+    fun autoProvision()
 
     companion object {
         val NONE = object : SessionAssets {
             override fun updateOutdatedTts() = Unit
             override fun stopSamples() = Unit
-            override fun autoProvision(language: VoiceLanguage) = Unit
+            override fun autoProvision() = Unit
         }
     }
 }

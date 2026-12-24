@@ -13,7 +13,6 @@ import com.dika.app.ui.widget.WidgetPreferences
 import com.dika.voice.asr.AsrModels
 import com.dika.voice.tts.TtsModelManager
 import com.dika.voice.tts.TtsVoiceCatalog
-import com.dika.voice.core.VoiceLanguage
 import com.dika.voice.asr.recognitionReadyFor
 import com.dika.voice.tts.online.OnlineVoiceCatalog
 import kotlinx.coroutines.Dispatchers
@@ -51,10 +50,7 @@ class AndroidPostRestoreProbes(
     override fun hasPermission(name: String): Boolean =
         context.checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED
 
-    override fun asrModelReady(): Boolean {
-        val lang = VoiceLanguage.fromCode(voiceSettings.read().language.value)
-        return recognitionReadyFor(lang, asrModels)
-    }
+    override fun asrModelReady(): Boolean = recognitionReadyFor(asrModels)
 
     override fun ttsVoiceReady(voiceId: String): Boolean = ttsModelManager.isReady(TtsVoiceCatalog.byId(voiceId))
 

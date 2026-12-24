@@ -378,7 +378,7 @@ fun VoiceLanguageGrid(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        VoiceLanguage.entries.chunked(columns).forEach { row ->
+        VoiceLanguage.SELECTABLE.chunked(columns).forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),

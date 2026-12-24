@@ -31,15 +31,15 @@ class VoiceModuleSpeechPreRollTest {
         assertEquals(400, configuredDuration())
     }
 
-    @Test @Config(sdk = [32]) fun `routed production provider enables 400 ms pre-roll for the active language engine`() {
+    @Test @Config(sdk = [32]) fun `routed production provider enables 400 ms pre-roll for the active engine`() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
             .edit()
-            .putString(VoiceLanguage.PREF_KEY, VoiceLanguage.PL.code)
+            .putString(VoiceLanguage.PREF_KEY, VoiceLanguage.EN.code)
             .commit()
         val manager = mockk<AsrModelManager>(relaxed = true)
         val models = mockk<AsrModels> {
-            every { runnableSpec(any()) } returns AsrModelSpec.WHISPER_MULTILINGUAL
+            every { runnableSpec() } returns AsrModelSpec.SENSEVOICE_ZH
             every { manager(any()) } returns manager
         }
         val routed = VoiceModule.provideContinuousAsr(
@@ -49,11 +49,11 @@ class VoiceModuleSpeechPreRollTest {
         )
         routed.requiresWarmBeforeListening()
         val engines = routed.javaClass.getDeclaredField("engines").apply { isAccessible = true }.get(routed) as Map<*, *>
-        val whisperEngine = engines[AsrModelSpec.WHISPER_MULTILINGUAL] as SherpaAsrEngine
-        val preRollMs = whisperEngine.javaClass.getDeclaredField("preRollMs").apply { isAccessible = true }.getInt(whisperEngine)
+        val senseEngine = engines[AsrModelSpec.SENSEVOICE_ZH] as SherpaAsrEngine
+        val preRollMs = senseEngine.javaClass.getDeclaredField("preRollMs").apply { isAccessible = true }.getInt(senseEngine)
         assertEquals(400, preRollMs)
         @Suppress("UNCHECKED_CAST")
-        val language = whisperEngine.javaClass.getDeclaredField("language").apply { isAccessible = true }.get(whisperEngine) as () -> String
-        assertEquals("pl", language())
+        val language = senseEngine.javaClass.getDeclaredField("language").apply { isAccessible = true }.get(senseEngine) as () -> String
+        assertEquals("en", language())
     }
 }

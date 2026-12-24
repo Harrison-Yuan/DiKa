@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
-import com.dika.voice.core.VoiceLanguage
 import com.dika.voice.asr.AsrModelManager
 import com.dika.voice.asr.AsrModelSpec
 import com.dika.voice.asr.AsrModels
@@ -271,17 +270,18 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
 
     /**
      * Provisions what the voice loop needs on an install that never downloaded anything: the shared
-     * speech detector and the recognition model for [language]. The assistant is on from the first
-     * launch, so a driver must never have to hunt for a download button to get an answer.
+     * speech detector and the default recognition model (or its installed upgrade). The assistant
+     * is on from the first launch, so a driver must never have to hunt for a download button to get
+     * an answer.
      *
      * [wifiAvailable] gates it — 74 MB is not a transfer to start silently on the head unit's
      * cellular link, where it lands on the owner's data plan. Files already on disk and downloads
      * already running are left alone, so this is safe to call on every service start.
      */
-    fun autoProvision(language: VoiceLanguage, wifiAvailable: Boolean) {
+    fun autoProvision(wifiAvailable: Boolean) {
         if (!wifiAvailable) return
         if (!gigaAm.isVadReady()) downloadVad()
-        val spec = AsrModelSpec.runnableForLanguage(language) { asrManager(it).isReady() } ?: return
+        val spec = AsrModelSpec.runnable { asrManager(it).isReady() }
         if (!asrManager(spec).isReady()) downloadAsr(spec)
     }
 

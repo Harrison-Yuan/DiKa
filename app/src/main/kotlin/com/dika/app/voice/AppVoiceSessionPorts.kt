@@ -15,7 +15,6 @@ import com.dika.app.ui.overlay.ListeningOverlay
 import com.dika.app.util.AppStrings
 import com.dika.app.util.appLocalizedContext
 import com.dika.voice.agent.AgentIdentity
-import com.dika.voice.core.VoiceLanguage
 import com.dika.voice.core.VoiceSettingsRepository
 import com.dika.voice.nlu.VehicleReadings
 import com.dika.voice.session.SessionAction
@@ -189,6 +188,6 @@ class AppSessionAssets(
     }
 
     override fun stopSamples() = samples.get().stop()
-    override fun autoProvision(language: VoiceLanguage) =
-        downloads.get().autoProvision(language, wifiAvailable = onWifi())
+    override fun autoProvision() =
+        downloads.get().autoProvision(wifiAvailable = onWifi())
 }

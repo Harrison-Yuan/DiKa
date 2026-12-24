@@ -4,10 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import com.dika.voice.core.VoiceLanguage
-import com.dika.voice.asr.AsrModelKind
-import com.dika.voice.asr.AsrModelManager
-import com.dika.voice.asr.AsrModelSpec
 
 class AsrModelSpecTest {
 
@@ -51,98 +47,33 @@ class AsrModelSpecTest {
     }
 
     @Test
-    fun `whisper archive serves every language outside Chinese and English`() {
-        val whisper = AsrModelSpec.WHISPER_MULTILINGUAL
-        assertEquals("whisper-tiny", whisper.id)
-        assertEquals("whisper-tiny", whisper.dirName)
+    fun `ALL holds the two Chinese archives, and byId resolves them`() {
         assertEquals(
-            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" +
-                "sherpa-onnx-whisper-tiny.tar.bz2",
-            whisper.url,
-        )
-        assertNull(whisper.archiveSha256)
-        assertEquals(111, whisper.sizeMb)
-        assertTrue(whisper.requiredFreeBytes > whisper.archiveBytes * 2)
-        assertEquals(AsrModelKind.WHISPER, whisper.kind)
-    }
-
-    @Test
-    fun `ALL holds the two Chinese archives and Whisper, and byId resolves them`() {
-        assertEquals(
-            listOf(AsrModelSpec.SENSEVOICE_ZH, AsrModelSpec.PARAFORMER_ZH_SMALL, AsrModelSpec.WHISPER_MULTILINGUAL),
+            listOf(AsrModelSpec.SENSEVOICE_ZH, AsrModelSpec.PARAFORMER_ZH_SMALL),
             AsrModelSpec.ALL,
         )
         assertEquals(AsrModelSpec.SENSEVOICE_ZH, AsrModelSpec.byId(AsrModelSpec.SENSEVOICE_ZH.id))
         assertEquals(AsrModelSpec.PARAFORMER_ZH_SMALL, AsrModelSpec.byId(AsrModelSpec.PARAFORMER_ZH_SMALL.id))
-        assertEquals(AsrModelSpec.WHISPER_MULTILINGUAL, AsrModelSpec.byId(AsrModelSpec.WHISPER_MULTILINGUAL.id))
         assertNull(AsrModelSpec.byId("gigaam-v3-ru"))
         assertNull(AsrModelSpec.byId("gigaam-v4-ru-en"))
         assertNull(AsrModelSpec.byId("canary-es"))
+        assertNull(AsrModelSpec.byId("whisper-tiny"))
         assertNull(AsrModelSpec.byId(null))
     }
 
     @Test
-    fun `runnableForLanguage runs Paraformer-small by default and SenseVoice once it is installed`() {
-        for (lang in listOf(VoiceLanguage.ZH, VoiceLanguage.EN)) {
-            assertTrue(
-                lang.name,
-                AsrModelSpec.runnableForLanguage(lang) { false } === AsrModelSpec.PARAFORMER_ZH_SMALL,
-            )
-            assertTrue(
-                lang.name,
-                AsrModelSpec.runnableForLanguage(lang) { it == AsrModelSpec.PARAFORMER_ZH_SMALL } ===
-                    AsrModelSpec.PARAFORMER_ZH_SMALL,
-            )
-            assertTrue(
-                lang.name,
-                AsrModelSpec.runnableForLanguage(lang) { it == AsrModelSpec.SENSEVOICE_ZH } ===
-                    AsrModelSpec.SENSEVOICE_ZH,
-            )
-            assertTrue(
-                lang.name,
-                AsrModelSpec.runnableForLanguage(lang) {
-                    it == AsrModelSpec.SENSEVOICE_ZH || it == AsrModelSpec.PARAFORMER_ZH_SMALL
-                } === AsrModelSpec.SENSEVOICE_ZH,
-            )
-        }
+    fun `runnable runs Paraformer-small by default and SenseVoice once it is installed`() {
+        assertTrue(AsrModelSpec.runnable { false } === AsrModelSpec.PARAFORMER_ZH_SMALL)
         assertTrue(
-            AsrModelSpec.runnableForLanguage(VoiceLanguage.RU) { true } === AsrModelSpec.WHISPER_MULTILINGUAL,
+            AsrModelSpec.runnable { it == AsrModelSpec.PARAFORMER_ZH_SMALL } ===
+                AsrModelSpec.PARAFORMER_ZH_SMALL,
         )
-    }
-
-    @Test
-    fun `upgradeForLanguage offers SenseVoice for the two interface languages only`() {
-        assertTrue(AsrModelSpec.upgradeForLanguage(VoiceLanguage.ZH) === AsrModelSpec.SENSEVOICE_ZH)
-        assertTrue(AsrModelSpec.upgradeForLanguage(VoiceLanguage.EN) === AsrModelSpec.SENSEVOICE_ZH)
-        listOf(
-            VoiceLanguage.RU,
-            VoiceLanguage.ES,
-            VoiceLanguage.PL,
-            VoiceLanguage.DE,
-            VoiceLanguage.KK,
-            VoiceLanguage.UZ,
-        ).forEach { lang ->
-            assertNull(lang.name, AsrModelSpec.upgradeForLanguage(lang))
-        }
-    }
-
-    @Test
-    fun `forLanguage maps ZH and EN to the bilingual paraformer and every other language to Whisper`() {
-        assertEquals(AsrModelSpec.PARAFORMER_ZH_SMALL, AsrModelSpec.forLanguage(VoiceLanguage.ZH))
-        assertEquals(AsrModelSpec.PARAFORMER_ZH_SMALL, AsrModelSpec.forLanguage(VoiceLanguage.EN))
-        listOf(
-            VoiceLanguage.RU,
-            VoiceLanguage.ES,
-            VoiceLanguage.PL,
-            VoiceLanguage.RO,
-            VoiceLanguage.UK,
-            VoiceLanguage.KK,
-            VoiceLanguage.UZ,
-            VoiceLanguage.AR,
-            VoiceLanguage.DE,
-            VoiceLanguage.TR,
-        ).forEach { lang ->
-            assertEquals(lang.name, AsrModelSpec.WHISPER_MULTILINGUAL, AsrModelSpec.forLanguage(lang))
-        }
+        assertTrue(
+            AsrModelSpec.runnable { it == AsrModelSpec.SENSEVOICE_ZH } === AsrModelSpec.SENSEVOICE_ZH,
+        )
+        assertTrue(
+            AsrModelSpec.runnable { it == AsrModelSpec.SENSEVOICE_ZH || it == AsrModelSpec.PARAFORMER_ZH_SMALL } ===
+                AsrModelSpec.SENSEVOICE_ZH,
+        )
     }
 }

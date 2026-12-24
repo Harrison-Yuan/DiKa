@@ -71,8 +71,8 @@ class SetupPresetCodecTest {
         SetupField.SPLIT_NARROW_PKG to SetupValue.Str("ru.yandex.music"),
         SetupField.SPLIT_NARROW_SIDE to SetupValue.Str("right"),
         SetupField.SYSTEM_KNOB_PLAY_PAUSE to SetupValue.Bool(true),
-        SetupField.SYSTEM_ADB_RESTORE_ENABLED to SetupValue.Bool(false),
-        SetupField.ASSISTANT_VOICE_LANGUAGE to SetupValue.Str("ru"),
+         SetupField.SYSTEM_ADB_RESTORE_ENABLED to SetupValue.Bool(false),
+        SetupField.ASSISTANT_VOICE_LANGUAGE to SetupValue.Str("en"),
         SetupField.ASSISTANT_AGENT_GENDER to SetupValue.Str("m"),
         SetupField.ASSISTANT_AGENT_PERSONA to SetupValue.Str("navigator"),
         SetupField.ASSISTANT_CLOSE_AFTER_COMMAND to SetupValue.Bool(true),
@@ -381,6 +381,7 @@ class SetupPresetCodecTest {
         assertInvalid(singleSectionJson(SetupSection.SPLIT) { put("narrow_side", "top") })
         assertInvalid(singleSectionJson(SetupSection.SYSTEM) { put("knob_play_pause", "yes") })
         assertInvalid(singleSectionJson(SetupSection.ASSISTANT) { put("voice_language", "jp") })
+        assertInvalid(singleSectionJson(SetupSection.ASSISTANT) { put("voice_language", "ru") })
         assertInvalid(singleSectionJson(SetupSection.ASSISTANT) { put("agent_gender", "x") })
         assertInvalid(singleSectionJson(SetupSection.ASSISTANT) { put("agent_persona", "pirate") })
         assertInvalid(singleSectionJson(SetupSection.ASSISTANT) { put("tts_rate", 0.5) })

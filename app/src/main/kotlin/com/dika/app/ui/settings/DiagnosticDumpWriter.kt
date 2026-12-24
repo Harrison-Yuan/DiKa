@@ -545,9 +545,9 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                 try {
                     val voiceLang = com.dika.voice.core.VoiceLanguage.fromCode(voiceSettings.read().language.value)
                     val spec = if (asrModels != null) {
-                        asrModels.runnableSpec(voiceLang)
+                        asrModels.runnableSpec()
                     } else {
-                        com.dika.voice.asr.AsrModelSpec.forLanguage(voiceLang)
+                        com.dika.voice.asr.AsrModelSpec.DEFAULT
                     }
                     val activeManager = asrModels?.manager(spec) ?: gigaAmModelManager
                     val vadManager = asrModels?.vadManager() ?: gigaAmModelManager

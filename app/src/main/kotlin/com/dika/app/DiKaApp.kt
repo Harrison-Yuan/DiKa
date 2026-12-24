@@ -35,6 +35,8 @@ import com.dika.app.ui.theme.ThemeModeController
 import com.dika.app.ui.widget.WidgetController
 import com.dika.app.ui.widget.WidgetPreferences
 import com.dika.app.util.CrashLog
+import com.dika.voice.core.VoiceLanguage
+import com.dika.voice.core.VoiceSettingsKeys
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -99,6 +101,7 @@ class DiKaApp : Application(), Configuration.Provider {
         // report to Download/dika_boot.txt, readable even when the UI never opens.
         com.dika.app.diagnostics.BootScribe.onAppStart(this)
         bootstrapLocale()
+        bootstrapVoiceLanguage()
         themeModeController.start(appScope)
         initOsmdroid()
         appScope.launch {
@@ -192,6 +195,15 @@ class DiKaApp : Application(), Configuration.Provider {
 
         localePreferences.setLanguage(lang)
         AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(lang))
+    }
+
+    /** Old installs may have picked a language whose on-device recognition model is gone; move
+     *  them to the default so every runtime reader sees a supported assistant language. */
+    private fun bootstrapVoiceLanguage() {
+        val prefs = getSharedPreferences(VoiceSettingsKeys.PREFS_NAME, MODE_PRIVATE)
+        val stored = prefs.getString(VoiceSettingsKeys.LANGUAGE, null) ?: return
+        if (VoiceLanguage.SELECTABLE.any { it.code == stored }) return
+        prefs.edit().putString(VoiceSettingsKeys.LANGUAGE, VoiceLanguage.DEFAULT.code).apply()
     }
 
     private fun initOsmdroid() {

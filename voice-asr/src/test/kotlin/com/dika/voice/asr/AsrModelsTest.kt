@@ -4,10 +4,6 @@ import io.mockk.every
 import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import com.dika.voice.core.VoiceLanguage
-import com.dika.voice.asr.AsrModelManager
-import com.dika.voice.asr.AsrModelSpec
-import com.dika.voice.asr.AsrModels
 
 class AsrModelsTest {
 
@@ -22,50 +18,26 @@ class AsrModelsTest {
     }
 
     @Test
-    fun `runnableSpec for ZH prefers SenseVoice once it is ready`() {
+    fun `runnableSpec prefers SenseVoice once it is ready`() {
         assertEquals(
             AsrModelSpec.SENSEVOICE_ZH,
-            modelsWith(senseReady = true, smallReady = false).runnableSpec(VoiceLanguage.ZH),
+            modelsWith(senseReady = true, smallReady = false).runnableSpec(),
         )
         assertEquals(
             AsrModelSpec.SENSEVOICE_ZH,
-            modelsWith(senseReady = true, smallReady = true).runnableSpec(VoiceLanguage.ZH),
+            modelsWith(senseReady = true, smallReady = true).runnableSpec(),
         )
     }
 
     @Test
-    fun `runnableSpec for ZH runs the small paraformer until SenseVoice arrives`() {
+    fun `runnableSpec runs the small paraformer until SenseVoice arrives`() {
         assertEquals(
             AsrModelSpec.PARAFORMER_ZH_SMALL,
-            modelsWith(senseReady = false, smallReady = true).runnableSpec(VoiceLanguage.ZH),
-        )
-        assertEquals(
-            AsrModelSpec.PARAFORMER_ZH_SMALL,
-            modelsWith(senseReady = false, smallReady = false).runnableSpec(VoiceLanguage.ZH),
-        )
-    }
-
-    @Test
-    fun `runnableSpec for EN uses the same bilingual two-tier as ZH`() {
-        assertEquals(
-            AsrModelSpec.SENSEVOICE_ZH,
-            modelsWith(senseReady = true, smallReady = false).runnableSpec(VoiceLanguage.EN),
+            modelsWith(senseReady = false, smallReady = true).runnableSpec(),
         )
         assertEquals(
             AsrModelSpec.PARAFORMER_ZH_SMALL,
-            modelsWith(senseReady = false, smallReady = true).runnableSpec(VoiceLanguage.EN),
+            modelsWith(senseReady = false, smallReady = false).runnableSpec(),
         )
-        assertEquals(
-            AsrModelSpec.PARAFORMER_ZH_SMALL,
-            modelsWith(senseReady = false, smallReady = false).runnableSpec(VoiceLanguage.EN),
-        )
-    }
-
-    @Test
-    fun `runnableSpec uses the multilingual Whisper archive outside Chinese and English`() {
-        val models = modelsWith(senseReady = true, smallReady = true)
-        assertEquals(AsrModelSpec.WHISPER_MULTILINGUAL, models.runnableSpec(VoiceLanguage.PL))
-        assertEquals(AsrModelSpec.WHISPER_MULTILINGUAL, models.runnableSpec(VoiceLanguage.DE))
-        assertEquals(AsrModelSpec.WHISPER_MULTILINGUAL, models.runnableSpec(VoiceLanguage.RU))
     }
 }

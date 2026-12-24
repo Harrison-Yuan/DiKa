@@ -164,9 +164,13 @@ enum class VoiceLanguage(
         const val PREF_KEY = "voice_language"
 
         /** The assistant language of a fresh install: Simplified Chinese, which is recognized on the
-         *  head unit and has a built-in phrase table, so it needs neither a cloud key nor a network.
-         *  Every other language stays reachable from the wizard and Settings. */
+         *  head unit and has a built-in phrase table, so it needs neither a cloud key nor a network. */
         val DEFAULT: VoiceLanguage = ZH
+
+        /** Assistant languages offered by this build: the two that have an on-device recognition
+         *  model. Other language entries stay in the enum for shared code and resource lookup, but
+         *  are not selectable from the picker or setup presets. */
+        val SELECTABLE: List<VoiceLanguage> = listOf(ZH, EN)
 
         fun fromCode(code: String?): VoiceLanguage =
             entries.firstOrNull { it.code == code } ?: DEFAULT

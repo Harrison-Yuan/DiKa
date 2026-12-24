@@ -97,7 +97,7 @@ import com.dika.voice.models.ModelLoadGuard
 import com.dika.voice.asr.AsrModelManager
 import com.dika.voice.asr.AsrModels
 import com.dika.voice.asr.ContinuousAsr
-import com.dika.voice.asr.LanguageRoutedAsr
+import com.dika.voice.asr.ModelRoutedAsr
 import com.dika.voice.asr.SherpaAsrEngine
 import com.dika.voice.core.VoiceGender
 
@@ -224,8 +224,7 @@ object VoiceModule {
         // Read once for the whole engine set: the thread budget is a device property, and two routed
         // engines must not disagree about how many cores a recognizer may take.
         val threads = VoiceThreadBudget.recognizerThreads()
-        return LanguageRoutedAsr(
-            language = language,
+        return ModelRoutedAsr(
             runnable = models::runnableSpec,
             engineFor = { spec ->
                 provideContinuousAsr(

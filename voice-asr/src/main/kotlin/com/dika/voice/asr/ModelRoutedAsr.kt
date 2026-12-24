@@ -1,23 +1,19 @@
 package com.dika.voice.asr
 
-import com.dika.voice.core.VoiceLanguage
-
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.takeWhile
 import java.util.Collections
 import java.util.IdentityHashMap
 
 /**
- * Routes [ContinuousAsr] calls to the engine matching the active [VoiceLanguage]'s runnable
- * [AsrModelSpec]. Caches one engine per spec and releases the previous engine once whenever the
- * resolved spec changes, deferring release while any [transcribe] session is still collecting on
- * that engine.
+ * Routes [ContinuousAsr] calls to the engine matching the runnable [AsrModelSpec] (the installed
+ * SenseVoice upgrade, or the default Paraformer until it arrives). Caches one engine per spec and
+ * releases the previous engine once whenever the resolved spec changes, deferring release while any
+ * [transcribe] session is still collecting on that engine.
  */
-class LanguageRoutedAsr(
-    private val language: () -> VoiceLanguage,
-    private val runnable: (VoiceLanguage) -> AsrModelSpec = AsrModelSpec::forLanguage,
+class ModelRoutedAsr(
+    private val runnable: () -> AsrModelSpec,
     private val engineFor: (AsrModelSpec) -> ContinuousAsr,
 ) : ContinuousAsr {
 
@@ -28,9 +24,8 @@ class LanguageRoutedAsr(
     private var activeSpec: AsrModelSpec? = null
     private var hasActive = false
 
-    private fun acquireCurrent(retainSession: Boolean = false): Pair<AsrModelSpec, ContinuousAsr> {
-        val lang = language()
-        val spec = runnable(lang)
+    private fun acquireCurrent(retainSession: Boolean = false): ContinuousAsr {
+        val spec = runnable()
         var releaseNow: ContinuousAsr? = null
         val next = synchronized(lock) {
             val nextEngine = engines.getOrPut(spec) { engineFor(spec) }
@@ -54,7 +49,7 @@ class LanguageRoutedAsr(
             nextEngine
         }
         releaseNow?.release()
-        return spec to next
+        return next
     }
 
     private fun finishSession(engine: ContinuousAsr) {
@@ -71,7 +66,7 @@ class LanguageRoutedAsr(
         if (shouldRelease) engine.release()
     }
 
-    private fun current(): ContinuousAsr = acquireCurrent().second
+    private fun current(): ContinuousAsr = acquireCurrent()
 
     override fun isReady(): Boolean = current().isReady()
 
@@ -82,13 +77,9 @@ class LanguageRoutedAsr(
     override fun warmUp() = current().warmUp()
 
     override fun transcribe(pcm: Flow<ShortArray>): Flow<ContinuousAsrEvent> = flow {
-        val boundTarget = AsrModelSpec.forLanguage(language())
-        val (_, engine) = acquireCurrent(retainSession = true)
+        val engine = acquireCurrent(retainSession = true)
         try {
-            // Frames stop once the language moves to a different target model; an upgrade archive
-            // arriving mid-session belongs to the same target and must not cut the open session.
-            val gatedPcm = pcm.takeWhile { AsrModelSpec.forLanguage(language()) == boundTarget }
-            emitAll(engine.transcribe(gatedPcm))
+            emitAll(engine.transcribe(pcm))
         } finally {
             finishSession(engine)
         }

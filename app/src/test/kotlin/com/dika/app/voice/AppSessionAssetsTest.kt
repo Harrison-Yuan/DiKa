@@ -1,6 +1,5 @@
 package com.dika.app.voice
 
-import com.dika.voice.core.VoiceLanguage
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -25,17 +24,17 @@ class AppSessionAssetsTest {
     @Test fun `a driver on cellular is not handed a silent download`() {
         val downloads = mockk<VoiceModelDownloads>(relaxed = true)
 
-        assets({ false }, downloads).autoProvision(VoiceLanguage.ZH)
+        assets({ false }, downloads).autoProvision()
 
-        verify(exactly = 1) { downloads.autoProvision(VoiceLanguage.ZH, wifiAvailable = false) }
+        verify(exactly = 1) { downloads.autoProvision(wifiAvailable = false) }
     }
 
     @Test fun `on Wi-Fi the provisioning goes ahead`() {
         val downloads = mockk<VoiceModelDownloads>(relaxed = true)
 
-        assets({ true }, downloads).autoProvision(VoiceLanguage.EN)
+        assets({ true }, downloads).autoProvision()
 
-        verify(exactly = 1) { downloads.autoProvision(VoiceLanguage.EN, wifiAvailable = true) }
+        verify(exactly = 1) { downloads.autoProvision(wifiAvailable = true) }
     }
 
     @Test fun `the network is asked per session, not remembered from the first one`() {
@@ -44,14 +43,14 @@ class AppSessionAssetsTest {
         val seen = mutableListOf<Boolean>()
         val assets = assets({ link.next().also { seen += it } }, downloads)
 
-        assets.autoProvision(VoiceLanguage.ZH)
-        assets.autoProvision(VoiceLanguage.ZH)
+        assets.autoProvision()
+        assets.autoProvision()
 
         // A car that joins the owner's hotspot mid-drive is provisioned; one that drops back to the
         // built-in SIM is not. A verdict read once at construction could not tell the two apart.
         assertEquals(listOf(true, false), seen)
-        verify(exactly = 1) { downloads.autoProvision(any(), wifiAvailable = true) }
-        verify(exactly = 1) { downloads.autoProvision(any(), wifiAvailable = false) }
+        verify(exactly = 1) { downloads.autoProvision(wifiAvailable = true) }
+        verify(exactly = 1) { downloads.autoProvision(wifiAvailable = false) }
     }
 
     @Test fun `an outdated voice archive waits for Wi-Fi too`() {
@@ -75,6 +74,6 @@ class AppSessionAssetsTest {
         assets.stopSamples()
 
         verify(exactly = 1) { samples.stop() }
-        verify(exactly = 0) { downloads.autoProvision(any(), any()) }
+        verify(exactly = 0) { downloads.autoProvision(any()) }
     }
 }
