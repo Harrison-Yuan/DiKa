@@ -83,14 +83,35 @@ class ModelLoadGuard(private val prefs: SharedPreferences) {
         return running.size
     }
 
-    /** Called once the tripped model files were checked (or quarantined): loads may run again. */
+    /** Called once the tripped model files were checked (or quarantined): loads may run again.
+     *  The build stamp survives — forgetting which APK the marks belong to is [alignTo]'s job alone. */
     @SuppressLint("ApplySharedPref")
     @Synchronized
     fun reset() {
-        prefs.edit().clear().commit()
+        val epoch = prefs.getString(KEY_BUILD, null)
+        val edit = prefs.edit().clear()
+        if (epoch != null) edit.putString(KEY_BUILD, epoch)
+        edit.commit()
         inherited = ARTIFACTS.associateWith { 0 }
         inheritedLastRecognizerSpec = null
         inFlight.clear()
+    }
+
+    /**
+     * Binds the counters to one installed build. A mark an earlier APK left behind describes that
+     * build's native code and its model files, not this one's; carrying it over let a single death in
+     * the new build retire the artifact forever — and an APK update keeps `filesDir`/prefs intact,
+     * so after the wake path's 2026-12-23 fix the car would still have started with `interrupted_spotter_loads=1`.
+     *
+     * [epoch] must change when the package is replaced. A fresh [inherited] means the new build gets its
+     * own full allowance of attempts before the guard trips.
+     */
+    @SuppressLint("ApplySharedPref")
+    @Synchronized
+    fun alignTo(epoch: String) {
+        if (epoch.isEmpty() || prefs.getString(KEY_BUILD, null) == epoch) return
+        reset()
+        prefs.edit().putString(KEY_BUILD, epoch).commit()
     }
 
     companion object {
@@ -107,6 +128,9 @@ class ModelLoadGuard(private val prefs: SharedPreferences) {
         const val ARTIFACT_TTS = "interrupted_tts_loads"
         const val ARTIFACT_SPOTTER = "interrupted_spotter_loads"
         private const val KEY_LAST_RECOGNIZER_SPEC = "last_recognizer_spec"
+
+        /** The installed build the stored marks belong to; see [alignTo]. */
+        private const val KEY_BUILD = "guard_build"
 
         val ARTIFACTS = listOf(ARTIFACT_RECOGNIZER, ARTIFACT_VAD, ARTIFACT_TTS, ARTIFACT_SPOTTER)
 

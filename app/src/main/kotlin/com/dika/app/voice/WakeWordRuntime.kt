@@ -3,6 +3,7 @@ import com.dika.voice.session.VoiceController
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import com.dika.app.data.repository.SettingsRepository
@@ -78,6 +79,12 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
      *  coroutine's own bookkeeping may start, feed or release it. */
     private var detector: WakeWordDetector? = null
     private var detectorWordId: String? = null
+    /**
+     * The phrase this process served on its previous gate pass, null before the first one. It is what tells
+     * a driver's rename (a fresh attempt, guard marks cleared) from a process start (evidence kept) — see
+     * [phraseSwitch].
+     */
+    @Volatile private var phraseSeen: String? = null
 
     @Volatile private var streamOpen = false
     /** We asked the car to hold the stock assistant down. An intent, not a daemon's state — see
@@ -99,6 +106,9 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
      */
     @Volatile private var coexistHeld = false
     @Volatile private var reason = REASON_IDLE
+    /** The head unit's interactive state, polled at most every [SCREEN_POLL_MS] — see [screenInteractive]. */
+    @Volatile private var screenOn = false
+    @Volatile private var screenSeenAt = 0L
     // Opening four model files on every gate pass buys nothing: an APK's assets cannot change at runtime.
     @Volatile private var assetsSeen: Boolean? = null
     @Volatile private var tokenSet: Set<String>? = null
@@ -137,6 +147,10 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
      */
     fun start(scope: CoroutineScope) {
         if (loopJob?.isActive == true) return
+        // An APK update keeps this prefs file behind, and the wake guard now refuses to forget across
+        // starts: marks the previous build's spotter died inside must not retire this one's before it has
+        // had its own two attempts.
+        runCatching { wakeLoadGuard.alignTo(buildEpoch(context)) }
         loopJob = scope.launch {
             while (isActive) {
                 val streamed = runCatching { listenOnce() }.getOrElse {
@@ -210,7 +224,7 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
             enabled = config.wakeWordEnabled,
             voiceEnabled = voiceGate.isEnabled() && !BootScribe.voiceSkipped(context),
             assets = kwsPresent(),
-            powerOn = ignitionOn(),
+            awake = awakeNow(),
             gates = gates,
         )
         if (blocked != null) {
@@ -229,12 +243,13 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
         // idempotent on the car (disable-user of a disabled package, force-stop of a stopped one) and the
         // only way the death guard ends up armed in the process that is actually serving us.
         if (!guardArmed) takeoverHeld = false
-        if (detectorWordId != word.id) {
+        if (detectorWordId != word.id) retireDetector()
+        if (phraseSwitch(phraseSeen, word.id)) {
             // A new phrase is a new attempt: the driver who just renamed the agent must not stay muted
             // because an earlier phrase tripped the guard.
-            retireDetector()
             runCatching { wakeLoadGuard.reset() }
         }
+        phraseSeen = word.id
         if (!takeoverHeld && !coexistHeld && !takeOverAssistant()) return false
         val det = detector ?: startDetector(word) ?: run {
             reason = REASON_SPOTTER
@@ -306,7 +321,7 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
         val config = voiceSettings.read()
         return streamOpen && config.wakeWordEnabled && wakeWord(config, wakeLexicon).id == word.id &&
             voiceGate.isEnabled() && !BootScribe.voiceSkipped(context) &&
-            ignitionOn()
+            awakeNow()
     }
 
     private suspend fun takeOverAssistant(): Boolean {
@@ -385,13 +400,17 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
     private fun startDetector(word: WakeWord): WakeWordDetector? {
         val keywords = runCatching { KwsAssets.writeKeywords(File(context.filesDir, KwsAssets.DIR), word) }
             .getOrNull() ?: return null
-        val det = WakeWordDetector(context.assets, keywords.path, word)
+        // File mode, the route ASR and TTS use on every car: the spotter's asset constructor is the only
+        // AssetManager call in this app, and a config the native side refuses there comes back as a null
+        // pointer rather than an error the wake loop could report.
+        val staged = KwsAssets.stage(context.assets, File(context.filesDir, KwsAssets.STAGED_DIR))
+        val det = WakeWordDetector(context.assets, staged, keywords.path, word)
         // Building the spotter is the one call on this path that can end the process from native code
         // (an unknown token in the keywords file is sherpa's `exit()`, not a throwable), so the guard
         // bump goes on before it and comes off only when the constructor returned. The line above the
         // bump is the boundary: a field log that ends here died inside the native model load, not
         // before it.
-        Log.i(TAG, "wake: spotter build start phrase=${word.id} assets=${KwsAssets.DIR}")
+        Log.i(TAG, "wake: spotter build start phrase=${word.id} mode=${if (staged != null) "file" else "asset"}")
         wakeLoadGuard.noteLoadBegin(ModelLoadGuard.ARTIFACT_SPOTTER)
         if (!det.start()) {
             wakeLoadGuard.noteLoadSuccess(ModelLoadGuard.ARTIFACT_SPOTTER)
@@ -477,6 +496,8 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
         private const val RESTART_MS = 300L
         /** A refused gate (no model, ignition off, assistant not released yet) is retried at 5 s. */
         private const val RETRY_MS = 5_000L
+        /** How often the awake gate re-reads the screen state; a drive changes it once or twice. */
+        private const val SCREEN_POLL_MS = 5_000L
         /** A wake reply is spoken inside the cooldown; a long one must still not wake us again. */
         internal const val SUPPRESS_AFTER_WAKE_MS = 5_000L
 
@@ -520,17 +541,27 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
             enabled: Boolean,
             voiceEnabled: Boolean,
             assets: Boolean,
-            powerOn: Boolean,
+            awake: Boolean,
             gates: WakeGates = WakeGates(),
         ): String? = when {
             !enabled -> REASON_OFF
             !voiceEnabled -> REASON_VOICE_OFF
             !assets -> REASON_MODEL
-            !powerOn -> REASON_IGNITION
+            !awake -> REASON_IGNITION
             !gates.spelled -> REASON_PHRASE
             gates.spotterTripped -> REASON_SPOTTER_TRIPPED
             else -> null
         }
+
+        /**
+         * Whether the driver switched phrases inside this process, which is the only event that entitles a
+         * new phrase to a clean spotter guard. A process start answers no: the interrupted-load marks are
+         * the sole evidence a native spotter build is what killed the previous one, and clearing them on
+         * every start made the guard unreachable (Song Pro, 2026-12-23: three starts died 1.5-2 s after
+         * "spotter build start", `interrupted_spotter_loads` never reached the trip threshold, and the
+         * fourth start was only quiet because the boot watchdog had muted the whole voice pipeline).
+         */
+        internal fun phraseSwitch(prev: String?, now: String): Boolean = prev != null && prev != now
 
         /**
          * The phrase the loop listens for. The driver's own name wins when he asked for it and the
@@ -555,6 +586,16 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
         internal fun ignitionOn(powerState: Int?): Boolean = (powerState ?: 1) >= 1
 
         /**
+         * Whether anyone is in the car to be heard. Ignition is the primary answer, and a parked DM-i with
+         * the screen lit is where it lies: this fleet reads `powerState=0` while the driver sits in the car
+         * with the charging gun in and the head unit interactive (Song Pro RAGJ76, 2026-12-23 — the wake
+         * snapshot of 23:39 said `reason=ignition_off` on a car that was awake, plugged in and playing
+         * music). So the head unit's own interactive state opens the gate too; DiLink powers the unit down
+         * with the car, which is the state the gate exists to keep the microphone out of.
+         */
+        internal fun awake(powerState: Int?, screenOn: Boolean): Boolean = ignitionOn(powerState) || screenOn
+
+        /**
          * Pure decision behind [selfSpeaking]: given whether the engine is audible right now ([audible]),
          * the current monotonic time ([nowMs]), the tail deadline carried from the previous frame
          * ([quietUntilMs]) and the configured tail ([tailMs]), return the pair (still own-echo? , new
@@ -572,7 +613,33 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
         }
     }
 
-    private fun ignitionOn(): Boolean = ignitionOn(TrackingService.lastData.value?.powerState)
+    /** The awake half of the gate: the vehicle snapshot, or an interactive head unit behind it. */
+    private fun awakeNow(): Boolean = awake(TrackingService.lastData.value?.powerState, screenInteractive())
+
+    /** The stamp of the installed APK: its version code and the moment it landed on this unit, so a
+     *  sideloaded rebuild that keeps the version code still reads as a new build (the rule [BootScribe]
+     *  uses for the same reason). */
+    @Suppress("DEPRECATION") // packageInfo(path, flags) is the only form on API 29
+    private fun buildEpoch(ctx: Context): String = runCatching {
+        val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+        "${info.versionCode}-${info.lastUpdateTime}"
+    }.getOrDefault("")
+
+    /**
+     * Whether the screen is on and awake, cached for [SCREEN_POLL_MS]. [stillWanted] runs on every 100 ms
+     * frame, and `PowerManager.isInteractive` is a binder call to the power service — a poll per frame buys
+     * nothing when a screen state changes once in a drive.
+     */
+    private fun screenInteractive(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (now - screenSeenAt >= SCREEN_POLL_MS) {
+            screenSeenAt = now
+            screenOn = runCatching {
+                (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive == true
+            }.getOrDefault(screenOn)
+        }
+        return screenOn
+    }
 }
 
 /**

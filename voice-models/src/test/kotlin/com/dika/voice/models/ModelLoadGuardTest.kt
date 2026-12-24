@@ -28,6 +28,34 @@ class ModelLoadGuardTest {
         assertFalse(guard.isTripped())
     }
 
+    /**
+     * The 2026-12-23 wake fix keeps the marks across process starts on purpose, and an APK update keeps
+     * this prefs file too — so a build that never ran has to be allowed to fail twice on its own account
+     * before the artifact retires.
+     */
+    @Test fun `a new installed build starts its own allowance`() {
+        guard.noteLoadBegin(ModelLoadGuard.ARTIFACT_SPOTTER)     // died mid-load, build A
+        assertEquals(1, reborn().storedCounts()[ModelLoadGuard.ARTIFACT_SPOTTER])
+
+        guard.alignTo("572-1000")
+        val installed = reborn()
+        assertEquals(0, installed.storedCounts()[ModelLoadGuard.ARTIFACT_SPOTTER])
+        assertFalse(installed.isTripped())
+
+        // The same build again: the stamp holds, and one death of build B still leaves an attempt.
+        installed.noteLoadBegin(ModelLoadGuard.ARTIFACT_SPOTTER)
+        val again = reborn()
+        again.alignTo("572-1000")
+        assertEquals(1, again.storedCounts()[ModelLoadGuard.ARTIFACT_SPOTTER])
+        assertFalse(again.isTripped())
+    }
+
+    @Test fun `an unknown build stamp never clears the evidence`() {
+        guard.noteLoadBegin(ModelLoadGuard.ARTIFACT_SPOTTER)
+        guard.alignTo("")
+        assertEquals(1, reborn().storedCounts()[ModelLoadGuard.ARTIFACT_SPOTTER])
+    }
+
     @Test fun `one interrupted load does not trip - could be an unrelated process kill`() {
         guard.noteLoadBegin(ModelLoadGuard.ARTIFACT_RECOGNIZER)
         assertFalse(guard.isTripped())

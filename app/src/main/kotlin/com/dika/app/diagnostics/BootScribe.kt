@@ -47,6 +47,9 @@ object BootScribe {
     internal const val KEY_WAKE_REPORT_DAY = "last_wake_report_day"
     internal const val KEY_WAKE_REPORT_STATE = "last_wake_report_state"
     internal const val KEY_WAKE_REPORT_AT = "last_wake_report_at"
+    /** The pid of the process that started last: the id column its logcat lines carry, which is how the
+     *  next start's report finds them once this process has filled the buffer with its own. */
+    internal const val KEY_LAST_PID = "last_pid"
     /** Speech handed to the native engine that never came back: a `SHERPA_ONNX_EXIT` inside
      *  synthesis kills the process without a Java throwable, so CrashLog stays empty and a death
      *  past the 120 s stability mark is invisible. This pair is the only trace it leaves. */
@@ -108,6 +111,13 @@ object BootScribe {
     private const val STABLE_DELAY_MS = 120_000L
 
     private const val DAY_MS = 86_400_000L
+
+    /** The boot report's logcat window: how many of our own lines and how many native/fatal ones it keeps. */
+    internal const val APP_TAIL_LINES = 40
+    internal const val FATAL_TAIL_LINES = 12
+
+    /** The width of the process id column in `logcat -v time` output. */
+    private const val PID_COLUMN = 5
 
     /** Shortest distance between two wake-state reports of a CHANGED state. The service re-posts on
      *  every profile publication and on a driver's switch, and a burst of profile revisions (fid
@@ -273,6 +283,10 @@ object BootScribe {
         val prior = priorDeath(context, p, sameBuild)
         val speech = inflightSpeech(p, nowWall)
         val strike = prior.strike
+        // The process this start's report has to explain: its id is the only thing that picks its own
+        // logcat lines out of a buffer the new process fills with start-up noise within a second, and our
+        // tags (`WakeWord`, `SherpaTtsEngine`) never name the package. Read before the stamp below moves.
+        val prevPid = p.getInt(KEY_LAST_PID, 0)
         val (deaths, skip) = decide(
             prevStable = sameBuild && p.getBoolean(KEY_STABLE, true),
             prevDeaths = p.getInt(KEY_DEATHS, 0),
@@ -293,13 +307,15 @@ object BootScribe {
             .putString(KEY_VOICE_STAGE, Stage.APP)
             .putBoolean(KEY_CLEAN_STOP, false)
             .putInt(KEY_LAST_VERSION, BuildConfig.VERSION_CODE)
+            .putInt(KEY_LAST_PID, android.os.Process.myPid())
             .putLong(KEY_LAST_INSTALLED_AT, installedAt)
         if (speech != null) {
             // Consume the stamp here (not in the report thread) so the next boot cannot read it again.
             edit.remove(KEY_SPEECH_CHARS).remove(KEY_SPEECH_VOICE).remove(KEY_SPEECH_AT)
         }
         edit.commit()
-        Thread({ report(context, prevStage, cleanStop, speech) }, "boot-scribe").also { it.isDaemon = true }.start()
+        Thread({ report(context, prevStage, cleanStop, speech, prevPid) }, "boot-scribe")
+            .also { it.isDaemon = true }.start()
     }
 
     /**
@@ -542,6 +558,7 @@ object BootScribe {
         prevStage: String = "-",
         cleanStop: Boolean = false,
         speech: String? = null, // read/consumed by onAppStart so the strike decision sees it too
+        prevPid: Int = 0, // the process the logcat tail below has to explain
     ) {
         try {
             val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
@@ -579,7 +596,7 @@ object BootScribe {
                     appendLine("--- sherpa-onnx ---")
                     appendLine(it)
                 }
-                logcatTail(context)?.let {
+                logcatTail(context, prevPid)?.let {
                     appendLine("--- logcat tail around death ---")
                     appendLine(it)
                 }
@@ -630,12 +647,61 @@ object BootScribe {
         null
     }
 
+    /** The lines the boot report keeps, in buffer order: every native/fatal line first, then the last
+     *  [appKeep] lines about our own process.
+     *
+     *  Two windows, because one union window loses the only line that matters. A native death is recorded
+     *  by `libc`/`DEBUG` a moment before the framework brings us back up, and the fresh process fills the
+     *  buffer with start-up noise about itself within a second — the single filtered `takeLast(40)` of the
+     *  2026-12-23 Song Pro report was all WindowManager and ResourcesManager lines from the new pid, with
+     *  neither the fatal signal nor the wake loop's own last line in it.
+     *
+     *  [pid] is the process that died. Matching on it is what pulls its `WakeWord`/`SherpaTtsEngine` lines
+     *  in: those tags never say "dika", so the package-name filter saw none of the loop's last words. */
+    internal fun logcatLines(
+        lines: Sequence<String>,
+        pid: Int = 0,
+        appKeep: Int = APP_TAIL_LINES,
+        fatalKeep: Int = FATAL_TAIL_LINES,
+    ): List<String> {
+        val fatal = ArrayList<String>()
+        val app = ArrayDeque<String>()
+        lines.forEach { line ->
+            if (isFatalLine(line)) {
+                fatal += line
+                if (fatal.size > fatalKeep) fatal.removeAt(0)
+            }
+            if (isOurLine(line, pid)) {
+                app.addLast(line)
+                if (app.size > appKeep) app.removeFirst()
+            }
+        }
+        return (fatal + app).distinct()
+    }
+
+    /** The framework's own record of a native death, an abort or an uncaught Java throwable, as
+     *  `logcat -v time` prints it: priority, slash, tag. */
+    internal fun isFatalLine(line: String): Boolean =
+        "Fatal signal" in line || "Abort message" in line ||
+            "F/libc" in line || "F DEBUG" in line || "E/AndroidRuntime" in line
+
+    /** A line about this app: its package named in the text, the framework's note that its process ended,
+     *  or the process id column of the [pid] that died. */
+    internal fun isOurLine(line: String, pid: Int = 0): Boolean =
+        line.contains("dika", ignoreCase = true) || "has died: fore" in line ||
+            (pid > 0 && pidTag(pid) in line)
+
+    /** How `logcat -v time` prints a process id: right-aligned in the five columns after the tag. */
+    internal fun pidTag(pid: Int): String = "(${pid.toString().padStart(PID_COLUMN, ' ')})"
+
     /** The lines around the previous death, from the still-uncleared logcat buffer. Needs the
      *  READ_LOGS grant the daemon self-asserts on the car — and it only lands from the NEXT app
      *  start after that grant, so the first crash-loop boot is local-stack-only and the later
-     *  ones carry the real signal: SIGSEGV/SIGABRT tombstone headers, lmkd and AMS kill reasons. */
-    @Suppress("TooGenericExceptionCaught", "SwallowedException", "MagicNumber") // best-effort excerpt
-    private fun logcatTail(context: Context): String? = try {
+     *  ones carry the real signal: SIGSEGV/SIGABRT tombstone headers, lmkd and AMS kill reasons.
+     *
+     *  [prevPid] is the process this report explains, taken before [onAppStart] overwrote the stamp. */
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // best-effort excerpt
+    private fun logcatTail(context: Context, prevPid: Int = 0): String? = try {
         if (androidx.core.content.ContextCompat.checkSelfPermission(
                 context, android.Manifest.permission.READ_LOGS
             ) != android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -644,10 +710,7 @@ object BootScribe {
         } else {
             val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time"))
             proc.inputStream.bufferedReader().use { reader ->
-                val wanted = reader.lineSequence().filter { line ->
-                    line.contains("dika", ignoreCase = true) ||
-                        "F DEBUG" in line || "Fatal signal" in line || "has died: fore" in line
-                }.toList().takeLast(40).joinToString("\n") { it.take(220) }
+                val wanted = logcatLines(reader.lineSequence(), prevPid).joinToString("\n") { it.take(220) }
                 wanted.takeIf { it.isNotBlank() }?.take(MAX_LOGCAT_CHARS)
             }
         }

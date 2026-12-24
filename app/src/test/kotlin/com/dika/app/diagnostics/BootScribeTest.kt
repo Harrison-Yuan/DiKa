@@ -166,6 +166,64 @@ class BootScribeTest {
         assertEquals(0, deaths)
     }
 
+    /**
+     * The boot report's logcat window had to be split in two. On Song Pro RAGJ76 (2026-12-23) the wake
+     * spotter killed three processes in a row, and every boot report that followed carried only the new
+     * pid's start-up chatter: one filtered window of 40 lines, taken a second after the death, is filled
+     * by the restart before the `F libc` line that names the signal reaches it.
+     */
+    @Test fun `native fatal lines survive a restarted process flooding the window`() {
+        val fatal = "12-23 23:32:29.001 F/libc    ( 8640): Fatal signal 11 (SIGSEGV), code 1, tid 8640"
+        // The wake loop's own last words, which name no package and are only findable by pid.
+        val ours = List(60) { "12-23 23:32:28.$it I/WakeWord( 8640): wake: frame ${"%04d".format(it)}" }
+        // What the fresh process writes in the same second: not ours, and not what the report is for.
+        val noise = List(60) { "12-23 23:32:30.$it D/WindowManager( 1582): debug_draw addWindow $it" }
+
+        val kept = BootScribe.logcatLines((noise + fatal + noise + ours + noise).asSequence(), pid = 8640)
+
+        assertTrue("the fatal line came first: ${kept.first()}", kept.first().contains("Fatal signal"))
+        assertEquals(1, kept.count { "Fatal signal" in it })
+        assertEquals(BootScribe.APP_TAIL_LINES, kept.count { "I/WakeWord" in it })
+        assertEquals(0, kept.count { "debug_draw" in it })
+    }
+
+    /** The wake loop's own last words name no package, so only the id column of the dead process finds them. */
+    @Test fun `the dead process speaks through its id column`() {
+        val lines = listOf(
+            "12-23 23:32:27.042 I/WakeWord( 8640): wake: spotter build start phrase=name-11c0b7 mode=asset",
+            "12-23 23:32:27.100 I/SomeOtherApp( 9999): nothing to see here",
+            "12-23 23:32:28.564 I/NluParser( 8640): dictionary loaded (zh): templates=196",
+            "12-23 23:32:29.012 I/ActivityManager( 1582): Process com.dika.app (pid 8640) has died: fore TOP",
+            "12-23 23:32:29.200 E/AndroidRuntime( 8640): FATAL EXCEPTION: main",
+        )
+
+        val kept = BootScribe.logcatLines(lines.asSequence(), pid = 8640)
+
+        assertEquals(
+            listOf(
+                "12-23 23:32:29.200 E/AndroidRuntime( 8640): FATAL EXCEPTION: main",
+                "12-23 23:32:27.042 I/WakeWord( 8640): wake: spotter build start phrase=name-11c0b7 mode=asset",
+                "12-23 23:32:28.564 I/NluParser( 8640): dictionary loaded (zh): templates=196",
+                "12-23 23:32:29.012 I/ActivityManager( 1582): Process com.dika.app (pid 8640) has died: fore TOP",
+            ),
+            kept,
+        )
+    }
+
+    @Test fun `the pid column is the five characters logcat prints`() {
+        assertEquals("( 8640)", BootScribe.pidTag(8640))
+        assertEquals("(12345)", BootScribe.pidTag(12345))
+        assertFalse("an unstamped pid matches nothing", BootScribe.isOurLine("I/WakeWord( 8640): wake: hit", 0))
+    }
+
+    @Test fun `the oldest fatal lines give way to the newest ones`() {
+        val lines = (1..20).map { "F DEBUG   (  684): frame $it" }
+
+        val kept = BootScribe.logcatLines(lines.asSequence())
+
+        assertEquals((9..20).map { "F DEBUG   (  684): frame $it" }, kept)
+    }
+
     @Test fun `device codes are six unambiguous letters`() {
         assertTrue(DeviceCode.isValid("K7MNPQ"))
         assertFalse("lowercase", DeviceCode.isValid("k7mnpq"))

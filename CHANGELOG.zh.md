@@ -11,6 +11,11 @@ DiKa 的所有重要变更都记录在这里。
 ## [Unreleased]
 
 ### 修复
+- 修复车机上唤醒词仍然完全不监听：Song Pro RAGJ76 的 2026-12-23 日志显示，三次进程都在 `wake: spotter build start` 之后 1.5–2 秒死掉，既没有 `wake: started`，也没有 `wake: start failed`，崩溃保护计数永远停在 1。两处原因：
+  1. spotter 此前走 sherpa-onnx 的 **AssetManager 构造**（全项目唯一一处），而它拒绝配置时不抛异常、只返回空指针，下一次 native 调用直接带走进程。现在先把 `assets/kws/` 四个文件复制到 `filesDir/kws-models/`，和 ASR/TTS 一样按绝对路径构造 `KeywordSpotter`。
+  2. `ModelLoadGuard` 每次进程启动都会被清空：旧的「唤醒词变了就重置守卫」判断用的是 `detectorWordId != word.id`，新进程里它恒为真，于是上一次死在 native 里的证据被抹掉，守卫永远凑不满两次、无限重启整个 App。改为只有**同一进程内**用户真的换了一个唤醒词才清空（`phraseSwitch`），跨进程的中断计数得以保留，两次即放弃并只关唤醒、不再拖垮车辆服务；换装新 APK 时计数重新开始（`alignTo`），不会被上一个版本的死亡记录直接判死。
+- 修复停车未上 READY 时唤醒词完全不监听：宋 Pro DM-i 停着插充电枪时 `powerState=0`，而唤醒闸门据此判定「熄火」——司机坐在亮着屏的车里说什么都不应答（日志里 `wake_word: … reason=ignition_off`）。现在车机屏幕处于交互状态就算有人，闸门放行；屏幕熄灭（整车休眠）仍然不去占麦克风。
+- 诊断补齐：`logcat` 白名单加上 `sherpa-onnx`（sherpa 拒绝模型时只写这个 tag）、`libc:F`、`AndroidRuntime:E`；开机报告的 logcat 尾巴改为「native 崩溃行 + 死掉进程自己的行」两段窗口，并按 pid 列匹配——此前我们的 `WakeWord`/`SherpaTtsEngine` 标签不含包名，重启进程一秒内刷屏就把关键行挤出窗口，三份开机报告里一条 native 线索都没有。
 - 修复离线中文音色「囫囵吞字」：`noiseScale` 与 `noiseScaleW` 此前共用一条 0.2–0.8 曲线，默认「语调活泼度」33 落在 0.398，把音素时长一起压短了。现在两条曲线分开标定，默认档对应 VITS 发布默认值（0.675 / 0.775 ≈ 0.667 / 0.8），滑杆默认位置改为 50；老设备上存的 33 也会因曲线改变而拿到更饱满的发音。
 - 修复打开语音唤醒后必闪退：keywords 文件此前写入裸汉字（`嗨迪卡 :2.0 #0.35 @嗨迪卡`），而 KWS 模型 tokens.txt 的 263 个记号里没有一个是汉字，sherpa-onnx 遇到未知记号直接 `exit()` 结束进程（没有 Java 异常，也没有 tombstone）。预设唤醒词改为音素记号（`h āi d í k ǎ`），并在调用 native 之前用 tokens.txt 逐记号校验：拼不出来就不启动 spotter，直接报告原因。
 

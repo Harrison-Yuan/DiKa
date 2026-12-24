@@ -97,11 +97,28 @@ class WakeWordRuntimeTest {
         )
     }
 
+    /** The guard's amnesia was the 2026-12-23 crash loop: a process start must inherit the marks that the
+     *  last one died leaving behind, and only a rename inside this process earns a clean slate. */
+    @Test fun `only a phrase switch inside this process clears the spotter guard`() {
+        assertFalse("a process start inherits the interrupted-load marks", WakeWordRuntime.phraseSwitch(null, "hi-dika"))
+        assertFalse(WakeWordRuntime.phraseSwitch("hi-dika", "hi-dika"))
+        assertTrue(WakeWordRuntime.phraseSwitch("hi-dika", "name-11c0b7"))
+    }
+
     @Test fun `ignition is unknown-means-listen, never unknown-means-silent`() {
         assertTrue(WakeWordRuntime.ignitionOn(null))
         assertFalse(WakeWordRuntime.ignitionOn(0))
         assertTrue(WakeWordRuntime.ignitionOn(1))
         assertTrue(WakeWordRuntime.ignitionOn(2))
+    }
+
+    /** The gate that made the wake word dead on a parked DM-i (RAGJ76, 2026-12-23): `powerState=0` while the
+     *  driver sat in the car with the screen lit, so an interactive head unit has to count as awake. */
+    @Test fun `a lit screen opens the gate a parked hybrid cannot close`() {
+        assertTrue("plugged in and parked, screen lit", WakeWordRuntime.awake(powerState = 0, screenOn = true))
+        assertFalse("the car and the screen are both down", WakeWordRuntime.awake(powerState = 0, screenOn = false))
+        assertTrue(WakeWordRuntime.awake(powerState = 2, screenOn = false))
+        assertTrue("no snapshot yet still means listen", WakeWordRuntime.awake(powerState = null, screenOn = false))
     }
 
     @Test fun `a wake keeps the loop deaf past the cooldown, so its own reply cannot restart it`() {

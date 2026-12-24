@@ -499,6 +499,11 @@ class LogRecorder internal constructor(
             "AudioCapture:*", "MediaDuck:*", "AutoVoiceDuck:*", "SherpaTtsEngine:*", "VoiceController:*",
             // The wake word: spotter start/hit lines, the loop's refusals and the assistant takeover.
             "WakeWord:*",
+            // What sherpa-onnx says when it refuses a model, plus the framework's own record of a native
+            // death. Its JNI wrappers log here instead of throwing, and a spotter or TTS call that ends the
+            // process leaves nothing else behind — without these three the recorded log of a native wake
+            // death contains no clue at all (Song Pro, 2026-12-23).
+            "sherpa-onnx:*", "libc:F", "AndroidRuntime:E",
             // HUD wave: SOME/IP output + cluster projection diagnostics
             "HudController:*", "HudSomeIpBridge:*", "HudPushLoop:*",
             // HUD navigation status (app and daemon share the tag) and the HUD check's hudprobe lines.

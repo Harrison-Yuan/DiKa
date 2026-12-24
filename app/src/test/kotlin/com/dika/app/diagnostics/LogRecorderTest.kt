@@ -120,6 +120,10 @@ class LogRecorderTest {
         assertTrue(spawned[0].contains("WriteAllowlist:*"))
         // Voice speed wave: TTS source + synth time, LLM retries, token usage lines.
         assertTrue(spawned[0].contains("TtsRouter:*"))
+        // What sherpa-onnx logs when it refuses a model: its JNI wrappers report there instead of
+        // throwing, so without this tag a spotter or TTS death has nothing in the recorded log at all.
+        assertTrue(spawned[0].contains("sherpa-onnx:*"))
+        assertTrue(spawned[0].contains("libc:F"))
         assertTrue(spawned[0].contains("LlmAgentBackend:*"))
         assertTrue(spawned[0].contains("OpenRouterClient:*"))
         assertTrue(spawned[0].contains("HttpPrewarm:*"))

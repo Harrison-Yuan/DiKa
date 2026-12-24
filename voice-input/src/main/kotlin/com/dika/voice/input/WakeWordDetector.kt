@@ -21,6 +21,10 @@ import java.io.File
  */
 object KwsAssets {
     const val DIR = "kws"
+    private const val TAG = "WakeWord"
+
+    /** `filesDir` subdirectory holding [FILES] as plain files; see [stage]. */
+    const val STAGED_DIR = "kws-models"
     private const val STEM_INT8 = "epoch-13-avg-2-chunk-16-left-64.int8.onnx"
     private const val STEM_FP32 = "epoch-13-avg-2-chunk-16-left-64.onnx"
 
@@ -29,9 +33,46 @@ object KwsAssets {
     val JOINER: String = "$DIR/joiner-$STEM_INT8"
     val TOKENS: String = "$DIR/tokens.txt"
 
+    /** Everything the spotter opens, as asset paths. */
+    val FILES: List<String> = listOf(ENCODER, DECODER, JOINER, TOKENS)
+
     /** True when every file the spotter needs is actually in the APK. */
-    fun isPresent(assets: AssetManager): Boolean =
-        listOf(ENCODER, DECODER, JOINER, TOKENS).all { runCatching { assets.open(it).close() }.isSuccess }
+    fun isPresent(assets: AssetManager): Boolean = FILES.all { runCatching { assets.open(it).close() }.isSuccess }
+
+    /**
+     * Copies [FILES] into [dir] and returns it, or null when any of them could not be staged.
+     *
+     * Because the wake loop must survive a refusal, the spotter is built from these copies rather than
+     * from the AssetManager: sherpa's asset wrapper answers a config it does not like by returning a null
+     * pointer instead of throwing (the JNI wrapper logs on its own `sherpa-onnx` tag and returns), and the
+     * next native call dereferences that pointer — the process ends with no Java stack and no tombstone.
+     * The Song Pro round of 2026-12-23 shows that shape: three starts in a row ended 1.5-2 s after
+     * "spotter build start", with no Java stack, no tombstone line in the recorded log and no
+     * "wake: start failed" either, because nothing on the JVM side ever came back.
+     * ASR and TTS have always loaded by absolute path and never had that failure mode, so the wake path
+     * now does the same; staging 5.4 MB once per install is what makes it possible.
+     */
+    fun stage(assets: AssetManager, dir: File): File? = runCatching {
+        dir.mkdirs()
+        FILES.forEach { path ->
+            val name = path.substringAfterLast('/')
+            val target = File(dir, name)
+            // Uncompressed in the APK (noCompress in app/build.gradle.kts), so available() is the length.
+            val expected = runCatching { assets.open(path).use { it.available().toLong() } }.getOrDefault(-1L)
+            if (target.isFile && target.length() > 0L && (expected < 0L || target.length() == expected)) return@forEach
+            val tmp = File(dir, "$name.part")
+            assets.open(path).use { input -> tmp.outputStream().use { output -> input.copyTo(output) } }
+            check(tmp.length() > 0L) { "$name staged empty" }
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+        }
+        dir
+    }.getOrElse { e ->
+        Log.w(TAG, "wake: could not stage $DIR for the spotter: ${e.javaClass.simpleName}")
+        null
+    }
 
     /**
      * The model's vocabulary: 263 tokens, none of them a Han character. [WakeWords.spellable] checks a
@@ -70,7 +111,10 @@ object KwsAssets {
  * calls [start], [feed] and [release].
  */
 class WakeWordDetector @Suppress("LongParameterList") constructor( // tuning seams the wake loop and tests set
-    private val assets: AssetManager,
+    private val assets: AssetManager?,
+    // The directory [KwsAssets.stage] produced; non-null builds the spotter from those paths, the way ASR
+    // and TTS do, instead of through the AssetManager route every wake death in the field has sat on.
+    private val stagedDir: File? = null,
     private val keywordsPath: String,
     private val word: WakeWord,
     private val threshold: Float = WakeWords.DEFAULT_THRESHOLD,
@@ -93,7 +137,14 @@ class WakeWordDetector @Suppress("LongParameterList") constructor( // tuning sea
     fun start(): Boolean {
         if (spotter != null) return true
         return runCatching {
-            val spot = KeywordSpotter(assets, config())
+            // A staged directory means file mode: pass no AssetManager at all, which is what the Kotlin
+            // wrapper reads as "load these paths from disk" — the route ASR and TTS use on every car.
+            val spot = KeywordSpotter(assets.takeIf { stagedDir == null }, config())
+            // The boundary between the model load and the stream. Neither wrapper reports a refusal as a
+            // throwable (the JNI side logs on its own tag and returns a null pointer, and the next call
+            // dereferences it), so a field log that carries this line but not "started" says the stream
+            // refused, and a log that stops above it says the model load did.
+            Log.i(TAG, "wake: spotter ctor returned phrase=${word.id} mode=${mode()}")
             // No argument: the stream takes its keywords from the file in the config, which carries
             // the per-phrase score and threshold. Passing the phrase here would drop those.
             stream = spot.createStream()
@@ -101,7 +152,7 @@ class WakeWordDetector @Suppress("LongParameterList") constructor( // tuning sea
             Log.i(TAG, "wake: started phrase=${word.id} threshold=$threshold")
             true
         }.getOrElse { e ->
-            Log.w(TAG, "wake: start failed: ${e.javaClass.simpleName}")
+            Log.w(TAG, "wake: start failed: ${e.javaClass.simpleName} mode=${mode()}")
             release()
             false
         }
@@ -148,11 +199,11 @@ class WakeWordDetector @Suppress("LongParameterList") constructor( // tuning sea
         featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = FEATURE_DIM),
         modelConfig = OnlineModelConfig(
             transducer = OnlineTransducerModelConfig(
-                encoder = KwsAssets.ENCODER,
-                decoder = KwsAssets.DECODER,
-                joiner = KwsAssets.JOINER,
+                encoder = model(KwsAssets.ENCODER),
+                decoder = model(KwsAssets.DECODER),
+                joiner = model(KwsAssets.JOINER),
             ),
-            tokens = KwsAssets.TOKENS,
+            tokens = model(KwsAssets.TOKENS),
             numThreads = NUM_THREADS,
             provider = "cpu",
             modelType = "zipformer",
@@ -162,6 +213,13 @@ class WakeWordDetector @Suppress("LongParameterList") constructor( // tuning sea
         keywordsThreshold = threshold,
         numTrailingBlanks = TRAILING_BLANKS,
     )
+
+    /** Asset paths in the asset route, absolute paths once the files are staged; the spotter reads the
+     *  one that matches how it is constructed. */
+    private fun model(assetPath: String): String =
+        stagedDir?.let { File(it, assetPath.substringAfterLast('/')).path } ?: assetPath
+
+    private fun mode(): String = if (stagedDir != null) "file" else "asset"
 
     private fun toFloats(pcm: ShortArray): FloatArray = FloatArray(pcm.size) { i -> pcm[i] / SHORT_SCALE }
 
