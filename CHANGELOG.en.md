@@ -8,6 +8,28 @@ Full releases with APK builds: <https://github.com/Harrison-Yuan/DiKa/releases>.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-24
+
+### Fixed
+- Fixed four report kinds (boot, wake, window, microphone probe) uploading vehicle data past the user's switch: BootScribe runs on a daemon thread while settings reads are suspending, so that gate was never wired. All four now go through one consent check, and an owner who turned uploading off is never silently re-enabled.
+- Fixed online speech losing most of its audio: streaming the MP3 decode released the bulk of the samples during the feed phase, while the implementation only kept what `finish()` returned. The two phases are merged now, which is also what lets playback start early.
+- Fixed a native exit in the middle of a long utterance being attributed to the wrong fault domain: the 12-second speech window had already expired by then, so `SHERPA_ONNX_EXIT` was recorded as BOOT or IDLE — the one piece of evidence that most belongs to the speech chain. An utterance now carries an explicit in-flight mark that is cleared only when it ends.
+
+### Added
+- Reports identify the head unit: vehicle brand, manufacturer, hardware platform, Android version and SDK, head-unit generation (DiLink 3-4 versus 5+, read from the SDK level) and a model key, all stored by the debug site. Before this, telling which car a report came from meant guessing from `X-Device-Model`.
+- Fault-domain logcat captured at the moment of the anomaly: a confirmed failure runs one `logcat -d`, stores the slice in one small file, and lets it ride along inside the boot report that was going out anyway — no additional request. DiLink's logcat ring is only about 256 KB, so by the next boot the buffer holds the fresh process's start-up noise and the lines that explain a rejected window write are long gone; capturing at the anomaly is the only point where they still exist. The capture has its own throttle (20-minute cooldown, six a day) counted apart from the upload budget, because it costs a process and a few KB of flash, not bandwidth.
+- The logcat filter window is three buckets instead of two (native fatal lines, then fault-domain lines, then this process). A vehicle write is handed to the helper daemon in another process, so neither the dead app's pid nor its package name ever matches the line where the BYD service refused it — reports could only ever show our own half of that conversation.
+- The boot report states which activity phase this boot landed in (IDLE / SPEECH / VEHICLE_WRITE / BOOT) and counts which phases past anomalies happened in. The first decides whether a raw logcat window is worth arming; the second is the data that checks whether that decision was right.
+- Log files in `Download` are deleted after 24 hours, keeping the newest of each family (up to seven days) so the one being read is not the one removed. A log that reached the server is deleted immediately instead of holding scarce head-unit flash until the next pass.
+
+### Changed
+- A car that works now sends nothing. A per-day budget (4 uploads / 6 MB / 512 KB on cellular / a three-hour cooldown per fault class) is persisted by UTC day, because the head unit restarts on every ignition and an in-memory counter resets itself. The window report and the microphone probe became local-only.
+- MiniMax speech arrives as 64 kbps MP3 instead of raw PCM: a 40-character reply goes from roughly 420 KB to 35 KB, twelve times less of the owner's own data plan on a unit whose only link is its SIM. Edge stays at its 48 kbps MP3 — Opus arrives inside an Ogg container, which would mean writing a demuxer and paying more start-up latency to save a third.
+- The phrase cache stores encoded bytes instead of decoded PCM16 (about eight times less flash for the same audio) and evicts on both file count (256) and bytes (8 MB) — on a head unit short of storage, a byte ceiling is the part that matters. The new `BTM2` layout still reads old `BTMP` entries, so an upgrade does not throw away the voices already downloaded.
+
+### Removed
+- Removed the "automatic log upload" switch from settings: reporting is on by default and budgets itself, so the owner is no longer asked to make a decision that no longer needs making. Devices that had it off stay off — the stored key is kept.
+
 ## [1.4.0] - 2026-12-24
 
 ### Fixed
@@ -535,7 +557,8 @@ From this version DiKa ships under its own brand: the version number restarts at
 - Maneuver arrow on HUD and cluster: clears properly after passing a turn and no longer disappears while stopped when the navigator is quiet (#294, #301).
 - Floating widget on cars where the cluster and projection displays run as separate apps (Leopard 8, DiLink 5.1): their background windows are no longer treated as foreground app switches on the center screen (#303).
 
-[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/Harrison-Yuan/DiKa/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/Harrison-Yuan/DiKa/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.3...v1.3.0
 [1.2.3]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.2...v1.2.3

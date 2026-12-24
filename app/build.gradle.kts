@@ -214,7 +214,7 @@ android {
         // versionName 从 DiKa 独立品牌起重新计数（上游 BYDMate 沿用的 3.x–5.x 到此为止），
         // versionCode 随 git 提交数自动递增，保证已装旧版的车机能覆盖升级。
         versionCode = autoVersionCode
-        versionName = "1.4.0"
+        versionName = "1.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
