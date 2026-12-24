@@ -18,6 +18,7 @@ import com.dika.app.diagnostics.TraceArea
 import com.dika.app.helper.HelperBinderProtocol
 import com.dika.app.platform.LegacyHeadUnit
 import com.dika.app.platform.VoiceThreadBudget
+import com.dika.app.platform.WifiAvailability
 import com.dika.app.service.TrackingService
 import com.dika.app.tts.vendor.VendorVoiceRegistry
 import com.dika.voice.agent.AgentIdentity
@@ -478,7 +479,8 @@ object VoiceModule {
     fun provideSessionAssets(
         downloads: Lazy<VoiceModelDownloads>,
         samples: Lazy<VoiceSamples>,
-    ): SessionAssets = AppSessionAssets(downloads, samples)
+        @ApplicationContext ctx: Context,
+    ): SessionAssets = AppSessionAssets(downloads, samples, onWifi = { WifiAvailability.hasWifi(ctx) })
 
     @Provides
     @Singleton

@@ -174,9 +174,21 @@ class AppSessionNavigation(
 class AppSessionAssets(
     private val downloads: Lazy<VoiceModelDownloads>,
     private val samples: Lazy<VoiceSamples>,
+    /** Whether the car is on Wi-Fi, asked at the moment a download would start. A driver who presses
+     *  the key with no model on board is exactly who gets provisioned — and on a car whose only link
+     *  is cellular, that transfer comes out of his own data plan. */
+    private val onWifi: () -> Boolean,
 ) : SessionAssets {
-    override fun updateOutdatedTts() = downloads.get().updateOutdatedTts()
+    /**
+     * Same gate as the recognition model: an outdated archive is re-fetched without the owner asking,
+     * and a voice archive is tens of megabytes. Skipping it costs nothing — the old archive keeps
+     * speaking, and the next session on Wi-Fi does the update.
+     */
+    override fun updateOutdatedTts() {
+        if (onWifi()) downloads.get().updateOutdatedTts()
+    }
+
     override fun stopSamples() = samples.get().stop()
     override fun autoProvision(language: VoiceLanguage) =
-        downloads.get().autoProvision(language, wifiAvailable = true)
+        downloads.get().autoProvision(language, wifiAvailable = onWifi())
 }

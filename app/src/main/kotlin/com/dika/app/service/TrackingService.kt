@@ -2208,16 +2208,10 @@ class TrackingService : Service(), LocationListener {
     }
 
     /**
-     * True when any attached or configured network is a Wi-Fi one. Deliberately not "the default
-     * network is Wi-Fi": a head unit often keeps a cellular default while the owner's hotspot is
-     * what carries the big transfers, and it is the transfer, not the route, that costs them.
+     * True when any attached or configured network is a Wi-Fi one — see
+     * [com.dika.app.platform.WifiAvailability] for why that is the question the downloads ask.
      */
-    private fun onWifi(): Boolean = runCatching {
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
-        cm.allNetworks.any { network ->
-            cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-        }
-    }.getOrDefault(false)
+    private fun onWifi(): Boolean = com.dika.app.platform.WifiAvailability.hasWifi(this)
 
     private fun unregisterWifiRestoreCallback() {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager

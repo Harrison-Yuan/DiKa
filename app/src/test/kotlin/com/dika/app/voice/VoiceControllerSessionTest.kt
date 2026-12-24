@@ -222,7 +222,9 @@ class VoiceControllerSessionTest {
         val fakeAsr = FakeContinuousAsr(ready = true)
         val downloads = mockk<VoiceModelDownloads>(relaxed = true)
         val controller = makeController(fakeAsr, mockk(relaxed = true),
-            assets = AppSessionAssets(dagger.Lazy { downloads }, dagger.Lazy { mockk(relaxed = true) }))
+            assets = AppSessionAssets(
+                dagger.Lazy { downloads }, dagger.Lazy { mockk(relaxed = true) }, onWifi = { true },
+            ))
 
         controller.onPttPressed()
         awaitTrue { controller.listening.value }
@@ -234,7 +236,9 @@ class VoiceControllerSessionTest {
         val fakeAsr = FakeContinuousAsr(ready = true)
         val samples = mockk<VoiceSamples>(relaxed = true)
         val controller = makeController(fakeAsr, mockk(relaxed = true),
-            assets = AppSessionAssets(dagger.Lazy { mockk(relaxed = true) }, dagger.Lazy { samples }))
+            assets = AppSessionAssets(
+                dagger.Lazy { mockk(relaxed = true) }, dagger.Lazy { samples }, onWifi = { true },
+            ))
 
         controller.onPttPressed()
         awaitTrue { controller.listening.value }
