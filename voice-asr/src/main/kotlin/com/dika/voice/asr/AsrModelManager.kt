@@ -5,6 +5,8 @@ import com.dika.voice.models.ModelInstaller
 import com.dika.voice.models.ModelIntegrity
 import com.dika.voice.models.ModelManifest
 import com.dika.voice.models.ModelSource
+import com.dika.voice.models.ModelStamp
+import com.dika.voice.models.StampVerdict
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -129,14 +131,37 @@ class AsrModelManager(
         diskMutex.withLock {
             vadFile().delete()
             vadManifest().delete()
+            ModelStamp.fileFor(vadManifest()).delete()
             vadUnverifiedMarker().delete()
         }
     }
 
+    /** name -> file for every recognition file this spec's manifest describes. */
+    private fun modelFiles(dir: File = baseDir()): Map<String, File> =
+        requiredModelFiles().associateWith { File(dir, it) }
+
+    /** name -> file for the shared VAD, the second half of what [verifyIntegrity] reads. */
+    private fun vadFiles(): Map<String, File> = mapOf(VAD_KEY to vadFile())
+
+    /**
+     * Has anything happened to this spec's model files since their hashes were recorded? A
+     * [StampVerdict.MATCHING] answer lets the start-up pre-warm load them without reading ~75-160 MB of
+     * SHA-256 first, which on the Song Pro cost the driver's first voice press 4-6 seconds
+     * (`warm-wait ms=3939..6298`, 2026-12-23) — forty times the cost of the recognition itself.
+     *
+     * Nothing here asserts integrity: [verifyIntegrity] remains the authority, and the load guard's
+     * recovery path still runs it in full.
+     */
+    fun preflightRecognizer(): StampVerdict = installer.stampVerdict(modelManifest(), modelFiles())
+
+    /** The same cheap question for the shared VAD. */
+    fun preflightVad(): StampVerdict = installer.stampVerdict(vadManifest(), vadFiles())
+
     /**
      * Compares this spec's model, tokens and the shared VAD file with the SHA-256 recorded when
      * they were known good: at download, or after their first successful load on installs older
-     * than the hashes. Reads ~75-160 MB, so it runs only when the load guard tripped.
+     * than the hashes. Reads ~75-160 MB, so it runs only when the load guard tripped or a stamp says
+     * the bytes moved.
      */
     suspend fun verifyIntegrity(): ModelIntegrity = withContext(Dispatchers.IO) {
         diskMutex.withLock {
@@ -144,11 +169,18 @@ class AsrModelManager(
             val dir = baseDir()
             val expected = installer.readManifest(modelManifest(dir)) +
                 (installer.readManifest(vadManifest())[VAD_KEY]?.let { mapOf(VAD_KEY to it) } ?: emptyMap())
-            val files = buildMap {
-                for (name in requiredModelFiles()) put(name, File(dir, name))
-                put(VAD_KEY, vadFile())
+            val files = modelFiles(dir) + vadFiles()
+            val verdict = installer.verifyFiles(files, expected)
+            if (verdict == ModelIntegrity.INTACT) {
+                // Files that just passed on their hashes get a fresh stamp too: an install predating
+                // stamps pays the full read once and then never again. UNVERIFIED (no reference yet)
+                // deliberately keeps no stamp — the next tripped guard must still be able to say so.
+                runCatching {
+                    ModelStamp.write(ModelStamp.fileFor(modelManifest(dir)), ModelStamp.of(modelFiles(dir)))
+                    ModelStamp.write(ModelStamp.fileFor(vadManifest()), ModelStamp.of(vadFiles()))
+                }
             }
-            installer.verifyFiles(files, expected)
+            verdict
         }
     }
 
@@ -218,7 +250,7 @@ class AsrModelManager(
                         }
                     } else {
                         if (isVadComplete() && !vadManifest().isFile) {
-                            writeManifest(vadManifest(), mapOf(VAD_KEY to sha256(vadFile())))
+                            writeVerified(vadManifest(), vadFiles())
                         }
                         vadUnverifiedMarker().delete()
                     }
@@ -231,15 +263,14 @@ class AsrModelManager(
         }
     }
 
-    private fun writeModelManifest(dir: File) {
-        val hashes = requiredModelFiles().associateWith { sha256(File(dir, it)) }
-        writeManifest(modelManifest(dir), hashes)
-    }
+    private fun writeModelManifest(dir: File) = writeVerified(modelManifest(dir), modelFiles(dir))
 
-    private fun writeManifest(target: File, hashes: Map<String, String>) {
-        installer.writeManifest(target, hashes)
+    /** Records the hashes of [files] as the reference for a later tripped guard, with their size+mtime
+     *  stamp written from the same stat so the two can never describe different bytes. */
+    private fun writeVerified(manifest: File, files: Map<String, File>) {
+        installer.writeVerified(manifest, files)
         unverifiedMarker().delete()
-        if (target == vadManifest()) vadUnverifiedMarker().delete()
+        if (manifest == vadManifest()) vadUnverifiedMarker().delete()
     }
 
     suspend fun download(onProgress: (Phase, Int) -> Unit): Result<Unit> =
@@ -358,7 +389,7 @@ class AsrModelManager(
             vadManifest().delete()
             vadFile().delete()
             check(tmpVad.renameTo(vadFile())) { "failed to publish VAD file" }
-            writeManifest(vadManifest(), mapOf(VAD_KEY to sha256(vadFile())))
+            writeVerified(vadManifest(), vadFiles())
         }
     }
 

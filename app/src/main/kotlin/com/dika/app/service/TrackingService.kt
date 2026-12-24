@@ -896,31 +896,53 @@ class TrackingService : Service(), LocationListener {
                 // exactly what killed those boots. Pre-warm only after the model hashes say INTACT;
                 // unverified models then load on the first voice press, where a failure is a
                 // reported empty answer instead of a dead app. A recovery run already verified.
-                if (outcome == ModelGuardRecovery.Outcome.NOT_TRIPPED) {
-                    val recognizerIntact = selectedManager == null ||
-                        selectedManager.verifyIntegrity() == com.dika.voice.models.ModelIntegrity.INTACT
-                    val vadIntact = vadManager.verifyVadIntegrity() ==
-                        com.dika.voice.models.ModelIntegrity.INTACT
-                    if (!recognizerIntact || !vadIntact) {
-                        Log.i(TAG, "ASR pre-warm deferred: integrity unverified " +
-                            "(recognizer=$recognizerIntact vad=$vadIntact), loads on the first voice press")
-                        Trace.event(TraceArea.VOICE, "asr-prewarm-deferred",
-                            "recognizer" to recognizerIntact, "vad" to vadIntact)
-                        return@runCatching
-                    }
+                //
+                // The check is what the driver used to pay for with the first press: reading every
+                // SHA-256 on this path cost `warm-wait ms=3939..6298` on the Song Pro (2026-12-23) while
+                // the recognition itself runs in 93 ms. A stamp still matching the bytes it was written
+                // from means the hashes cannot have started to disagree, so the read runs only when a
+                // stamp says otherwise — and a recovery run has just done it, so it is skipped there.
+                val stamps = if (outcome == ModelGuardRecovery.Outcome.NOT_TRIPPED) {
+                    listOfNotNull(selectedManager?.preflightRecognizer(), vadManager.preflightVad())
+                } else {
+                    emptyList()
                 }
                 if (voiceGate.isEnabled() &&
                     !com.dika.app.diagnostics.BootScribe.voiceSkipped(this@TrackingService)
                 ) {
-                    // 555: the stage brackets the native model load, so a silent death here is
-                    // still recognised as a voice-startup crash by BootScribe's next start.
-                    BootScribe.noteStage(this@TrackingService, BootScribe.Stage.ASR_WARM)
-                    try {
-                        continuousAsr.warmUp()
-                        com.dika.voice.nlu.NluParser.warmUp(voiceLang)
-                    } finally {
-                        BootScribe.noteStage(this@TrackingService, BootScribe.Stage.ASR_READY)
-                    }
+                    val read = com.dika.voice.asr.prewarmAsr(
+                        verdicts = stamps,
+                        verify = {
+                            val recognizerIntact = selectedManager == null ||
+                                selectedManager.verifyIntegrity() == com.dika.voice.models.ModelIntegrity.INTACT
+                            val vadIntact = vadManager.verifyVadIntegrity() ==
+                                com.dika.voice.models.ModelIntegrity.INTACT
+                            if (!recognizerIntact || !vadIntact) {
+                                Log.i(TAG, "ASR pre-warm deferred: integrity unverified " +
+                                    "(recognizer=$recognizerIntact vad=$vadIntact), loads on the first voice press")
+                            }
+                            recognizerIntact && vadIntact
+                        },
+                        load = {
+                            // 555: the stage brackets the native model load, so a silent death here is
+                            // still recognised as a voice-startup crash by BootScribe's next start.
+                            BootScribe.noteStage(this@TrackingService, BootScribe.Stage.ASR_WARM)
+                            try {
+                                continuousAsr.warmUp()
+                                com.dika.voice.nlu.NluParser.warmUp(voiceLang)
+                            } finally {
+                                BootScribe.noteStage(this@TrackingService, BootScribe.Stage.ASR_READY)
+                            }
+                        },
+                    )
+                    // Attribution the single warm-wait number never gave: whether the wait was the disk
+                    // read or the native load, and what the stamps said about it.
+                    Trace.event(
+                        TraceArea.VOICE, "asr-prewarm",
+                        "stamp" to stamps.joinToString("-") { it.name.lowercase() }.ifEmpty { "recovered" },
+                        "verify_ms" to read.verifyMs,
+                        "load_ms" to read.loadMs,
+                    )
                 }
             }
             // TTS guard: symmetric check in its own runCatching so ASR path is unaffected.

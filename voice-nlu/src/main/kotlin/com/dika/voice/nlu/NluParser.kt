@@ -78,7 +78,45 @@ object NluParser {
 
     fun parse(text: String, language: VoiceLanguage = VoiceLanguage.RU): ParseResult {
         val pack = VoiceLangPack.of(language) ?: return ParseResult.Unrecognized
-        return parse(text, dictionaries.getValue(pack).value, pack)
+        return parseLogged(text, dictionaries.getValue(pack).value, pack)
+    }
+
+    /**
+     * Whether [text] is already a complete command of [language]'s phrase table.
+     *
+     * This is asked of a half-spoken phrase while the driver is still talking — the voice session uses it
+     * to end a command without waiting out the VAD's trailing silence — so unlike [parse] it says nothing:
+     * a miss is the expected answer at every partial until the last word lands, and a log line per 100 ms
+     * frame would bury the session around it.
+     */
+    fun isCompleteCommand(text: String, language: VoiceLanguage): Boolean {
+        val pack = VoiceLangPack.of(language) ?: return false
+        return lookup(text, dictionaries.getValue(pack).value, pack).first is ParseResult.Command
+    }
+
+    /** The lookup, with the words it ran on so a caller can report a miss without splitting twice. */
+    private fun lookup(
+        text: String,
+        dict: VoiceDictionary?,
+        pack: VoiceLangPack,
+    ): Pair<ParseResult, List<String>> {
+        if (dict == null) return ParseResult.Unrecognized to emptyList()
+        val words = pack.words(text)
+        if (words.isEmpty()) return ParseResult.Unrecognized to words
+        return (dict.match(words) ?: compound(words, dict, pack) ?: ParseResult.Unrecognized) to words
+    }
+
+    /** The same lookup for a finished phrase: here a miss is worth a line, because it is the answer. */
+    private fun parseLogged(text: String, dict: VoiceDictionary?, pack: VoiceLangPack): ParseResult {
+        if (dict == null) {
+            // Logged per call on purpose: the load itself may have happened before a log
+            // recording started, and this line is what tells a load failure from a miss.
+            Log.w(TAG, "dictionary unavailable, phrase goes to the agent")
+            return ParseResult.Unrecognized
+        }
+        val (result, words) = lookup(text, dict, pack)
+        if (result is ParseResult.Unrecognized) Log.i(TAG, "no match: words=${words.joinToString(" ").take(80)}")
+        return result
     }
 
     /** [dict] is the loaded dictionary or null, exposed here so a failed load can be exercised
@@ -87,19 +125,7 @@ object NluParser {
         text: String,
         dict: VoiceDictionary?,
         pack: VoiceLangPack = VoiceLangPack.RU,
-    ): ParseResult {
-        if (dict == null) {
-            // Logged per call on purpose: the load itself may have happened before a log
-            // recording started, and this line is what tells a load failure from a miss.
-            Log.w(TAG, "dictionary unavailable, phrase goes to the agent")
-            return ParseResult.Unrecognized
-        }
-        val words = pack.words(text)
-        if (words.isEmpty()) return ParseResult.Unrecognized
-        val result = dict.match(words) ?: compound(words, dict, pack) ?: ParseResult.Unrecognized
-        if (result is ParseResult.Unrecognized) Log.i(TAG, "no match: words=${words.joinToString(" ").take(80)}")
-        return result
-    }
+    ): ParseResult = parseLogged(text, dict, pack)
 
     /** Every part between the pack's compound joiners as its commands, or null when some part is
      *  not a command of its own (a step, the volume, a question and a verbless phrase never are). */

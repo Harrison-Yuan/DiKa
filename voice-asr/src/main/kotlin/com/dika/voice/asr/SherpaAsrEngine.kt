@@ -1,6 +1,7 @@
 package com.dika.voice.asr
 
 import android.util.Log
+import com.dika.voice.input.CommandEndpointer
 import com.dika.voice.input.NoiseEndpointer
 import com.dika.voice.input.SpeechPreRoll
 import com.dika.voice.models.ModelLoadGuard
@@ -52,11 +53,37 @@ interface VadHandle {
 // Minimum Kaldi fbank window: 25 ms at 16 kHz. Shorter inputs produce an empty feature tensor in JNI.
 private const val MIN_FBANK_SAMPLES = 400
 
+private const val DEFAULT_LANGUAGE = "zh"
+
+/**
+ * Which model families read the assistant language out of the request: Whisper serves ten languages
+ * from one archive and SenseVoice five from one, so both must be rebuilt when the language changes.
+ * The bilingual Paraformer takes no language at all, and rebuilding it would cost a model load for
+ * nothing.
+ */
+internal fun languageSensitive(kind: AsrModelKind): Boolean =
+    kind == AsrModelKind.WHISPER || kind == AsrModelKind.SENSE_VOICE
+
+/**
+ * SenseVoice's request language for the assistant's [code].
+ *
+ * Mandarin is the model's own default, and the library's docs read "leave it empty to use auto" — but
+ * leaving it at "zh" was the bug: this archive is also the upgrade target for the English interface
+ * ([AsrModelSpec.upgradeForLanguage]), so an English driver got his speech decoded on the Mandarin
+ * branch. Anything the archive does not speak ('' lets the model decide, which is what the library
+ * recommends for an unset language.
+ */
+internal fun senseVoiceLanguage(code: String): String = if (code == "zh" || code == "en") code else ""
+
 private class RealRecognizerHandle(
     private val modelManager: AsrModelManager,
     private val language: () -> String = { "zh" },
+    private val threads: Int = SherpaAsrEngine.RECOGNIZER_THREADS,
 ) : RecognizerHandle {
-    private var activeLanguage: String = if (modelManager.modelKind() == AsrModelKind.WHISPER) language() else "zh"
+    // A model that reads the language out of the request has to be rebuilt when it changes; the
+    // language-free ones (paraformer zh+en) never do, and rebuilding them would only cost a load.
+    private var activeLanguage: String =
+        if (languageSensitive(modelManager.modelKind())) language() else DEFAULT_LANGUAGE
     private var recognizer: OfflineRecognizer = build(activeLanguage)
 
     private fun build(lang: String): OfflineRecognizer = OfflineRecognizer(
@@ -68,17 +95,20 @@ private class RealRecognizerHandle(
                 AsrModelKind.SENSE_VOICE -> OfflineModelConfig(
                     senseVoice = OfflineSenseVoiceModelConfig(
                         model = modelManager.modelPath(),
-                        language = "zh",
+                        // The archive is zh/en/ja/ko/yue and the assistant's own language is the only
+                        // thing that says which: forcing "zh" here decoded English speech with the
+                        // Mandarin branch on every install that had upgraded to SenseVoice.
+                        language = senseVoiceLanguage(lang),
                         useInverseTextNormalization = true,
                     ),
                     tokens = modelManager.tokensPath(),
-                    numThreads = 4,
+                    numThreads = threads,
                     provider = "cpu",
                 )
                 AsrModelKind.PARAFORMER -> OfflineModelConfig(
                     paraformer = OfflineParaformerModelConfig(model = modelManager.modelPath()),
                     tokens = modelManager.tokensPath(),
-                    numThreads = 4,
+                    numThreads = threads,
                     provider = "cpu",
                 )
                 AsrModelKind.WHISPER -> OfflineModelConfig(
@@ -89,7 +119,7 @@ private class RealRecognizerHandle(
                         task = "transcribe",
                     ),
                     tokens = modelManager.tokensPath(),
-                    numThreads = 4,
+                    numThreads = threads,
                     provider = "cpu",
                 )
             },
@@ -97,10 +127,11 @@ private class RealRecognizerHandle(
         ),
     )
 
-    /** One Whisper archive serves ten languages: rebuild the recognizer when the assistant
-     *  language changes (the cached engine is keyed by model spec, not by language). */
+    /** Archives that take the language in the request: one Whisper archive serves ten languages,
+     *  and SenseVoice covers five of them with a branch per language. The cached engine is keyed by
+     *  model spec, not by language, so both have to be rebuilt when the assistant language changes. */
     private fun ensureLanguage() {
-        if (modelManager.modelKind() != AsrModelKind.WHISPER) return
+        if (!languageSensitive(modelManager.modelKind())) return
         val want = language()
         if (want == activeLanguage) return
         runCatching { recognizer.release() }
@@ -158,24 +189,52 @@ private class RealVadHandle(modelManager: AsrModelManager) : VadHandle {
  * it by loudness against the cabin's own noise floor (quiet cabin: no change) and keeps the
  * counters of one collection for its `vad-summary` line: whether the VAD heard speech, how much,
  * and whether the noise floor had to end phrases. Speech and no segment is the road-noise case.
+ *
+ * The same frames also decide the second, quieter question: a phrase that is already a complete
+ * command should not wait out the VAD's full trailing silence ([CommandEndpointer]). The caller owns
+ * the grammar, so this class only ever asks it about a string.
  */
-private class NoiseGate(private val telemetry: AsrTelemetry = AsrTelemetry.NONE) {
+private class NoiseGate(
+    private val telemetry: AsrTelemetry = AsrTelemetry.NONE,
+    private val early: CommandEndpointer? = null,
+) {
     private val endpointer = NoiseEndpointer()
     private var heardMs = 0L
     private var speechMs = 0L
     private var segments = 0
     private var flushes = 0
+    private var earlyEnds = 0
+
+    /** The newest partial text of the phrase in progress, for the early end-of-phrase decision. */
+    fun onPartial(text: String) {
+        early?.onPartial(text)
+    }
+
+    /** A phrase closed by any route: the early gate starts from nothing on the next one. */
+    fun onPhraseEnd() {
+        early?.reset()
+    }
 
     /** True when the phrase must be ended now: the caller flushes the VAD. */
     fun endsPhrase(frame: ShortArray, inSpeech: Boolean): Boolean {
         val frameMs = frame.size * 1000L / SherpaAsrEngine.SAMPLE_RATE
         heardMs += frameMs
         if (inSpeech) speechMs += frameMs
-        if (endpointer.onFrame(NoiseEndpointer.rms(frame), frameMs, inSpeech) != NoiseEndpointer.Decision.FLUSH) return false
-        flushes++
-        Log.i("VoiceController", "vad end by noise floor: floor=${endpointer.floor.toInt()} loud_ms=${endpointer.lastLoudMs}")
-        telemetry.event("vad-endpoint", listOf("floor" to endpointer.floor.toInt(), "loud_ms" to endpointer.lastLoudMs))
-        return true
+        val rms = NoiseEndpointer.rms(frame)
+        if (endpointer.onFrame(rms, frameMs, inSpeech) == NoiseEndpointer.Decision.FLUSH) {
+            flushes++
+            Log.i("VoiceController", "vad end by noise floor: floor=${endpointer.floor.toInt()} loud_ms=${endpointer.lastLoudMs}")
+            telemetry.event("vad-endpoint", listOf("floor" to endpointer.floor.toInt(), "loud_ms" to endpointer.lastLoudMs))
+            return true
+        }
+        // The noise gate has already had its chance at this frame: a phrase it decided to end must not
+        // be ended twice, and a quiet-cabin frame is exactly the case the early gate exists for.
+        if (inSpeech && early?.onFrame(rms, frameMs, endpointer.floor) == true) {
+            earlyEnds++
+            telemetry.event("vad-endpoint", listOf("kind" to "command", "floor" to endpointer.floor.toInt()))
+            return true
+        }
+        return false
     }
 
     fun onSegment() {
@@ -188,6 +247,9 @@ private class NoiseGate(private val telemetry: AsrTelemetry = AsrTelemetry.NONE)
             "speech_ms" to speechMs,
             "segments" to segments,
             "noise_flushes" to flushes,
+            // How often a phrase that was already a command was cut short of the VAD's own tail: the
+            // number that says whether the early gate is earning its risk on this car.
+            "early_ends" to earlyEnds,
             "floor" to endpointer.floor.toInt(),
             "noisy" to endpointer.noisy,
         ))
@@ -219,12 +281,21 @@ class SherpaAsrEngine @Suppress("LongParameterList") constructor(
     /** Incremental partial-decode cadence while speech is in progress (ms). 0 disables partials,
      *  keeping the old decode-final-segment-only behavior for tests and low-end callers. */
     private val partialDecodeMs: Int = 0,
+    /** Intra-op threads the recognizer may use; the app layer decides it per SoC, see [RECOGNIZER_THREADS]. */
+    private val threads: Int = RECOGNIZER_THREADS,
+    /**
+     * The caller's grammar: true when a partial transcript is already a complete command. Given, a
+     * phrase that is a command ends after [CommandEndpointer.QUIET_TAIL_MS] of quiet instead of the
+     * VAD's 800 ms tail — the difference between the car answering and the driver wondering whether it
+     * heard. Null (tests, and any caller with no command grammar) keeps the VAD's own end of phrase.
+     */
+    private val commandComplete: ((String) -> Boolean)? = null,
     private val telemetry: AsrTelemetry = AsrTelemetry.NONE,
     /** Active assistant language code, read by the multilingual Whisper recognizer. */
     private val language: () -> String = { "zh" },
 ) : ContinuousAsr {
     private val recognizerFactory: () -> RecognizerHandle =
-        recognizerFactory ?: { RealRecognizerHandle(modelManager, language) }
+        recognizerFactory ?: { RealRecognizerHandle(modelManager, language, threads) }
 
     // A tripped guard means the last loads aborted the whole process from native code
     // (corrupt .onnx): reporting not-ready blocks every load path (warmUp and transcribe
@@ -351,7 +422,9 @@ class SherpaAsrEngine @Suppress("LongParameterList") constructor(
         val vadStartNs = System.nanoTime()
         val spare = if (warmVad) synchronized(this@SherpaAsrEngine) { spareVad.also { spareVad = null } } else null
         val vad = spare ?: buildVad()   // recognizer is cached -- no paired close needed on this throw path
-        val noise = NoiseGate(telemetry)
+        // Per collection like the VAD: a gate carrying the previous phrase's text would end this one
+        // before it has heard a word.
+        val noise = NoiseGate(telemetry, commandComplete?.let { CommandEndpointer(it) })
         try {
             // One line per session on every car: how long the session waited for its VAD, so a
             // normal drive shows whether newer head units need the spare too. Milliseconds only.
@@ -387,6 +460,30 @@ class SherpaAsrEngine @Suppress("LongParameterList") constructor(
         const val VAD_MIN_SILENCE_SEC = 0.8f
         const val VAD_MIN_SPEECH_SEC = 0.25f
         const val VAD_MAX_SPEECH_SEC = 15.0f
+
+        /**
+         * Intra-op threads one recognizer gets when the caller has no device knowledge to offer.
+         *
+         * Four was the number a desktop measurement produced, and it is wrong on this fleet: the head
+         * unit's eight cores are four big and four little, and the same process also carries the
+         * always-on keyword spotter, the offline TTS and the CAN traffic, while the car's own assistant
+         * runs beside us under another uid. Recognition is not the bottleneck — the 2026-12-23 Song Pro
+         * log put a decode at 93 ms (p50 of 67) — so threads beyond the big cores buy scheduling
+         * contention, which shows up as a missed wake, not as a faster transcript. The app layer owns
+         * the real budget (it knows the SoC); this is the conservative default.
+         */
+        const val RECOGNIZER_THREADS = 2
+
+        /** The first three seconds of a phrase keep the natural partial cadence: nearly every car
+         *  command is spoken inside that window, and the early end-of-phrase gate can only cut the tail
+         *  on text that is fresh. Past it the interval doubles per decode instead. */
+        const val PARTIAL_DENSE_SPEECH_SAMPLES = 3 * SAMPLE_RATE
+
+        /** Fifteen seconds is where the VAD ends a phrase on its own ([VAD_MAX_SPEECH_SEC]), so partials
+         *  stand down exactly there: nothing new is left to learn, and the phrase is decoded once, at
+         *  close. Without a bound a long monologue keeps re-reading everything heard so far on the cores
+         *  the wake word and the media duck need while the driver is still talking. */
+        const val PARTIAL_MAX_SPEECH_SAMPLES = 15 * SAMPLE_RATE
     }
 }
 
@@ -407,36 +504,66 @@ private class FloatAccumulator(capacity: Int = 16_384) {
 
     fun snapshot(): FloatArray = data.copyOf(size)
 
+    /** Samples appended so far; what a bounded partial decoder compares against. */
+    fun size(): Int = size
+
     fun clear() {
         size = 0
     }
 }
 
-/** Incremental partial decoder for the phrase in progress: accumulates speech frames and
- *  decodes the growing segment every [stepSamples], suppressing duplicate texts. */
-private class IncrementalDecoder(
+/**
+ * Incremental partial decoder for the phrase in progress: accumulates speech frames, decodes them and
+ * suppresses duplicate text.
+ *
+ * Two bounds, both for the head unit. The offline model has no state to carry from one decode to the
+ * next, so every partial re-decodes the whole phrase: at a fixed cadence the work grows with the square
+ * of how long the driver talks, on the cores the wake word and the media duck need at the same moment.
+ * The first [denseSamples] of a phrase therefore keep the plain cadence — a car command lives there, and
+ * the caller's early end-of-phrase gate judges nothing but fresh text. Past it the interval doubles after
+ * each decode ([MAX_STEP_FACTOR] at most), and past [maxSpeechSamples] partials stop entirely: the VAD
+ * closes the phrase at that length anyway, and the final decode at segment close still sees the whole
+ * phrase.
+ *
+ * The text is monotone by construction: whatever is shown is a full decode of everything heard so far.
+ */
+internal class IncrementalDecoder(
     private val stepSamples: Int,
+    private val denseSamples: Int = SherpaAsrEngine.PARTIAL_DENSE_SPEECH_SAMPLES,
+    private val maxSpeechSamples: Int = SherpaAsrEngine.PARTIAL_MAX_SPEECH_SAMPLES,
     private val decode: suspend (FloatArray) -> String,
 ) {
     private val buffer = FloatAccumulator()
-    private var samplesSinceDecode = 0
+    private var sinceDecode = 0
+    private var step = stepSamples
     private var lastText = ""
+
+    /** True once this phrase has outgrown partial decoding. */
+    val exhausted: Boolean get() = buffer.size() > maxSpeechSamples
 
     fun reset() {
         buffer.clear()
-        samplesSinceDecode = 0
+        sinceDecode = 0
+        step = stepSamples
         lastText = ""
     }
 
     suspend fun onFrame(frame: FloatArray): String? {
         buffer.append(frame)
-        samplesSinceDecode += frame.size
-        if (samplesSinceDecode < stepSamples) return null
-        samplesSinceDecode = 0
+        sinceDecode += frame.size
+        val due = if (buffer.size() <= denseSamples) stepSamples else step
+        if (sinceDecode < due || exhausted) return null
+        sinceDecode = 0
+        if (buffer.size() > denseSamples) step = (step * 2).coerceAtMost(stepSamples * MAX_STEP_FACTOR)
         val text = decode(buffer.snapshot()).takeIf { it.isNotBlank() } ?: return null
         if (text == lastText) return null
         lastText = text
         return text
+    }
+
+    companion object {
+        /** 500 ms -> 1 s -> 2 s: a long phrase costs about what ten fixed decodes used to. */
+        private const val MAX_STEP_FACTOR = 4
     }
 }
 
@@ -468,7 +595,16 @@ private suspend fun FlowCollector<ContinuousAsrEvent>.collectFrames(
                 partial?.reset()
                 emit(ContinuousAsrEvent.SpeechStart)
             }
-            partial?.onFrame(frame)?.let { emit(ContinuousAsrEvent.PartialTranscript(it)) }
+            // The partial is what the early end-of-phrase gate judges, so it reaches the noise gate
+            // before it reaches the screen: a phrase already a command ends on the next quiet frame
+            // instead of waiting out the VAD's tail.
+            partial?.onFrame(frame)?.let { text ->
+                noise.onPartial(text)
+                emit(ContinuousAsrEvent.PartialTranscript(text))
+            }
+            // Past the partial cap the early gate would be judging words it stopped hearing: it stands
+            // down, and the phrase ends the way it always did -- on the VAD's own tail.
+            if (partial?.exhausted == true) noise.onPhraseEnd()
         } else {
             silentMs += (shorts.size * 1000L) / SherpaAsrEngine.SAMPLE_RATE
             emit(ContinuousAsrEvent.SilenceTick(silentMs))
@@ -477,6 +613,7 @@ private suspend fun FlowCollector<ContinuousAsrEvent>.collectFrames(
             val segment = popSegment(vad, preRoll)
             speaking = false
             partial?.reset()
+            noise.onPhraseEnd()
             if (segment.isEmpty()) continue
             val event = decode(segment)
             noise.onSegment()
@@ -487,6 +624,7 @@ private suspend fun FlowCollector<ContinuousAsrEvent>.collectFrames(
             preRoll?.reset()
             speaking = false
             partial?.reset()
+            noise.onPhraseEnd()
         }
     }
 }

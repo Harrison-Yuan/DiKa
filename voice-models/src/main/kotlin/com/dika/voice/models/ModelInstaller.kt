@@ -25,6 +25,31 @@ class ModelInstaller(
 
     fun readManifest(file: File): Map<String, String> = ModelManifest.read(file)
 
+    /**
+     * Records the SHA-256 of [files] and their [FileStamp] side by side, so a later start can ask the
+     * cheap question first. One entry point on purpose: two files written together cannot drift into
+     * describing different bytes, which is the only way a stamp match can be trusted.
+     */
+    fun writeVerified(manifest: File, files: Map<String, File>) {
+        writeManifest(manifest, files.mapValues { (_, file) -> sha256(file) })
+        // A stamp that could not be written costs one hashed start; it must never fail the install.
+        runCatching { ModelStamp.write(ModelStamp.fileFor(manifest), ModelStamp.of(files)) }
+    }
+
+    /**
+     * Has anything happened to [files] since [manifest] recorded their hashes? Reads only stat() and a
+     * few hundred bytes, which is the whole point: the start-up path uses this to decide whether the
+     * 75-160 MB of SHA-256 behind [verifyFiles] has anything left to prove.
+     *
+     * [StampVerdict.UNKNOWN] (no manifest, an install predating stamps) says "go and read the hashes",
+     * and [stampVerdict] never claims integrity — [verifyFiles] remains the only authority for that.
+     */
+    fun stampVerdict(manifest: File, files: Map<String, File>): StampVerdict = ModelStamp.verdict(
+        recorded = ModelStamp.read(ModelStamp.fileFor(manifest)),
+        current = ModelStamp.of(files),
+        hashesKnown = readManifest(manifest).keys.containsAll(files.keys),
+    )
+
     suspend fun download(source: ModelSource, dest: File, onProgress: (Int) -> Unit) {
         fetchModelArchive(http, source, dest, onProgress)
     }

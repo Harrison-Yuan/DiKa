@@ -17,6 +17,7 @@ import com.dika.app.diagnostics.Trace
 import com.dika.app.diagnostics.TraceArea
 import com.dika.app.helper.HelperBinderProtocol
 import com.dika.app.platform.LegacyHeadUnit
+import com.dika.app.platform.VoiceThreadBudget
 import com.dika.app.service.TrackingService
 import com.dika.app.tts.vendor.VendorVoiceRegistry
 import com.dika.voice.agent.AgentIdentity
@@ -38,6 +39,7 @@ import com.dika.voice.input.DuckReply
 import com.dika.voice.input.MediaDuck
 import com.dika.voice.input.WakeLexicon
 import com.dika.voice.input.SelfEchoFilter
+import com.dika.voice.nlu.NluParser
 import com.dika.app.util.appLocalizedContext
 import com.dika.voice.tts.SherpaTtsEngine
 import com.dika.voice.tts.TtsEngine
@@ -196,6 +198,8 @@ object VoiceModule {
         mm: AsrModelManager,
         guard: ModelLoadGuard,
         language: () -> String = { "zh" },
+        threads: Int = VoiceThreadBudget.recognizerThreads(),
+        commandComplete: ((String) -> Boolean)? = null,
     ): ContinuousAsr =
         SherpaAsrEngine(
             mm,
@@ -203,6 +207,8 @@ object VoiceModule {
             warmVad = LegacyHeadUnit.isAndroid10,
             preRollMs = SPEECH_PRE_ROLL_MS,
             partialDecodeMs = PARTIAL_DECODE_MS,
+            threads = threads,
+            commandComplete = commandComplete,
             telemetry = voiceTelemetry(),
             language = language,
         )
@@ -214,11 +220,23 @@ object VoiceModule {
         voiceSettings: VoiceSettingsRepository,
     ): ContinuousAsr {
         val language = { VoiceLanguage.fromCode(voiceSettings.config.value.language.value) }
+        // Read once for the whole engine set: the thread budget is a device property, and two routed
+        // engines must not disagree about how many cores a recognizer may take.
+        val threads = VoiceThreadBudget.recognizerThreads()
         return LanguageRoutedAsr(
             language = language,
             runnable = models::runnableSpec,
             engineFor = { spec ->
-                provideContinuousAsr(models.manager(spec), guard, language = { language().code })
+                provideContinuousAsr(
+                    models.manager(spec),
+                    guard,
+                    language = { language().code },
+                    threads = threads,
+                    // The phrase table is what says "that was a whole command": a driver who has said
+                    // 打开车窗 stops hearing nothing for the VAD's 800 ms tail on a car that recognizes in
+                    // ~93 ms, so the tail is cut to 350 ms exactly there, and only there.
+                    commandComplete = { text -> NluParser.isCompleteCommand(text, language()) },
+                )
             },
         )
     }
