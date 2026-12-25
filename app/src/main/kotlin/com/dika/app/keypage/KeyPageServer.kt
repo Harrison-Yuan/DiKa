@@ -70,6 +70,11 @@ class KeyPageServer(
     val isRunning: Boolean
         get() = running.get()
 
+    /** Whether the session's listening socket is still open. [isRunning] flips before the socket is
+     *  closed, so it cannot answer that; the test seam needs the socket itself. */
+    internal val isListening: Boolean
+        get() = serverSocket?.isClosed == false
+
     /** Starts listening on an ephemeral port and returns the bound port number. */
     @Suppress("TooGenericExceptionCaught") // clean up socket and executors on any startup failure before rethrowing
     fun start(): Int {

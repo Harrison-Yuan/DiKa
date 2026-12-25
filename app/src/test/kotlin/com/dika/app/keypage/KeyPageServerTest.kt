@@ -81,15 +81,17 @@ class KeyPageServerTest {
         assertTrue("Condition was not met within ${timeoutMs}ms", condition())
     }
 
-    private fun assertConnectionRefused(port: Int) {
-        try {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress("127.0.0.1", port), 500)
-            }
-            fail("Expected connection to 127.0.0.1:$port to be refused")
-        } catch (_: IOException) {
-            // Expected once the server socket is closed.
-        }
+    /**
+     * The session is over: its listener is gone and whoever owns the port now is not this server.
+     *
+     * Deliberately not "connect and expect it refused" — see [LogDownloadServerTest]'s equivalent note.
+     * An ephemeral port goes back to the machine's pool the moment the listener closes, and a CI runner
+     * reclaims freed ports fast, so a successful connect describes whatever bound the port next.
+     */
+    private fun assertSessionOver(server: KeyPageServer, port: Int) {
+        assertFalse("an ended session still holds its listening socket", server.isListening)
+        val answer = runCatching { get(port, "/k/after-end") }.getOrNull() ?: return
+        assertNotEquals("an ended session served the key page again", 200, answer.first)
     }
 
     private fun assertHasForm(body: String, expectCustomFields: Boolean = false) {
@@ -227,7 +229,7 @@ class KeyPageServerTest {
             pollUntil { !server20.isRunning && ended20.isNotEmpty() }
             assertFalse(server20.isRunning)
             assertEquals(listOf(EndReason.TOO_MANY_WRONG), ended20)
-            assertConnectionRefused(port)
+            assertSessionOver(server20, port)
         } finally {
             server20.stop()
         }
@@ -480,7 +482,7 @@ class KeyPageServerTest {
         server.stop()
 
         assertFalse(server.isRunning)
-        assertConnectionRefused(port)
+        assertSessionOver(server, port)
         assertEquals(listOf(EndReason.CLOSED), ended)
     }
 
@@ -706,7 +708,7 @@ class KeyPageServerTest {
             pollUntil { !server.isRunning && ended.isNotEmpty() }
             assertFalse(server.isRunning)
             assertEquals(listOf(EndReason.ACCEPTED), ended)
-            assertConnectionRefused(port)
+            assertSessionOver(server, port)
         } finally {
             clientClosed.complete(Unit)
             server.stop()

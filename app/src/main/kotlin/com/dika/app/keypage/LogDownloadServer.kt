@@ -84,6 +84,11 @@ class LogDownloadServer(
     val isRunning: Boolean
         get() = running.get()
 
+    /** Whether the session's listening socket is still open. [isRunning] flips before [end] closes the
+     *  socket, so it cannot answer that; the test seam needs the socket itself. */
+    internal val isListening: Boolean
+        get() = serverSocket?.isClosed == false
+
     /** Builds the download URL for a phone on the car's local Wi-Fi or hotspot. */
     fun buildUrl(host: String, port: Int): String = when (mode) {
         LogDownloadMode.LOG_ATTACHMENT -> "http://$host:$port$LOG_PATH_PREFIX$token"

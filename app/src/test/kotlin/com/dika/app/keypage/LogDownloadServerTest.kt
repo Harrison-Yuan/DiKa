@@ -3,15 +3,14 @@ package com.dika.app.keypage
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.BufferedReader
 import java.io.File
-import java.io.IOException
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
@@ -72,15 +71,21 @@ class LogDownloadServerTest {
         assertTrue("Condition was not met within ${timeoutMs}ms", condition())
     }
 
-    private fun assertConnectionRefused(port: Int) {
-        try {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress("127.0.0.1", port), 500)
-            }
-            fail("Expected connection to 127.0.0.1:$port to be refused")
-        } catch (_: IOException) {
-            // Expected once the server socket is closed.
-        }
+    /**
+     * The session is over: its listener is gone, and whoever owns the port now does not hand out this log.
+     *
+     * Deliberately not "connect and expect it refused". The port is ephemeral and returns to the machine's
+     * pool the moment the listener closes, and a CI runner reclaims freed ephemeral ports fast — the
+     * Gradle and Kotlin daemons listen on them, and `org.gradle.parallel=true` keeps other modules' tasks
+     * running beside this test JVM. A successful connect there describes whatever bound the port next, not
+     * this server, which is how this suite fails once in a while with nothing wrong in the code.
+     */
+    private fun assertSessionOver(server: LogDownloadServer, port: Int, secret: String) {
+        assertFalse("an ended session still holds its listening socket", server.isListening)
+        val answer = runCatching { rawHttpStatusAndBody(port, "GET", "/log/${server.token}") }.getOrNull()
+            ?: return // refused, reset, or not HTTP at all: this server is not answering
+        assertNotEquals("an ended session served the log again", 200, answer.first)
+        assertFalse("an ended session leaked the file", answer.second.contains(secret))
     }
 
     @Test
@@ -107,7 +112,7 @@ class LogDownloadServerTest {
             pollUntil { !server.isRunning && ended.isNotEmpty() }
             assertFalse(server.isRunning)
             assertEquals(listOf(LogDownloadEndReason.DOWNLOADED), ended)
-            assertConnectionRefused(port)
+            assertSessionOver(server, port, String(payload, Charsets.UTF_8))
         } finally {
             server.stop()
         }
@@ -136,7 +141,7 @@ class LogDownloadServerTest {
             pollUntil { !server.isRunning && ended.isNotEmpty() }
             assertFalse(server.isRunning)
             assertEquals(listOf(LogDownloadEndReason.TOO_MANY_WRONG), ended)
-            assertConnectionRefused(port)
+            assertSessionOver(server, port, secret)
         } finally {
             server.stop()
         }
@@ -187,7 +192,7 @@ class LogDownloadServerTest {
         manualServer.stop()
         manualServer.stop()
         assertFalse(manualServer.isRunning)
-        assertConnectionRefused(manualPort)
+        assertSessionOver(manualServer, manualPort, "ok")
         assertEquals(listOf(LogDownloadEndReason.CLOSED), closedEnded)
 
         val timeoutEnded = CopyOnWriteArrayList<LogDownloadEndReason>()
