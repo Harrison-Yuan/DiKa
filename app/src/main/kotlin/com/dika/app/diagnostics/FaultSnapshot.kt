@@ -18,6 +18,7 @@ import java.io.File
  * on its own instead of through [FaultBudget] — that one budgets bytes leaving the vehicle, while the
  * cost of a capture is a spawned `logcat` process and a few KB of flash on a head unit short of both.
  */
+@Suppress("TooManyFunctions") // the one-slot capture lifecycle (due, capture, read, retire, discard) belongs together
 object FaultSnapshot {
     private const val TAG = "FaultSnapshot"
     private const val PREFS = "fault_snapshot"
@@ -139,6 +140,15 @@ object FaultSnapshot {
      *  the evidence survives for the next report that does go out. */
     internal fun retire(context: Context) {
         runCatching { file(context).delete() }
+    }
+
+    /** Forgets a held slice when it is the [kind] capture that just proved harmless (a spotter build
+     *  that returned normally). A slice captured for another domain is left alone. */
+    internal fun discardIfKind(context: Context, kind: String) {
+        val f = file(context)
+        if (!f.isFile) return
+        val first = runCatching { f.bufferedReader().use { it.readLine() } }.getOrNull() ?: return
+        if (first.startsWith("snapshot $kind ")) runCatching { f.delete() }
     }
 
     private fun file(context: Context): File = File(context.filesDir, FILE_NAME)

@@ -93,6 +93,17 @@ class KwsStageTest {
         assertNull(KwsAssets.stage(assetsWith(empty), dir))
     }
 
+    @Test fun `the staged summary names file count and bytes for reports`() {
+        assertEquals("none", KwsAssets.stagedSummary(null))
+        assertEquals("none", KwsAssets.stagedSummary(File(temporaryFolder(), "absent")))
+
+        val dir = File(temporaryFolder(), "kws-models")
+        KwsAssets.stage(assetsWith(), dir)
+        val bytes = payload.values.sumOf { it.size.toLong() }
+
+        assertEquals("files=${KwsAssets.FILES.size}/${KwsAssets.FILES.size} bytes=$bytes", KwsAssets.stagedSummary(dir))
+    }
+
     private fun temporaryFolder(): File =
         File(System.getProperty("java.io.tmpdir"), "kws-stage-${System.nanoTime()}")
 }

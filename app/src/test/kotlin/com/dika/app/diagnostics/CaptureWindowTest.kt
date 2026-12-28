@@ -15,6 +15,7 @@ class CaptureWindowTest {
     private val t0 = 1_700_000_000_000L
     private val speech = CaptureWindow.WINDOWS.speechMs
     private val write = CaptureWindow.WINDOWS.writeMs
+    private val spotter = CaptureWindow.WINDOWS.spotterMs
     private val boot = CaptureWindow.WINDOWS.bootMs
 
     @Before fun clearWindows() {
@@ -89,12 +90,25 @@ class CaptureWindowTest {
         assertEquals(CapturePhase.VEHICLE_WRITE, CaptureWindow.phaseAt(t0 + boot))
     }
 
+    // --- the keyword-spotter build window ---
+
+    @Test
+    fun `a spotter build opens a narrow window that outranks the boot window`() {
+        CaptureWindow.noteProcessStart(t0)
+        CaptureWindow.noteSpotterBuild(t0 + 10_000L)
+
+        assertEquals(CapturePhase.SPOTTER, CaptureWindow.phaseAt(t0 + 10_000L + spotter - 1))
+        // Once the narrow window closes, the long boot window is still the honest answer.
+        assertEquals(CapturePhase.BOOT, CaptureWindow.phaseAt(t0 + 10_000L + spotter + 1))
+    }
+
     // --- what gets armed ---
 
     @Test
-    fun `only the two domains whose cause logcat alone can show are armed`() {
+    fun `only the domains whose cause logcat alone can show are armed`() {
         assertTrue(CaptureWindow.armed(CapturePhase.SPEECH))
         assertTrue(CaptureWindow.armed(CapturePhase.VEHICLE_WRITE))
+        assertTrue(CaptureWindow.armed(CapturePhase.SPOTTER))
 
         // Boot attribution is still recorded, but the boot report already carries its own crash stack,
         // trace tail and logcat tail, so a raw window would duplicate what is sent.

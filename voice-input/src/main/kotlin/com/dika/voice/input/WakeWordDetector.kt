@@ -83,6 +83,14 @@ object KwsAssets {
         parseTokens(assets.open(TOKENS).bufferedReader().use { it.readText() })
     }.getOrDefault(emptySet())
 
+    /** What [stage] left in [dir], one short field for reports: `files=4/4 bytes=...`, or `none`. */
+    fun stagedSummary(dir: File?): String {
+        if (dir == null || !dir.isDirectory) return "none"
+        val files = FILES.map { File(dir, it.substringAfterLast('/')) }
+        val present = files.count { it.isFile && it.length() > 0L }
+        return "files=$present/${FILES.size} bytes=${files.sumOf { it.length() }}"
+    }
+
     /** `tokens.txt` is one token per line, the id after a space; the order is the model's own. */
     fun parseTokens(text: String): Set<String> =
         text.lineSequence().mapNotNull { it.trim().split(' ').firstOrNull() }.filter(String::isNotBlank).toSet()

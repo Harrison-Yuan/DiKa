@@ -77,6 +77,8 @@ tts: source=minimax offline_voice=anna gender=f
 system_tts: engines=[(none)]
 vendor_tts: packs=0 selected=false
 --- voice ---
+wake_guard: tripped=false stored={interrupted_recognizer_loads=0, interrupted_vad_loads=0, interrupted_tts_loads=0, interrupted_spotter_loads=0} prev_stage=-
+kws_models: none
 sessions=1 nlu_ok=0 automation_ok=0 agent=1 refused=0
 11-14 22:13:20 route=agent heard="закрой окна" cmd=- reason=- result=ok asr=- dispatch=-
   tools: vehicle_control:ok

@@ -157,7 +157,7 @@ class BootScribeTest {
     }
 
     @Test fun `a voice startup death still arms the skip`() {
-        for (stage in listOf("asr_warm", "tts_warm", "coexist", "takeover", "spotter")) {
+        for (stage in listOf("asr_warm", "tts_warm", "coexist", "takeover", "spotter", "spotter_build")) {
             assertTrue("stage $stage", BootScribe.deathEvidence(stage, quickDeath = true, freshCrash = false, cleanStop = false))
         }
     }

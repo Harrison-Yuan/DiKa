@@ -567,6 +567,20 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                 }
             }
             try {
+                // The wake spotter's own guard and staged model copy: the crash-loop guard that mutes
+                // the wake word after two native deaths, and whether the build used file or asset mode.
+                val wp = appContext.getSharedPreferences(
+                    com.dika.voice.models.ModelLoadGuard.WAKE_PREFS_NAME, Context.MODE_PRIVATE,
+                )
+                val wakeGuard = com.dika.voice.models.ModelLoadGuard(wp)
+                appendLine("wake_guard: tripped=${wakeGuard.isTripped()} stored=${wakeGuard.storedCounts()}" +
+                    " prev_stage=${com.dika.app.diagnostics.BootScribe.lastPrevStage}")
+                val staged = File(appContext.filesDir, com.dika.voice.input.KwsAssets.STAGED_DIR)
+                appendLine("kws_models: ${com.dika.voice.input.KwsAssets.stagedSummary(staged)}")
+            } catch (e: Exception) {
+                appendLine("(failed to gather wake guard state: ${e.message})")
+            }
+            try {
                 VoiceJournalDump.lines(voiceJournal.entries.value, AGENT_DUMP_ENTRIES, AGENT_DUMP_ANSWER_CHARS)
                     .forEach { appendLine(it) }
             } catch (e: Exception) {

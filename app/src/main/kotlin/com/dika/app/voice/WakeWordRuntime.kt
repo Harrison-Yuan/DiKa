@@ -10,6 +10,8 @@ import com.dika.app.data.repository.SettingsRepository
 import com.dika.app.data.settings.voiceSettingsOf
 import com.dika.app.data.vehicle.AssistantTakeover
 import com.dika.app.diagnostics.BootScribe
+import com.dika.app.diagnostics.CaptureWindow
+import com.dika.app.diagnostics.FaultSnapshot
 import com.dika.app.data.vehicle.HelperBootstrap
 import com.dika.app.data.vehicle.HelperClient
 import com.dika.app.service.TrackingService
@@ -106,6 +108,10 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
      */
     @Volatile private var coexistHeld = false
     @Volatile private var reason = REASON_IDLE
+    /** How the last spotter build was fed: `file` (staged copies) or `asset` (AssetManager route). */
+    @Volatile private var spotterMode = "-"
+    /** What KwsAssets.stage left on disk for that build, as [KwsAssets.stagedSummary] renders it. */
+    @Volatile private var spotterStaged = "-"
     /** The head unit's interactive state, polled at most every [SCREEN_POLL_MS] — see [screenInteractive]. */
     @Volatile private var screenOn = false
     @Volatile private var screenSeenAt = 0L
@@ -404,19 +410,32 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
         // AssetManager call in this app, and a config the native side refuses there comes back as a null
         // pointer rather than an error the wake loop could report.
         val staged = KwsAssets.stage(context.assets, File(context.filesDir, KwsAssets.STAGED_DIR))
+        val mode = if (staged != null) "file" else "asset"
+        val stagedSummary = KwsAssets.stagedSummary(staged)
+        spotterMode = mode
+        spotterStaged = stagedSummary
         val det = WakeWordDetector(context.assets, staged, keywords.path, word)
         // Building the spotter is the one call on this path that can end the process from native code
         // (an unknown token in the keywords file is sherpa's `exit()`, not a throwable), so the guard
         // bump goes on before it and comes off only when the constructor returned. The line above the
         // bump is the boundary: a field log that ends here died inside the native model load, not
         // before it.
-        Log.i(TAG, "wake: spotter build start phrase=${word.id} mode=${if (staged != null) "file" else "asset"}")
+        //
+        // 2026-12 owner fleet: six cars died here with only `W/sherpa-onnx` in the buffer and no Java
+        // stack. Stamping the stage, the model route and a pre-build snapshot before the native call
+        // lets the next boot's report tell "died inside spotter_build" from "staging fell back to asset".
+        Log.i(TAG, "wake: spotter build start phrase=${word.id} mode=$mode staged=$stagedSummary")
+        BootScribe.noteStage(context, BootScribe.Stage.SPOTTER_BUILD)
+        BootScribe.noteSpotterBuild(context, mode, stagedSummary)
+        CaptureWindow.noteSpotterBuild(System.currentTimeMillis())
+        FaultSnapshot.capture(SPOTTER_BUILD_KIND)
         wakeLoadGuard.noteLoadBegin(ModelLoadGuard.ARTIFACT_SPOTTER)
-        if (!det.start()) {
-            wakeLoadGuard.noteLoadSuccess(ModelLoadGuard.ARTIFACT_SPOTTER)
-            return null
-        }
+        val started = det.start()
         wakeLoadGuard.noteLoadSuccess(ModelLoadGuard.ARTIFACT_SPOTTER)
+        // The native call returned: the process survived, so this build's pre-call snapshot explains
+        // no death and must not ride an unrelated later report.
+        FaultSnapshot.discardIfKind(context, SPOTTER_BUILD_KIND)
+        if (!started) return null
         detector = det
         detectorWordId = word.id
         BootScribe.noteStage(context, BootScribe.Stage.SPOTTER)
@@ -467,13 +486,16 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
      * re-fire when the loop starts listening or flips to coexistence, not every time it counts a hit.
      */
     internal fun stateKey(): String =
-        "listening=$streamOpen takeover=$takeoverHeld guard=$guardArmed coexist=$coexistHeld reason=$reason"
+        "listening=$streamOpen takeover=$takeoverHeld guard=$guardArmed coexist=$coexistHeld " +
+            "reason=$reason spotter=$spotterMode"
 
     /** One line for the diagnostic dump: what the wake loop is doing, and if not, why. */
     internal fun debugLine(): String {
         val (word, _) = wakeGates(voiceSettings.read())
         return "wake_word: phrase=${word.display} ${stateKey()} wakes=$wakes " +
-            "blocked=${detector?.blockedCount ?: 0} guard=${wakeLoadGuard.storedCounts()}"
+            "blocked=${detector?.blockedCount ?: 0} guard=${wakeLoadGuard.storedCounts()} " +
+            "guard_inherited=${wakeLoadGuard.inheritedCounts()} staged=$spotterStaged " +
+            "prev_stage=${BootScribe.lastPrevStage}"
     }
 
     /**
@@ -492,6 +514,8 @@ class WakeWordRuntime @Inject @Suppress("LongParameterList") constructor(
 
     companion object {
         private const val TAG = "WakeWord"
+        /** FaultSnapshot kind for the logcat slice taken just before the spotter's native build. */
+        private const val SPOTTER_BUILD_KIND = "spotter_build"
         /** Frames are 100 ms apart, so this is also the worst-case latency of turning the wake word off. */
         private const val RESTART_MS = 300L
         /** A refused gate (no model, ignition off, assistant not released yet) is retried at 5 s. */

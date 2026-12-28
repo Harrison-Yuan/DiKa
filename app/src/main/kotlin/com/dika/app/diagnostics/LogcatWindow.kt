@@ -40,6 +40,10 @@ object LogcatWindow {
         "AudioPolicy",
         "AudioTrack",
         "AudioRecord",
+        // Native TTS and the keyword spotter log under their own tags, never the package name; the
+        // spotter's constructor is what kills the process on the 2026-12 owner cars.
+        "sherpa-onnx",
+        "WakeWord",
     )
 
     /** The width of the process id column in `logcat -v time` output. */
@@ -126,14 +130,16 @@ object LogcatWindow {
     }
 
     /**
-     * Lines from the two fault domains a raw logcat window is armed for ([CapturePhase.SPEECH] and
-     * [CapturePhase.VEHICLE_WRITE]) whose cause the fatal and own-process buckets structurally cannot
-     * contain. Two reasons they are missed today:
+     * Lines from the fault domains a raw logcat window is armed for ([CapturePhase.SPEECH],
+     * [CapturePhase.VEHICLE_WRITE] and [CapturePhase.SPOTTER]) whose cause the fatal and own-process
+     * buckets structurally cannot contain. Three reasons they are missed today:
      *
      * - a vehicle write leaves this process entirely: `VehicleApiImpl` hands the fid to the helper
      *   daemon, which is a separate process, so neither the dead app's pid nor the "dika" package
      *   match ever sees the BYD service's rejection;
-     * - an audio failure is reported by the framework's audio stack, not by us.
+     * - an audio failure is reported by the framework's audio stack, not by us;
+     * - the native TTS and spotter log under their own tags (`sherpa-onnx`, `WakeWord`), so a buffer
+     *   that outlived the dead pid's own lines still keeps the model's last words by tag.
      */
     internal fun isDomainLine(line: String): Boolean =
         DOMAIN_TAGS.any { tag -> line.contains(tag, ignoreCase = true) }

@@ -24,6 +24,12 @@ enum class CapturePhase {
      *  command exists only in logcat -- `vehicle_write_log` keeps the outcome, not the reason. */
     VEHICLE_WRITE,
 
+    /** Around the keyword spotter's native constructor: the only place the wake model is loaded, and
+     *  the one native call in the app that ends the process with no Java stack and no tombstone
+     *  (2026-12, six owners: `W/sherpa-onnx`, then `has died: fore TOP`). Kept as its own narrow
+     *  window so the snapshot captured before the build names that domain in the next report. */
+    SPOTTER,
+
     /** The opening stretch of a process, where the wake loop, the ADB helper and the profile
      *  resolution either come up or do not. */
     BOOT,
@@ -45,16 +51,18 @@ object CaptureWindow {
     data class Windows(
         val speechMs: Long = 12_000L,
         val writeMs: Long = 6_000L,
+        val spotterMs: Long = 30_000L,
         val bootMs: Long = 90_000L,
     )
 
-    /** Domains worth a narrow raw-logcat window once the ring reader lands: the two where
-     *  TraceJournal structurally cannot see the cause. Charging stays out until the attribution
-     *  counters say otherwise. */
-    private val ARMED = setOf(CapturePhase.SPEECH, CapturePhase.VEHICLE_WRITE)
+    /** Domains where TraceJournal structurally cannot see the cause: speech (native TTS exit), writes
+     *  (the BYD service's refusal) and the spotter build (native keyword-spotter load). Charging and
+     *  boot stay out until the attribution counters say otherwise. */
+    private val ARMED = setOf(CapturePhase.SPEECH, CapturePhase.VEHICLE_WRITE, CapturePhase.SPOTTER)
 
     @Volatile private var speechActiveUntil = 0L
     @Volatile private var writeActiveUntil = 0L
+    @Volatile private var spotterActiveUntil = 0L
 
     /**
      * True between an utterance's start and its finish. The deadline alone would be wrong: a
@@ -86,6 +94,13 @@ object CaptureWindow {
         writeActiveUntil = nowMs + WINDOWS.writeMs
     }
 
+    /** Called just before the keyword spotter's native constructor: opens the spotter window. A build
+     *  that returns normally reuses or drops the window; one that kills the process leaves its
+     *  pre-build snapshot and phase behind. */
+    fun noteSpotterBuild(nowMs: Long) {
+        spotterActiveUntil = nowMs + WINDOWS.spotterMs
+    }
+
     internal val WINDOWS = Windows()
 
     /**
@@ -95,6 +110,7 @@ object CaptureWindow {
     internal fun phaseAt(now: Long, windows: Windows = WINDOWS): CapturePhase = when {
         speechInFlight || now <= speechActiveUntil -> CapturePhase.SPEECH
         now <= writeActiveUntil -> CapturePhase.VEHICLE_WRITE
+        now <= spotterActiveUntil -> CapturePhase.SPOTTER
         processStartAt > 0L && now - processStartAt <= windows.bootMs -> CapturePhase.BOOT
         else -> CapturePhase.IDLE
     }
@@ -110,6 +126,7 @@ object CaptureWindow {
     internal fun reset() {
         speechActiveUntil = 0L
         writeActiveUntil = 0L
+        spotterActiveUntil = 0L
         speechInFlight = false
         processStartAt = 0L
     }

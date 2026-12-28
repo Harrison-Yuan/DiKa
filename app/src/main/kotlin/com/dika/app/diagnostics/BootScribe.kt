@@ -62,7 +62,17 @@ object BootScribe {
     internal const val KEY_SPEECH_CHARS = "speech_inflight_chars"
     internal const val KEY_SPEECH_VOICE = "speech_inflight_voice"
     internal const val KEY_SPEECH_AT = "speech_inflight_at"
+    /** The keyword-spotter model route stamped just before the native constructor: `file` (staged
+     *  copies) or `asset` (AssetManager), plus what staging left on disk. Consumed by the next boot's
+     *  report so a native death names the route it died on. */
+    internal const val KEY_SPOTTER_MODE = "spotter_mode"
+    internal const val KEY_SPOTTER_STAGED = "spotter_staged"
     internal const val KEY_REPORT_NAME = "dika_boot.txt"
+
+    /** The stage the previous process last stamped, as [onAppStart] read it. Kept for the wake
+     *  snapshot and diagnostic dump, which are composed in this process rather than the boot report. */
+    @Volatile internal var lastPrevStage: String = "-"
+        private set
 
     /** Single source for persisted lifecycle stages — a typo here would silently change verdicts. */
     object Stage {
@@ -78,6 +88,7 @@ object BootScribe {
         const val COEXIST = "coexist"
         const val TAKEOVER = "takeover"
         const val SPOTTER = "spotter"
+        const val SPOTTER_BUILD = "spotter_build"
         const val FRAME1 = "frame1"
         const val STOP_PREFIX = "stop:"
     }
@@ -91,6 +102,7 @@ object BootScribe {
      */
     internal val VOICE_STAGES = setOf(
         Stage.ASR_WARM, Stage.TTS_WARM, Stage.COEXIST, Stage.TAKEOVER, Stage.SPOTTER,
+        Stage.SPOTTER_BUILD,
     )
 
     /** The service heartbeats its monotonic clock this often; the next start measures the last
@@ -285,6 +297,10 @@ object BootScribe {
         val cleanStop = p.getBoolean(KEY_CLEAN_STOP, false)
         val prior = priorDeath(context, p, sameBuild)
         val speech = inflightSpeech(p, nowWall)
+        val spotter = p.getString(KEY_SPOTTER_MODE, null)?.let { mode ->
+            "mode=$mode staged=${p.getString(KEY_SPOTTER_STAGED, "-")}"
+        }
+        lastPrevStage = prevStage.ifEmpty { "-" }
         val strike = prior.strike
         // The process this start's report has to explain: its id is the only thing that picks its own
         // logcat lines out of a buffer the new process fills with start-up noise within a second, and our
@@ -316,8 +332,12 @@ object BootScribe {
             // Consume the stamp here (not in the report thread) so the next boot cannot read it again.
             edit.remove(KEY_SPEECH_CHARS).remove(KEY_SPEECH_VOICE).remove(KEY_SPEECH_AT)
         }
+        if (spotter != null) {
+            // Same consumption rule as the speech stamp: one boot's spotter route explains that boot.
+            edit.remove(KEY_SPOTTER_MODE).remove(KEY_SPOTTER_STAGED)
+        }
         edit.commit()
-        Thread({ report(context, prevStage, cleanStop, speech, prevPid, prior.fresh) }, "boot-scribe")
+        Thread({ report(context, prevStage, cleanStop, speech, prevPid, prior.fresh, spotter) }, "boot-scribe")
             .also { it.isDaemon = true }.start()
     }
 
@@ -354,6 +374,8 @@ object BootScribe {
                 .putBoolean(KEY_ABNORMAL_BOOT, false)
                 .putBoolean(KEY_CLEAN_STOP, false)
                 .putString(KEY_VOICE_STAGE, Stage.INSTALLED)
+                .remove(KEY_SPOTTER_MODE)
+                .remove(KEY_SPOTTER_STAGED)
                 .commit()
         }
     }
@@ -380,6 +402,20 @@ object BootScribe {
      *  and the report then reads as if the pipeline never got that far (554, 2026-12-22). */
     fun noteStage(context: Context, stage: String) {
         runCatching { prefs(context).edit().putString(KEY_VOICE_STAGE, stage).commit() }
+    }
+
+    /**
+     * The keyword spotter is about to be built: record how it will be fed and what staging left on
+     * disk, so a process that ends inside the native constructor still leaves that route behind for
+     * the next boot's report.
+     */
+    fun noteSpotterBuild(context: Context, mode: String, staged: String) {
+        runCatching {
+            prefs(context).edit()
+                .putString(KEY_SPOTTER_MODE, mode)
+                .putString(KEY_SPOTTER_STAGED, staged)
+                .commit()
+        }
     }
 
     /**
@@ -580,6 +616,7 @@ object BootScribe {
         speech: String? = null, // read/consumed by onAppStart so the strike decision sees it too
         prevPid: Int = 0, // the process the logcat tail below has to explain
         freshCrash: Boolean = false, // this boot's own uncaught exception, not an old CrashLog entry
+        spotter: String? = null, // the previous process's spotter build route, consumed by onAppStart
     ) {
         try {
             val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
@@ -617,6 +654,7 @@ object BootScribe {
                 // anomalies did in. The second half is what turns the armed-window choice in
                 // CaptureWindow from a judgement call into a measured one.
                 appendLine(CaptureWindow.describe(CaptureWindow.phaseAt(System.currentTimeMillis())))
+                spotter?.let { appendLine("spotter_build: $it") }
                 appendLine(FaultAttribution.summary())
                 appendLine(dirLine(File(context.filesDir, "asr")))
                 append(evidence(context, crash, speech, prevPid, snapshot))
