@@ -715,11 +715,37 @@ async function handleLogGet(req, res, id, wantsMeta) {
       // Fall back to the id-based name.
     }
   }
-  await streamFile(req, res, path.join(DATA_DIR, `${id}.log`), {
+  const filePath = path.join(DATA_DIR, `${id}.log`);
+  let raw;
+  try {
+    raw = await fs.readFile(filePath);
+  } catch {
+    sendJson(res, 404, { ok: false, error: "not_found" });
+    return;
+  }
+  // Uploads arrive gzip-compressed (Content-Encoding: gzip). The upload path gunzips before
+  // storing, but slices stored before that path was deployed stayed gzipped on disk and were
+  // served as binary text, so the page showed mojibake. Decompress stored gzip on read too.
+  if (raw.length >= 2 && raw[0] === 0x1f && raw[1] === 0x8b) {
+    try {
+      raw = gunzipSync(raw, { maxOutputLength: MAX_LOG_BYTES });
+    } catch {
+      // Not valid gzip after all: serve the stored bytes as before.
+    }
+  }
+  res.writeHead(200, {
     "Content-Type": "text/plain; charset=utf-8",
+    "Content-Length": raw.length,
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
     "Content-Disposition": `inline; filename="${originalName.replace(/"/g, "_")}"`,
     ...CORS_HEADERS,
   });
+  if (req.method === "HEAD") {
+    res.end();
+    return;
+  }
+  res.end(raw);
 }
 
 const STATIC_TYPES = {
