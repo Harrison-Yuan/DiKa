@@ -10,6 +10,14 @@ DiKa 的所有重要变更都记录在这里。
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-28
+
+### 新增
+- 唤醒词 spotter 构建可观测性：新增独立的 spotter 构建故障域（30 秒窄窗）与构建前 `logcat` 快照；构建前写入 `spotter_build` 阶段、模型加载方式（`file` / `asset`）与暂存大小，并在唤醒快照 / 诊断转储中补齐守卫计数、`staged`、`prev_stage`。下一份车主开机报告将直接显示 `prev_stage=spotter_build` 与 `spotter_build: mode=...`，用于区分原生加载崩溃与 staging 退回 asset。同时把 `sherpa-onnx`、`WakeWord` 加入 logcat 故障域标签。
+
+### 变更
+- 回复语音默认音色由 Microsoft Edge 在线音色改为本地离线中文音色（AISHELL-3 编号 1，`aishell3-1`）。Edge、MiniMax 与车机系统语音仍可在语音页选择。
+
 ## [1.5.0] - 2026-12-24
 
 ### 修复

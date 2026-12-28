@@ -8,6 +8,14 @@ Full releases with APK builds: <https://github.com/Harrison-Yuan/DiKa/releases>.
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-28
+
+### Added
+- Wake spotter build observability: a dedicated 30-second spotter-build fault domain and a pre-build `logcat` snapshot; the previous process now stamps the `spotter_build` stage, the model route (`file` / `asset`) and the staged size, and the wake snapshot / diagnostic dump include the wake guard counters, `staged` and `prev_stage`. The next owner boot report will show `prev_stage=spotter_build` and `spotter_build: mode=...`, telling a native model-load crash apart from staging falling back to asset. `sherpa-onnx` and `WakeWord` are also added to the logcat fault-domain tags.
+
+### Changed
+- The default reply voice moved from the Microsoft Edge online voice to the local offline Chinese voice (AISHELL-3 number 1, `aishell3-1`). Edge, MiniMax and the head-unit system voice remain selectable on the voice page.
+
 ## [1.5.0] - 2026-12-24
 
 ### Fixed
@@ -557,7 +565,8 @@ From this version DiKa ships under its own brand: the version number restarts at
 - Maneuver arrow on HUD and cluster: clears properly after passing a turn and no longer disappears while stopped when the navigator is quiet (#294, #301).
 - Floating widget on cars where the cluster and projection displays run as separate apps (Leopard 8, DiLink 5.1): their background windows are no longer treated as foreground app switches on the center screen (#303).
 
-[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/Harrison-Yuan/DiKa/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/Harrison-Yuan/DiKa/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/Harrison-Yuan/DiKa/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Harrison-Yuan/DiKa/compare/v1.2.3...v1.3.0
