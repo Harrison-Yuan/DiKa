@@ -27,7 +27,7 @@ class VoiceContractsTest {
         assertEquals(VoiceGender.FEMALE, config.gender)
         assertTrue(config.ttsEnabled)
         assertTrue(config.voiceEnabled)
-        assertEquals("edge", config.onlineVoiceSource)
+        assertEquals("offline", config.onlineVoiceSource)
     }
 
     @Test(expected = IllegalArgumentException::class)

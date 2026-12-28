@@ -32,7 +32,7 @@ autoservice (命令写入)         ←  AutomationEngine   ←  Rules (Room DB)
 | 天气（智能体） | Open-Meteo（api.open-meteo.com、geocoding-api.open-meteo.com） | GPS 坐标或地点名称（地理编码） | 智能体调用了该工具时 |
 | 充电站（智能体） | Overpass（overpass.openstreetmap.fr、overpass-api.de） | GPS 坐标 | 智能体调用了该工具时 |
 | 「我在哪」（智能体） | Overpass；如果它没有响应，则用 Nominatim（nominatim.openstreetmap.org） | GPS 坐标 | 智能体调用了该工具时 |
-| 在线语音合成 | Microsoft Edge 朗读服务（speech.platform.bing.com）；或 MiniMax（api.minimax.cn，选了 MiniMax 时） | 要朗读的回答文本 | 选用 Edge（默认，免密钥）或 MiniMax（需自己的密钥）时；选择「系统语音」或离线音色时不联网 |
+| 在线语音合成 | Microsoft Edge 朗读服务（speech.platform.bing.com）；或 MiniMax（api.minimax.cn，选了 MiniMax 时） | 要朗读的回答文本 | 选用 Edge（免密钥）或 MiniMax（需自己的密钥）时；默认的离线音色与「系统语音」不联网 |
 | 语音模型 / 语音包下载 | 项目镜像 `img.cosvast.com/models/`、ModelScope、gh-proxy / ghproxy 代理，最后回落到 github.com | 要下载的文件名和大小（HTTP 请求），不含个人信息 | 首次需要识别模型、下载离线中文音色，或升级 SenseVoice 时 |
 | 地点地图 | 高德（Amap，webrd01–04.is.autonavi.com）瓦片服务器 | 当前可见地图区域的坐标 | 打开地点编辑器时 |
 | 更新检查 | GitHub API（Harrison-Yuan/DiKa 的 releases/latest） | 不发送任何关于你和车辆的内容：只请求发布列表，版本在设备上比较。更新文件只有在点击「下载并安装」按钮后才会从 GitHub 下载 | 打开应用时检查，最多每 10 分钟一次；可以用设置 → 帮助与关于里的「检查更新」开关关闭 |

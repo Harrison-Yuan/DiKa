@@ -28,12 +28,11 @@ object VoiceSettingsKeys {
 
     const val DEFAULT_LANGUAGE = "zh"
     /**
-     * 首装/从未改过时的语音源：微软 Edge 在线语音（= 常量 `OnlineVoiceCatalog.EDGE`，voice-tts 模块，
-     * voice-core 不能反向依赖，所以这里只能是字面量）。选它而不是「离线」：离线中文模型只有 8 kHz，
-     * 而 Edge 是 24 kHz 且不需要任何密钥或付费账号；断网/超时由 TtsRouter 逐条回落离线音色，
-     * 所以语音页仍然会把那 30 MB 的离线音色作为兜底提示下载。
+     * 首装/从未改过时的语音源：本地离线音色（= 常量 `TtsRouter.OFFLINE`，voice-tts 模块，voice-core
+     * 不能反向依赖，所以这里只能是字面量），默认音色随语言落到 AISHELL-3 编号 1（aishell3-1）。
+     * 微软 Edge / MiniMax / 系统语音仍可在语音页按需选择，但不再作为默认在线源。
      */
-    const val DEFAULT_TTS_SOURCE = "edge"
+    const val DEFAULT_TTS_SOURCE = "offline"
     const val LEGACY_TTS_SOURCE = "openai"
     /** Online voice sources that went with OpenRouter and must be rewritten on read. */
     const val LEGACY_GEMINI_TTS_SOURCE = "gemini"

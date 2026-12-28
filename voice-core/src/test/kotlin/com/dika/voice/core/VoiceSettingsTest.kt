@@ -46,8 +46,8 @@ class VoiceSettingsTest {
         assertNull(config.personaId)
         assertEquals(VoiceGender.MALE, config.gender)
         assertNull(config.offlineVoiceId)
-        // 首装默认是微软 Edge（不需要密钥的 24 kHz 在线音色），不是 8 kHz 的离线音色。
-        assertEquals("edge", config.onlineVoiceSource)
+        // 首装默认是本地的离线音色（默认音色随语言落到 AISHELL-3 编号 1）。
+        assertEquals("offline", config.onlineVoiceSource)
         assertEquals(1.0f, config.speechRate)
         assertEquals(50, config.liveliness)
         assertEquals(0, config.voiceKeycode)
@@ -66,8 +66,8 @@ class VoiceSettingsTest {
 
             val config = settings.read()
 
-            assertEquals(legacy, "edge", config.onlineVoiceSource)
-            assertEquals(legacy, "edge", store.getString(VoiceSettingsKeys.TTS_SOURCE, null))
+            assertEquals(legacy, "offline", config.onlineVoiceSource)
+            assertEquals(legacy, "offline", store.getString(VoiceSettingsKeys.TTS_SOURCE, null))
         }
     }
 
