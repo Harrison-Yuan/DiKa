@@ -205,21 +205,30 @@ class WakeWordDetector @Suppress("LongParameterList") constructor( // tuning sea
 
     private fun config() = KeywordSpotterConfig(
         featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = FEATURE_DIM),
-        modelConfig = OnlineModelConfig(
-            transducer = OnlineTransducerModelConfig(
-                encoder = model(KwsAssets.ENCODER),
-                decoder = model(KwsAssets.DECODER),
-                joiner = model(KwsAssets.JOINER),
-            ),
-            tokens = model(KwsAssets.TOKENS),
-            numThreads = NUM_THREADS,
-            provider = "cpu",
-            modelType = "zipformer",
-        ),
+        modelConfig = onlineModelConfig(),
         keywordsFile = keywordsPath,
         keywordsScore = bonusScore,
         keywordsThreshold = threshold,
         numTrailingBlanks = TRAILING_BLANKS,
+    )
+
+    /**
+     * The transducer config for the shipped KWS model. [OnlineModelConfig.modelType] is deliberately
+     * left empty (the default): the 2025-12-20 archive records its own `model_type=zipformer2`
+     * metadata and upstream's kws invocation for this model prints `model_type=""`. Hard-coding
+     * `zipformer` selects sherpa-onnx's v1 loader, which looks for `attention_dims` in the metadata,
+     * logs `'attention_dims' does not exist in the metadata` and ends the process inside the native
+     * constructor (2026-12 field, all eight owner cars). Do not pin a model type here.
+     */
+    internal fun onlineModelConfig() = OnlineModelConfig(
+        transducer = OnlineTransducerModelConfig(
+            encoder = model(KwsAssets.ENCODER),
+            decoder = model(KwsAssets.DECODER),
+            joiner = model(KwsAssets.JOINER),
+        ),
+        tokens = model(KwsAssets.TOKENS),
+        numThreads = NUM_THREADS,
+        provider = "cpu",
     )
 
     /** Asset paths in the asset route, absolute paths once the files are staged; the spotter reads the

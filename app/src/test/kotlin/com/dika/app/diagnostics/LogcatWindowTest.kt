@@ -111,4 +111,14 @@ class LogcatWindowTest {
         assertFalse(LogcatWindow.isDomainLine("I/ResourcesManager( 1582): load overlay"))
         assertTrue(LogcatWindow.isDomainLine("W/AudioFlinger(  700): bad frame count"))
     }
+
+    /** A full ring dump held the spotter build for 14-20 s on the 2026-12 fleet; a bounded capture asks
+     *  logcat for its tail only, while the boot report keeps the complete dump. */
+    @Test fun `a bounded capture asks logcat for its tail only`() {
+        assertEquals(listOf("logcat", "-d", "-v", "time"), LogcatWindow.logcatCommand(tailLines = 0))
+        assertEquals(
+            listOf("logcat", "-d", "-v", "time", "-t", "400"),
+            LogcatWindow.logcatCommand(tailLines = 400),
+        )
+    }
 }

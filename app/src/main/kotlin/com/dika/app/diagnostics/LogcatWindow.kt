@@ -1,6 +1,7 @@
 package com.dika.app.diagnostics
 
 import android.content.Context
+import java.util.concurrent.TimeUnit
 
 /**
  * Reading the system logcat buffer, and deciding which few KB of it a report is worth.
@@ -14,6 +15,7 @@ import android.content.Context
  * read, never of how much is asked for. [lines] therefore keeps three separate slices rather than one
  * filtered tail: a union tail of a busy head unit is filled by whatever wrote last.
  */
+@Suppress("TooManyFunctions") // the excerpt pipeline (command, timeout guard, line stream) stays together
 object LogcatWindow {
 
     /** The boot report's logcat window: how many of our own lines and how many native/fatal ones it keeps. */
@@ -64,14 +66,21 @@ object LogcatWindow {
 
     /** The buffer, filtered to [appKeep] own-process, [fatalKeep] native and [domainKeep] domain lines.
      *  Null when the READ_LOGS grant has not landed yet (the first boot after install) or the buffer
-     *  cannot be read at all. */
-    @Suppress("TooGenericExceptionCaught", "SwallowedException") // best-effort excerpt
+     *  cannot be read at all.
+     *
+     *  [tailLines] > 0 asks logcat for only its last lines, and [timeoutMs] > 0 caps the whole read:
+     *  a full ring dump took 14-20 s on the DiLink 3 head units that hit the spotter build (2026-12),
+     *  and the capture must not hold the caller for that long. A killed read keeps the lines already
+     *  received, so a partial slice still beats none. */
+    @Suppress("TooGenericExceptionCaught", "SwallowedException", "LongParameterList") // best-effort excerpt
     internal fun excerpt(
         context: Context,
         prevPid: Int,
         appKeep: Int,
         fatalKeep: Int,
         domainKeep: Int,
+        tailLines: Int = 0,
+        timeoutMs: Long = 0L,
     ): String? = try {
         if (androidx.core.content.ContextCompat.checkSelfPermission(
                 context, android.Manifest.permission.READ_LOGS
@@ -79,15 +88,60 @@ object LogcatWindow {
         ) {
             null
         } else {
-            val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time"))
-            proc.inputStream.bufferedReader().use { reader ->
-                val wanted = lines(reader.lineSequence(), prevPid, appKeep, fatalKeep, domainKeep)
-                    .joinToString("\n") { it.take(220) }
-                wanted.takeIf { it.isNotBlank() }?.take(MAX_CHARS)
-            }
+            readLogcat(prevPid, appKeep, fatalKeep, domainKeep, tailLines, timeoutMs)
         }
     } catch (e: Exception) {
         null
+    }
+
+    @Suppress("LongParameterList") // mirrors excerpt's filter inputs
+    private fun readLogcat(
+        prevPid: Int,
+        appKeep: Int,
+        fatalKeep: Int,
+        domainKeep: Int,
+        tailLines: Int,
+        timeoutMs: Long,
+    ): String? {
+        val proc = ProcessBuilder(logcatCommand(tailLines))
+            .redirectErrorStream(true)
+            .start()
+        if (timeoutMs > 0L) killAfter(proc, timeoutMs)
+        return try {
+            val wanted = proc.inputStream.bufferedReader().use { reader ->
+                lines(streamLines(reader), prevPid, appKeep, fatalKeep, domainKeep)
+                    .joinToString("\n") { it.take(220) }
+            }
+            wanted.takeIf { it.isNotBlank() }?.take(MAX_CHARS)
+        } finally {
+            runCatching { proc.destroy() }
+        }
+    }
+
+    /** Kills [proc] if it outlives [timeoutMs]; the reader then sees EOF/error and keeps what it got. */
+    private fun killAfter(proc: Process, timeoutMs: Long) {
+        Thread({
+            try {
+                if (!proc.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) proc.destroy()
+            } catch (_: Exception) {
+                // The process already ended; nothing worth killing.
+            }
+        }, "logcat-window-timeout").apply { isDaemon = true }.start()
+    }
+
+    private fun streamLines(reader: java.io.BufferedReader): Sequence<String> =
+        generateSequence { runCatching { reader.readLine() }.getOrNull() }
+
+    /** The logcat invocation [excerpt] runs; [tailLines] > 0 limits its output to the last lines. */
+    internal fun logcatCommand(tailLines: Int): List<String> = buildList {
+        add("logcat")
+        add("-d")
+        add("-v")
+        add("time")
+        if (tailLines > 0) {
+            add("-t")
+            add(tailLines.toString())
+        }
     }
 
     /** The lines a report keeps, in buffer order: every native/fatal line first, then the last

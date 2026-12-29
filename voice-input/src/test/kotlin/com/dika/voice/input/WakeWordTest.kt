@@ -14,6 +14,20 @@ class WakeWordTest {
 
     private val cooldown = WakeWordDetector.DEFAULT_COOLDOWN_MS
 
+    /** The shipped model's metadata says `model_type=zipformer2`; forcing the v1 `zipformer` loader made
+     *  sherpa-onnx abort the process in the native constructor (2026-12, every owner car). Leaving the
+     *  type empty lets sherpa read it from the model, which is what upstream's kws invocation does. */
+    @Test fun `the spotter leaves the model type to the model metadata`() {
+        val det = WakeWordDetector(
+            assets = null,
+            stagedDir = null,
+            keywordsPath = "keywords.txt",
+            word = WakeWords.DEFAULT,
+        )
+
+        assertEquals("", det.onlineModelConfig().modelType)
+    }
+
     @Test fun `a phrase line is the spelled tokens, the tuning and the label`() {
         assertEquals(
             listOf("h āi d í k ǎ :2.0 #0.35 @嗨迪卡"),

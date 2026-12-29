@@ -30,6 +30,14 @@ object FaultSnapshot {
     /** A captured slice is pasted into a report of a few KB; 6 KB of logcat is already a long read. */
     private const val MAX_CHARS = 6_000
 
+    /** The raw lines the capture asks logcat for: the anomaly lines are at the tail, and a full ring
+     *  dump took 14-20 s on the DiLink 3 head units in the 2026-12 spotter-build fleet. */
+    internal const val CAPTURE_TAIL_LINES = 400
+
+    /** Hard cap on the capture so it cannot hold the call site (the wake spotter build, a vehicle
+     *  write) for seconds. A slice that misses the deadline is skipped; a partial read is still used. */
+    internal const val CAPTURE_TIMEOUT_MS = 800L
+
     /** Shortest distance between two captures. The write path is called on every beat, so without this a
      *  bus that refuses one command would spawn a `logcat` process per refusal. */
     internal const val CAPTURE_COOLDOWN_MS = 20L * 60 * 1000
@@ -65,8 +73,10 @@ object FaultSnapshot {
             val phase = CaptureWindow.phaseAt(now)
             // Almost all own-process and fatal lines would just repeat what the boot report collects
             // anyway; the point of this one is the domain lines nothing else does.
-            val excerpt = LogcatWindow.excerpt(context, prevPid = 0, appKeep = 10, fatalKeep = 8, domainKeep = 40)
-                ?.take(MAX_CHARS) ?: return
+            val excerpt = LogcatWindow.excerpt(
+                context, prevPid = 0, appKeep = 10, fatalKeep = 8, domainKeep = 40,
+                tailLines = CAPTURE_TAIL_LINES, timeoutMs = CAPTURE_TIMEOUT_MS,
+            )?.take(MAX_CHARS) ?: return
             if (excerpt.isBlank()) return
             val at = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
                 .format(java.util.Date(now))
