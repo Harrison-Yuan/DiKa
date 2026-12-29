@@ -8,6 +8,12 @@ Full releases with APK builds: <https://github.com/Harrison-Yuan/DiKa/releases>.
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-29
+
+### Fixed
+- Fixed the process crash after enabling the wake word and the permanent wake disable after two crashes: the spotter config hard-coded `modelType = "zipformer"` while the bundled KWS model is `zipformer2`, so sherpa-onnx took the v1 loader and ended the process inside the native constructor because `attention_dims` metadata is absent (proven by the 1.5.1 owner logs: `prev_stage=spotter_build`, `mode=file`, all 4 files staged). The model type is no longer forced; sherpa-onnx reads it from the model's own metadata.
+- Fixed the stall in fault-domain logcat capture: the snapshot used to dump the whole log buffer synchronously, taking 14–20 seconds on DiLink head units and blocking the spotter build and vehicle-write paths. It now reads only the last 400 lines with an 800 ms cap, keeping whatever was read on timeout; the boot report keeps its full window.
+
 ## [1.5.1] - 2026-12-28
 
 ### Added
@@ -565,7 +571,8 @@ From this version DiKa ships under its own brand: the version number restarts at
 - Maneuver arrow on HUD and cluster: clears properly after passing a turn and no longer disappears while stopped when the navigator is quiet (#294, #301).
 - Floating widget on cars where the cluster and projection displays run as separate apps (Leopard 8, DiLink 5.1): their background windows are no longer treated as foreground app switches on the center screen (#303).
 
-[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.5.2...HEAD
+[1.5.2]: https://github.com/Harrison-Yuan/DiKa/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/Harrison-Yuan/DiKa/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/Harrison-Yuan/DiKa/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/Harrison-Yuan/DiKa/compare/v1.3.0...v1.4.0

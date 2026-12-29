@@ -10,6 +10,12 @@ DiKa 的所有重要变更都记录在这里。
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-29
+
+### 修复
+- 修复开启唤醒词后进程崩溃、两次后唤醒词被永久禁用：唤醒 spotter 的配置把模型类型写死成 `zipformer`，而随包的 KWS 模型是 `zipformer2`，sherpa-onnx 因此走了旧版 v1 加载器，在 native 构造阶段因 `attention_dims` 元数据缺失直接结束进程（1.5.1 车主日志已实证 `prev_stage=spotter_build`、`mode=file`、4/4 文件完整）。现在不在客户端指定模型类型，由 sherpa-onnx 从模型自带 metadata 读取。
+- 修复故障域 logcat 快照卡顿：快照此前同步 dump 整个日志缓冲，在 DiLink 车机上耗时 14–20 秒，阻塞 spotter 构建与车辆写路径。现在只读取末尾 400 行并加 800ms 超时，超时立即中断且保留已读到的行；开机报告仍使用完整窗口。
+
 ## [1.5.1] - 2026-12-28
 
 ### 新增
