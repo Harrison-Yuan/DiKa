@@ -8,6 +8,15 @@ Full releases with APK builds: <https://github.com/Harrison-Yuan/DiKa/releases>.
 
 ## [Unreleased]
 
+## [1.5.4] - 2027-01-01
+
+### Added
+- First-use DeepSeek guidance: when no key is configured, the assistant home shows a dismissible card explaining that offline commands (windows, climate, seats, volume and more) already work, and that connecting DeepSeek unlocks free-form questions, route planning, charger search and weather. "Connect DeepSeek" opens the connection page with the key panel already expanded (QR code or in-car input); "Not now" dismisses it for good.
+
+### Changed
+- The unconfigured status labels changed from "Works offline" / "Offline" to "Offline commands only" / "Offline only", and the missing-key prompt now points to Assistant → Connection in all 12 prompt languages.
+- README gained an "接入 DeepSeek" section covering account sign-up, the API key, sending it from a phone by QR code and verification.
+
 ## [1.5.3] - 2027-01-01
 
 ### Fixed
@@ -576,7 +585,8 @@ From this version DiKa ships under its own brand: the version number restarts at
 - Maneuver arrow on HUD and cluster: clears properly after passing a turn and no longer disappears while stopped when the navigator is quiet (#294, #301).
 - Floating widget on cars where the cluster and projection displays run as separate apps (Leopard 8, DiLink 5.1): their background windows are no longer treated as foreground app switches on the center screen (#303).
 
-[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.5.3...HEAD
+[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.5.4...HEAD
+[1.5.4]: https://github.com/Harrison-Yuan/DiKa/compare/v1.5.3...v1.5.4
 [1.5.3]: https://github.com/Harrison-Yuan/DiKa/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/Harrison-Yuan/DiKa/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/Harrison-Yuan/DiKa/compare/v1.5.0...v1.5.1
