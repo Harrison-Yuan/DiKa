@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -191,48 +192,54 @@ fun KeyEntryPanel(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedTextField(
-                        value = keyInput,
-                        onValueChange = { keyInput = it },
-                        placeholder = {
-                            Text(
-                                text = if (maskedSaved.isNotEmpty()) maskedSaved
-                                else stringResource(placeholderRes),
-                                color = if (maskedSaved.isNotEmpty()) colors.textSecondary else colors.textMuted,
-                                maxLines = 1,
-                            )
-                        },
-                        singleLine = true,
-                        visualTransformation = if (isPlainUrlSlot || keyRevealed) {
-                            VisualTransformation.None
-                        } else {
-                            PasswordVisualTransformation()
-                        },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = if (isPlainUrlSlot) KeyboardType.Uri else KeyboardType.Password,
-                        ),
-                        trailingIcon = if (!isPlainUrlSlot && keyInput.isNotEmpty()) {
-                            {
-                                IconButton(
-                                    onClick = { keyRevealed = !keyRevealed },
-                                    modifier = Modifier.size(48.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = if (keyRevealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                        contentDescription = stringResource(
-                                            if (keyRevealed) R.string.settings_secret_hide
-                                            else R.string.settings_secret_show,
-                                        ),
-                                        tint = colors.textSecondary,
-                                        modifier = Modifier.size(24.dp),
-                                    )
+                    // Workaround for the Compose accessibility bug where toggling the password
+                    // semantics on a live node reuses a sealed AccessibilityEvent and throws
+                    // IllegalStateException. Recreating the field gives the new transformation
+                    // (slot change or reveal toggle) a fresh semantics node.
+                    key(slot, keyRevealed) {
+                        OutlinedTextField(
+                            value = keyInput,
+                            onValueChange = { keyInput = it },
+                            placeholder = {
+                                Text(
+                                    text = if (maskedSaved.isNotEmpty()) maskedSaved
+                                    else stringResource(placeholderRes),
+                                    color = if (maskedSaved.isNotEmpty()) colors.textSecondary else colors.textMuted,
+                                    maxLines = 1,
+                                )
+                            },
+                            singleLine = true,
+                            visualTransformation = if (isPlainUrlSlot || keyRevealed) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = if (isPlainUrlSlot) KeyboardType.Uri else KeyboardType.Password,
+                            ),
+                            trailingIcon = if (!isPlainUrlSlot && keyInput.isNotEmpty()) {
+                                {
+                                    IconButton(
+                                        onClick = { keyRevealed = !keyRevealed },
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (keyRevealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                            contentDescription = stringResource(
+                                                if (keyRevealed) R.string.settings_secret_hide
+                                                else R.string.settings_secret_show,
+                                            ),
+                                            tint = colors.textSecondary,
+                                            modifier = Modifier.size(24.dp),
+                                        )
+                                    }
                                 }
-                            }
-                        } else null,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = keyFieldColors(),
-                        modifier = Modifier.weight(1f).heightIn(min = 52.dp),
-                    )
+                            } else null,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = keyFieldColors(),
+                            modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                        )
+                    }
 
                     SetupSecondaryButton(
                         text = stringResource(R.string.setup_key_paste),

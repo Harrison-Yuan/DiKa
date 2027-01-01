@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -838,37 +839,42 @@ internal fun SettingsTextField(
 ) {
     val colors = BydTheme.colors
     var revealed by remember { mutableStateOf(false) }
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        singleLine = singleLine,
-        minLines = if (singleLine) 1 else 2,
-        visualTransformation = if (secret && !revealed) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        trailingIcon = if (secret) {
-            {
-                IconButton(onClick = { revealed = !revealed }) {
-                    Icon(
-                        imageVector = if (revealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                        contentDescription = stringResource(
-                            if (revealed) R.string.settings_secret_hide else R.string.settings_secret_show,
-                        ),
-                        tint = colors.textSecondary,
-                    )
+    // Workaround for the Compose accessibility bug where toggling the password semantics on a
+    // live node reuses a sealed AccessibilityEvent and throws IllegalStateException.
+    // Recreating the field gives the new transformation a fresh semantics node.
+    key(secret, revealed) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(label) },
+            singleLine = singleLine,
+            minLines = if (singleLine) 1 else 2,
+            visualTransformation = if (secret && !revealed) PasswordVisualTransformation() else VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            trailingIcon = if (secret) {
+                {
+                    IconButton(onClick = { revealed = !revealed }) {
+                        Icon(
+                            imageVector = if (revealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                            contentDescription = stringResource(
+                                if (revealed) R.string.settings_secret_hide else R.string.settings_secret_show,
+                            ),
+                            tint = colors.textSecondary,
+                        )
+                    }
                 }
-            }
-        } else null,
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = colors.textPrimary,
-            unfocusedTextColor = colors.textPrimary,
-            focusedBorderColor = colors.brand,
-            unfocusedBorderColor = colors.cardBorder,
-            focusedLabelColor = colors.brand,
-            unfocusedLabelColor = colors.textSecondary,
-            cursorColor = colors.brand,
-        ),
-    )
+            } else null,
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = colors.textPrimary,
+                unfocusedTextColor = colors.textPrimary,
+                focusedBorderColor = colors.brand,
+                unfocusedBorderColor = colors.cardBorder,
+                focusedLabelColor = colors.brand,
+                unfocusedLabelColor = colors.textSecondary,
+                cursorColor = colors.brand,
+            ),
+        )
+    }
 }
