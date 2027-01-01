@@ -2118,9 +2118,13 @@
     <string name="settings_assistant_key_checked_date">Ключ проверен %1$s</string>
     <string name="settings_assistant_key_failed">Ключ не прошёл проверку</string>
     <string name="settings_assistant_key_unchecked">Ключ не проверен</string>
-    <string name="settings_assistant_works_offline">Работает без интернета</string>
+    <string name="settings_assistant_works_offline">Только офлайн-команды</string>
     <string name="settings_assistant_tile_change">Изменить ›</string>
-    <string name="settings_assistant_tile_offline">Без интернета</string>
+    <string name="settings_assistant_tile_offline">Только офлайн</string>
+    <string name="assistant_deepseek_intro_title">Офлайн-команды уже работают</string>
+    <string name="assistant_deepseek_intro_body">Окна, климат, сиденья, громкость и другие команды работают без ключа. Подключите DeepSeek, чтобы задавать любые вопросы, строить маршруты, искать зарядки и узнавать погоду.</string>
+    <string name="assistant_deepseek_intro_connect">Подключить DeepSeek</string>
+    <string name="assistant_deepseek_intro_later">Позже</string>
     <string name="settings_assistant_voice_offline_sub">без интернета</string>
     <string name="settings_assistant_voice_online_sub">с интернетом</string>
     <string name="settings_assistant_voice_off">Выключен</string>

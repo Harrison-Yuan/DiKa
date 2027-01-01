@@ -1,6 +1,9 @@
+@file:Suppress("TooManyFunctions") // the assistant console and its cards
+
 package com.dika.app.ui.settings
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -88,6 +91,21 @@ import com.dika.voice.core.VoiceGender
 
 private enum class AssistantPage { MAIN, LANGUAGE, CONNECTION, VOICE, BUTTON, NATIVE }
 
+private const val ASSISTANT_INTRO_PREFS = "assistant_setup"
+private const val KEY_DEEPSEEK_INTRO_DISMISSED = "deepseek_intro_dismissed"
+
+internal fun isDeepSeekIntroDismissed(context: Context): Boolean =
+    context.getSharedPreferences(ASSISTANT_INTRO_PREFS, Context.MODE_PRIVATE)
+        .getBoolean(KEY_DEEPSEEK_INTRO_DISMISSED, false)
+
+internal fun dismissDeepSeekIntro(context: Context) {
+    context.getSharedPreferences(ASSISTANT_INTRO_PREFS, Context.MODE_PRIVATE)
+        .edit().putBoolean(KEY_DEEPSEEK_INTRO_DISMISSED, true).apply()
+}
+
+internal fun shouldShowDeepSeekIntro(agentConnConfigured: Boolean, dismissed: Boolean): Boolean =
+    !agentConnConfigured && !dismissed
+
 private data class KeyPillSpec(
     val icon: ImageVector,
     val iconTint: Color,
@@ -113,8 +131,11 @@ internal fun VoiceSettingsContent(
     val context = LocalContext.current
     var page by rememberSaveable { mutableStateOf(AssistantPage.MAIN) }
     var advancedOpen by rememberSaveable { mutableStateOf(false) }
+    var deepSeekIntroDismissed by remember { mutableStateOf(isDeepSeekIntroDismissed(context)) }
+    var connectionKeyRequest by remember { mutableStateOf(false) }
 
     val openPage: (AssistantPage) -> Unit = { target ->
+        if (target != AssistantPage.CONNECTION) connectionKeyRequest = false
         if (page != target) {
             Trace.event(TraceArea.USER, "assistant_page", "page" to target.name)
             page = target
@@ -180,6 +201,22 @@ internal fun VoiceSettingsContent(
 
     when (page) {
         AssistantPage.MAIN -> {
+            if (shouldShowDeepSeekIntro(state.agentConnConfigured, deepSeekIntroDismissed)) {
+                DeepSeekIntroCard(
+                    onConnect = {
+                        Trace.event(TraceArea.USER, "assistant_deepseek_intro", "action" to "connect")
+                        dismissDeepSeekIntro(context)
+                        deepSeekIntroDismissed = true
+                        connectionKeyRequest = true
+                        openPage(AssistantPage.CONNECTION)
+                    },
+                    onLater = {
+                        Trace.event(TraceArea.USER, "assistant_deepseek_intro", "action" to "later")
+                        dismissDeepSeekIntro(context)
+                        deepSeekIntroDismissed = true
+                    },
+                )
+            }
             VoiceReadinessPanel(
                 readiness = readiness,
                 onFix = { item ->
@@ -232,7 +269,11 @@ internal fun VoiceSettingsContent(
         AssistantPage.CONNECTION -> AssistantConnectionPage(
             state = state,
             viewModel = viewModel,
-            onBack = { openPage(AssistantPage.MAIN) },
+            startWithKeyForm = connectionKeyRequest,
+            onBack = {
+                connectionKeyRequest = false
+                openPage(AssistantPage.MAIN)
+            },
         )
         AssistantPage.VOICE -> AssistantVoicePage(
             state = state,
@@ -249,6 +290,45 @@ internal fun VoiceSettingsContent(
             viewModel = viewModel,
             onBack = { openPage(AssistantPage.MAIN) },
         )
+    }
+}
+
+@Composable
+private fun DeepSeekIntroCard(onConnect: () -> Unit, onLater: () -> Unit) {
+    val colors = BydTheme.colors
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = colors.cardSurfaceElevated,
+        border = BorderStroke(1.5.dp, colors.brand.copy(alpha = 0.3f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.assistant_deepseek_intro_title),
+                color = colors.textPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = stringResource(R.string.assistant_deepseek_intro_body),
+                color = colors.textSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+            )
+            BydPrimaryButton(
+                text = stringResource(R.string.assistant_deepseek_intro_connect),
+                onClick = onConnect,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            BydSecondaryButton(
+                text = stringResource(R.string.assistant_deepseek_intro_later),
+                onClick = onLater,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 

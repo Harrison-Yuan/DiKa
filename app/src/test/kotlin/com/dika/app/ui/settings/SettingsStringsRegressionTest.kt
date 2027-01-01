@@ -65,6 +65,23 @@ class SettingsStringsRegressionTest {
         assertKeyPresentInAllLocales("gate_frunk_not_parked")
     }
 
+    @Test
+    fun `DeepSeek intro card strings exist in every locale`() {
+        listOf(
+            "assistant_deepseek_intro_title",
+            "assistant_deepseek_intro_body",
+            "assistant_deepseek_intro_connect",
+            "assistant_deepseek_intro_later",
+        ).forEach { key -> assertKeyPresentInAllLocales(key) }
+    }
+
+    @Test
+    fun `DeepSeek intro is shown only before a connection is configured and until dismissed`() {
+        assertTrue(shouldShowDeepSeekIntro(agentConnConfigured = false, dismissed = false))
+        assertFalse(shouldShowDeepSeekIntro(agentConnConfigured = true, dismissed = false))
+        assertFalse(shouldShowDeepSeekIntro(agentConnConfigured = false, dismissed = true))
+    }
+
     private companion object {
         // Interface languages are Chinese and English only; values/ keeps the Russian default.
         val LOCALE_DIRS = listOf(

@@ -2058,9 +2058,13 @@
     <string name="settings_assistant_key_checked_date">密钥已于 %1$s 验证</string>
     <string name="settings_assistant_key_failed">密钥验证未通过</string>
     <string name="settings_assistant_key_unchecked">密钥未验证</string>
-    <string name="settings_assistant_works_offline">离线运行</string>
+    <string name="settings_assistant_works_offline">仅离线指令</string>
     <string name="settings_assistant_tile_change">修改 ›</string>
-    <string name="settings_assistant_tile_offline">离线</string>
+    <string name="settings_assistant_tile_offline">仅离线</string>
+    <string name="assistant_deepseek_intro_title">离线指令已可用</string>
+    <string name="assistant_deepseek_intro_body">车窗、空调、座椅、音量等指令不用密钥就能用。接入 DeepSeek 后，还能自由问答、规划路线、查充电站和天气。</string>
+    <string name="assistant_deepseek_intro_connect">接入 DeepSeek</string>
+    <string name="assistant_deepseek_intro_later">稍后再说</string>
     <string name="settings_assistant_voice_offline_sub">离线</string>
     <string name="settings_assistant_voice_online_sub">在线</string>
     <string name="settings_assistant_voice_off">已关闭</string>

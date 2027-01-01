@@ -1955,9 +1955,13 @@
     <string name="settings_assistant_key_checked_date">Key checked %1$s</string>
     <string name="settings_assistant_key_failed">Key check failed</string>
     <string name="settings_assistant_key_unchecked">Key not checked</string>
-    <string name="settings_assistant_works_offline">Works offline</string>
+    <string name="settings_assistant_works_offline">Offline commands only</string>
     <string name="settings_assistant_tile_change">Change ›</string>
-    <string name="settings_assistant_tile_offline">Offline</string>
+    <string name="settings_assistant_tile_offline">Offline only</string>
+    <string name="assistant_deepseek_intro_title">Offline commands are ready</string>
+    <string name="assistant_deepseek_intro_body">Windows, climate, seats, volume and more work without a key. Connect DeepSeek to unlock free-form questions, route planning, charger search and weather.</string>
+    <string name="assistant_deepseek_intro_connect">Connect DeepSeek</string>
+    <string name="assistant_deepseek_intro_later">Not now</string>
     <string name="settings_assistant_voice_offline_sub">offline</string>
     <string name="settings_assistant_voice_online_sub">online</string>
     <string name="settings_assistant_voice_off">Off</string>

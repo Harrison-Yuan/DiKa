@@ -64,11 +64,23 @@ internal fun AssistantConnectionPage(
     state: SettingsUiState,
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
+    startWithKeyForm: Boolean = false,
     keyEntryVm: KeyEntryViewModel = hiltViewModel(),
 ) {
-    var chosenProvider by remember { mutableStateOf<String?>(null) }
-    var openForm by remember { mutableStateOf<ConnectionForm?>(null) }
-    var promoteOnStore by remember { mutableStateOf<String?>(null) }
+    var chosenProvider by remember {
+        mutableStateOf(if (startWithKeyForm) LlmConnectionResolver.ID_OPENROUTER else null)
+    }
+    var openForm by remember {
+        mutableStateOf(if (startWithKeyForm) ConnectionForm.OPENROUTER_KEY else null)
+    }
+    var promoteOnStore by remember {
+        mutableStateOf(if (startWithKeyForm) LlmConnectionResolver.ID_OPENROUTER else null)
+    }
+    LaunchedEffect(Unit) {
+        if (startWithKeyForm) {
+            Trace.event(TraceArea.USER, "settings_conn_panel", "panel" to ConnectionForm.OPENROUTER_KEY.name, "open" to true)
+        }
+    }
 
     val providerId = chosenProvider ?: defaultProvider(state)
     val activePreset = CUSTOM_PRESETS.firstOrNull { it.name == state.customName }
