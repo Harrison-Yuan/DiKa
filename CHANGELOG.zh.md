@@ -10,6 +10,11 @@ DiKa 的所有重要变更都记录在这里。
 
 ## [Unreleased]
 
+## [1.5.3] - 2027-01-01
+
+### 修复
+- 修复在设置里切换密码字段显示/隐藏时 App 崩溃：Compose 无障碍委托在密码语义切换时复用了已被系统封存的 `AccessibilityEvent`，抛出 `IllegalStateException: Cannot perform this action on a sealed instance`（1.5.2 车主日志 `TB54FE` 已定位）。现在切换密码可见性或切换连接方式槽位时重建输入框语义节点，避开该 bug（Compose 1.8/1.9 仍存在，升级无法解决）。
+
 ## [1.5.2] - 2026-12-29
 
 ### 修复

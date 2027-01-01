@@ -8,6 +8,11 @@ Full releases with APK builds: <https://github.com/Harrison-Yuan/DiKa/releases>.
 
 ## [Unreleased]
 
+## [1.5.3] - 2027-01-01
+
+### Fixed
+- Fixed the crash when toggling password field visibility in settings: the Compose accessibility delegate reused a sealed `AccessibilityEvent` while switching password semantics, throwing `IllegalStateException: Cannot perform this action on a sealed instance` (located in the 1.5.2 owner log `TB54FE`). Toggling visibility or switching connection slots now recreates the field's semantics node to avoid the bug (still present in Compose 1.8/1.9, so upgrading does not help).
+
 ## [1.5.2] - 2026-12-29
 
 ### Fixed
@@ -571,7 +576,8 @@ From this version DiKa ships under its own brand: the version number restarts at
 - Maneuver arrow on HUD and cluster: clears properly after passing a turn and no longer disappears while stopped when the navigator is quiet (#294, #301).
 - Floating widget on cars where the cluster and projection displays run as separate apps (Leopard 8, DiLink 5.1): their background windows are no longer treated as foreground app switches on the center screen (#303).
 
-[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.5.2...HEAD
+[Unreleased]: https://github.com/Harrison-Yuan/DiKa/compare/v1.5.3...HEAD
+[1.5.3]: https://github.com/Harrison-Yuan/DiKa/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/Harrison-Yuan/DiKa/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/Harrison-Yuan/DiKa/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/Harrison-Yuan/DiKa/compare/v1.4.0...v1.5.0
